@@ -233,5 +233,13 @@ export function visitorKid(r: R, fem: boolean): Look {
 }
 
 /** two people with a place of their own */
-export const MANOJ: Look = { kind: 'genz', lower: LOWER.trousers, top: TOP.tshirt, hair: HAIR.short, head: HEAD.none, acc: ACC.backpack, skin: 0x8b5d40, topC: 0x2fa3a3, lowerC: 0x2c3e5c, hairC: 0x15110e, accent: 0x1f1f22, shoe: 0xf4f4f2, fem: 0, stoop: 0, height: 1.73, girth: 1, speed: 1 };
+const MANOJ_BASE: Look = { kind: 'genz', lower: LOWER.trousers, top: TOP.kurta, hair: HAIR.swept, head: HEAD.none, acc: ACC.watch | ACC.scruff, skin: 0x9a6442, topC: 0xf2f1ec, lowerC: 0x23262c, hairC: 0x15110e, accent: 0x1f1f22, shoe: 0x3a2618, fem: 0, stoop: 0, height: 1.61, girth: 0.98, speed: 1 };
+/** what Manoj has in his backpack to change into; the first is what he usually wears */
+export const MANOJ_OUTFITS: { name: string; say: string; look: Look }[] = [
+  { name: 'White linen', say: 'The white linen. Classic. It never lets me down.', look: MANOJ_BASE },
+  { name: 'Vlog day', say: 'Vlog day! Backpack on, trainers on, battery at nine percent.', look: { ...MANOJ_BASE, top: TOP.tshirt, topC: 0x2fa3a3, lowerC: 0x2c3e5c, shoe: 0xf4f4f2, acc: MANOJ_BASE.acc | ACC.backpack } },
+  { name: 'Beach walk', say: 'Beach mode. Bright shirt, shorts, sandals. Isso vadai stains don’t show on this one.', look: { ...MANOJ_BASE, top: TOP.shortShirt, topC: 0xe07a3a, lower: LOWER.shorts, lowerC: 0xb8a888, shoe: 0x3a2a1e, acc: MANOJ_BASE.acc | ACC.sandals | ACC.sunglasses } },
+  { name: 'Night out', say: 'Black on black. Now it’s a night out in Colombo.', look: { ...MANOJ_BASE, topC: 0x1f1f22, lowerC: 0x1a1b1f, shoe: 0x1a1614 } },
+  { name: 'Match day', say: 'Match day! Blue and gold. If we lose, I was never wearing this.', look: { ...MANOJ_BASE, top: TOP.tshirt, topC: 0x1f3f9a, lowerC: 0x1f2a44, shoe: 0xf4f4f2, accent: 0xe0b030, head: HEAD.cap, hair: HAIR.buzz } },
+];
 export const MAYOR: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.saree, hair: HAIR.long, head: HEAD.none, acc: ACC.sandals, skin: 0x9a6847, topC: 0x7a1f2b, lowerC: 0xc8326a, hairC: 0x1d1712, accent: 0xc9a24a, shoe: 0x5a3b22, fem: 1, stoop: 0, height: 1.62, girth: 1, speed: 1 };

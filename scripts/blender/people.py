@@ -20,10 +20,10 @@ SHOW = args[2] if len(args) > 2 else None
 # ------------------------------------------------------------- numbering, shared with models.ts
 FIXED, SKIN, TOPC, LOWC, HAIRC, ACCENT, SHOE = range(7)
 LOWER = dict(trousers=0, shorts=1, sarong=2, longSkirt=3, kneeDress=4, sareeSkirt=5)
-TOP = dict(tshirt=0, shirt=1, hoodie=2, saree=3, vest=4, shortShirt=5, blouse=6)
-HAIR = dict(none=0, short=1, long=2, bun=3, ponytail=4, curly=5, bob=6, buzz=7)
+TOP = dict(tshirt=0, shirt=1, hoodie=2, saree=3, vest=4, shortShirt=5, blouse=6, kurta=7)
+HAIR = dict(none=0, short=1, long=2, bun=3, ponytail=4, curly=5, bob=6, buzz=7, swept=8)
 HEAD = dict(none=0, cap=1, sunhat=2, hijab=3)
-ACC = dict(backpack=1, shoulderBag=2, camera=4, phone=8, umbrella=16, sunglasses=32, shoppingBag=64, sandals=128, moustache=256, beard=512)
+ACC = dict(backpack=1, shoulderBag=2, camera=4, phone=8, umbrella=16, sunglasses=32, shoppingBag=64, sandals=128, moustache=256, beard=512, watch=1024, scruff=2048)
 bits = lambda table, names: sum(1 << table[n] for n in names.split())
 lower = lambda names: 1 * 4096 + bits(LOWER, names)
 top = lambda names: 2 * 4096 + bits(TOP, names)
@@ -576,7 +576,7 @@ plain = lambda s: Shape(s.p, s.f)
 part('brows', plain(brows), HAIRC, (300, 60, 0), MALE, w_head, ao=0)
 part('brows', plain(brows_f), HAIRC, (300, 60, 0), FEMALE, w_head, ao=0)
 part('bust', bust, SKIN, (1000, 420, 90), top('saree vest'), w_top, ao=0.6)
-part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse'), w_arm, ao=0.6)
+part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse kurta'), w_arm, ao=0.6)
 part('hand', hand, SKIN, (1500, 320, 44), 0, w_arm, ao=0.5)
 part('leg', leg, SKIN, (800, 300, 90), lower('shorts kneeDress sarong'), w_legs, ao=0.6)
 part('foot', foot, SKIN, (900, 220, 44), acc('sandals'), w_legs, ao=0.6)
@@ -930,6 +930,138 @@ part('moustache', whiskers(lip, 0.0022), HAIRC, (200, 50, 0), acc('moustache'), 
 jawline = lambda v: v.y > 1.5 and v.y < lerp(mouth - 0.012, ey - 0.012, smooth(abs(v.x), 0.026, 0.062)) and v.z > -0.012 and not (abs(v.x) < 0.03 and v.y > mouth - 0.01)
 part('beard', whiskers(jawline, 0.002), HAIRC, (700, 130, 24), acc('beard'), w_head, ao=0.2)
 
+def closest_tint(tr, s, v):
+    q, n, f, d = tr.find_nearest(v)
+    w = [1 / ((s.p[i] - q).length + 1e-5) for i in s.f[f]]
+    return s.f[f], [x / sum(w) for x in w]
+
+
+def on_arm(s, t):
+    q = V((SX, SHOULDER, -0.055)) + AX * t
+    return V((q.x * s, q.y, q.z))
+
+
+# ---- a loose collarless shirt with the sleeves rolled up, worn out
+kurta = top_shape(0.8, 0.238, 0.066, 0.055, 0.012, 0.004, 0.012, (0.096, 0.088, 0.016), 1.4, [long_t, short_t])
+kurta.relax(8, lambda v: bell(v.y, 0.95, 0.08) if arm_weight(v) < 0.02 else 0)
+clear(kurta, 0.011)
+for i, v in enumerate(kurta.p):  # smooth where the cuffs go round
+    t, d = along(v)
+    if t > 0.2 and arm_weight(v) > 0.9 and d > 0.064:
+        c = on_arm(1 if v.x > 0 else -1, t)
+        kurta.p[i] = c + (v - c) * (0.064 / d)
+part('kurta', kurta, TOPC, (2700, 760, 170), top('kurta'), w_top)
+
+
+# two turns of cloth at each elbow
+part('cuff', add(*[pipe([(on_arm(s, t), r) for t, r in ((0.216, 0.06), (0.221, 0.073), (0.25, 0.073), (0.254, 0.068), (0.258, 0.071), (0.278, 0.069), (0.282, 0.055))], 18) for s in both]), TOPC, (560, 200, 40), top('kurta'), w_top, ao=0.7)
+
+
+def stand():
+    """a band collar, open at the throat"""
+    out, seam = [], kurta.tree()
+    ang = lambda u: lerp(math.pi * 0.5 * 0.86, -math.pi * 0.5, u)
+    rim = lambda a, k, s=1: V((s * math.cos(a) * 0.096 * k, 1.7, -0.034 + math.sin(a) * (0.088 + (0.016 if math.sin(a) > 0 else 0)) * k))
+    # it stands on the shirt just outside the opening, whose height varies round the neck
+    ys = [(lambda h: h[0].y if h[0] else 1.4)(seam.ray_cast(rim(ang(i / 16), 1.05), V((0, -1, 0)))) for i in range(17)]
+    ys = [max(ys[10:]) - 0.004 if i > 10 else y for i, y in enumerate(ys)]  # level round the back
+    for _ in range(3):
+        ys = [(ys[max(i - 1, 0)] + 2 * ys[i] + ys[min(i + 1, 16)]) / 4 for i in range(17)]
+    for s in both:
+        def f(u, v):
+            q = rim(ang(u), 1.05 + 0.05 * smooth(u, 0.55, 0.75) - 0.12 * v, s)
+            q.y = ys[round(u * 16)] - 0.008 + (0.042 - 0.012 * (1 - u) ** 6) * v
+            return q
+        n, m = 16, 2
+        p = [f(i / n, j / m) for i in range(n + 1) for j in range(m + 1)]
+        q = [(i * 3 + j, i * 3 + j + 1, i * 3 + j + 4, i * 3 + j + 3) for i in range(n) for j in range(m)]
+        out += [Shape(p, q), Shape([v.copy() for v in p], [x[::-1] for x in q])]
+    # a yoke under the shirt, so that nothing shows below the band at the back
+    n, p = 24, []
+    for i in range(n + 1):
+        a = lerp(-0.5, -math.pi + 0.5, i / n)
+        for k, dy in ((1.02, 0.004), (1.12, -0.012), (1.2, -0.03), (1.26, -0.055)):
+            q = rim(a, k)
+            q.y = max(ys[10:]) + dy
+            c, nn, _f, d = btree.find_nearest(q, 0.2)
+            if (q - c).dot(nn) < 0.0075:
+                q += nn * (0.0075 - (q - c).dot(nn))
+            p.append(q)
+    q = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(n) for j in range(3)]
+    out += [Shape(p, q), Shape([v.copy() for v in p], [x[::-1] for x in q])]
+    return add(*out)
+
+
+part('collar', stand(), TOPC, (560, 200, 40), top('kurta'), w_body, ao=0.6)
+one = band('placket', [((0, 0.815 + 0.575 * i / 4, 0.16), (1, 0, 0)) for i in range(5)], 0.03, [kurta], 0.0028, 20, 2, snap=0.2)[1]
+part('placket', Shape(one.p, one.f, [((0.86, 1, 0.86)[i % 3],) * 3 for i in range(len(one.p))]), TOPC, (80, 28, 0), top('kurta'), w_body, ao=0.4)
+tr = kurta.tree()
+btn = [blob((0, y, h[0].z + 0.005), (0.0055, 0.0055, 0.002), 7, 4) for y in (0.88, 0.99, 1.1, 1.21, 1.32) for h in [tr.ray_cast(V((0, y, 0.4)), V((0, 0, -1)))] if h[0]]
+part('buttons', add(*btn), FIXED, (140, 0, 0), top('kurta'), w_body, rgb=0xc9c4b8)
+one = band('pocket', [((x, 1.215, 0.16), (0, 1, 0)) for x in (0.045, 0.08, 0.115)], 0.09, [kurta], 0.0035, 10, 5, snap=0.2)[1]
+part('pocket', Shape(one.p, one.f, [((0.82 if i // 6 in (0, 10) or i % 6 in (0, 5) else 1),) * 3 for i in range(len(one.p))]), TOPC, (100, 30, 0), top('kurta'), w_body, ao=0.4)
+
+# ---- short at the sides, longer and tousled on top, brushed up off the forehead
+up = lambda e: smooth(e, 0.45, 1.05)
+front = lambda a: 0.5 + 0.5 * math.cos(a)
+low = lambda a: hairline(a) - 0.13 * bell(math.atan2(math.sin(a), math.cos(a)), 0, 0.75)
+swept = cap(lambda a, e: 0.006 + up(e) * (0.012 + 0.012 * front(a)), 84, 24, line=low, part_=False,
+            bump=lambda q: smooth(q.y, 1.665, 1.71) * (0.0085 * noise.noise(V((q.x * 75, q.y * 24, q.z * 30))) + 0.004 * noise.noise(q * 120)))
+swept.t = [tuple([max(0.45, min(1.25, 0.9 + 0.9 * noise.noise(V((v.x * 90, v.y * 30, v.z * 36)))))] * 3) for v in swept.p]
+part('swept', swept, HAIRC, (2000, 460, 90), hair('swept'), w_head, ao=0.5)
+
+# ---- a trimmed beard: a thin layer over the lower face, tinted from bare skin to full beard, so that
+# it has no hard edge anywhere
+def beard(v):
+    x, y, z = abs(v.x), v.y - mouth, v.z
+    side = smooth(x, 0.02, 0.062)
+    jaw = 0.42 * smooth(y, lerp(-0.004, 0.05, side), lerp(-0.018, 0.012, side)) * smooth(y, -0.062, -0.046) * smooth(z, -0.004, 0.016)
+    jaw *= 1 - 0.8 * bell(x, 0, 0.026) * smooth(y, -0.021, -0.013)  # not on the lower lip
+    c = 0.0125 - 9 * max(0, x - 0.012) ** 2
+    lip_ = 0.72 * smooth(abs(y - c), 0.0065, 0.003) * smooth(x, 0.04, 0.028) * (0.55 + 0.45 * smooth(x, 0.0, 0.007)) * smooth(z, 0.03, 0.05)
+    chin = 0.86 * smooth(x, 0.036, 0.016) * smooth(y, -0.018, -0.028) * smooth(y, -0.062, -0.048) * smooth(z, 0.02, 0.045)
+    corner = 0.4 * bell(x, 0.034, 0.007) * smooth(y, 0.012, 0.0) * smooth(y, -0.04, -0.02) * smooth(z, 0.02, 0.04)
+    tuft = 0.6 * smooth(x, 0.01, 0.004) * bell(y, -0.0185, 0.005) * smooth(z, 0.03, 0.05)
+    return max(jaw, lip_, chin, corner, tuft)
+
+
+# smooth() with its ends swapped falls instead of rising
+_rise = smooth
+smooth = lambda x, a, b: _rise(x, a, b) if b > a else 1 - _rise(x, b, a)
+face = finer(fine_face.pick(lambda v: v.y > mouth - 0.075 and v.y < mouth + 0.065 and v.z > -0.02), 1)
+fn, ht = normals(face), head_m.tree()
+scruff = Shape(face.p, face.f)
+for i, v in enumerate(face.p):
+    k = beard(v)
+    idx, w = closest_tint(ht, head_m, v)
+    m = 1 - k * (0.96 + 0.25 * noise.noise(V((v.x * 260, v.y * 110, v.z * 260))))
+    scruff.t[i] = tuple(sum(head_m.t[j][c] * u for j, u in zip(idx, w)) * max(0.05, m) for c in range(3))
+    scruff.p[i] = v + fn[i] * (0.0003 + 0.0016 * k)
+scruff = clip(scruff, lambda v: beard(v) > 0.004)[0]
+part('scruff', scruff, SKIN, (4200, 700, 60), acc('scruff'), w_head, ao=0.45)
+
+# ---- a wristwatch on the left arm: dark strap, silver case, pale dial
+wrist = [v for v in arm.p if v.x > 0 and 0.4 < along(v)[0] < 0.435]
+WU = V((math.sin(SLOPE), math.cos(SLOPE), 0))  # towards the back of the hand
+wc = sum(wrist, V()) / len(wrist)
+wh, wz = max((v - wc).dot(WU) for v in wrist), max(abs(v.z - wc.z) for v in wrist)
+
+
+def ring(t, g):
+    return [wc + AX * t + WU * (math.sin(k / 24 * math.tau) * (wh + g)) + V((0, 0, math.cos(k / 24 * math.tau) * (wz + g))) for k in range(24)]
+
+
+def plate(a, z, lo, hi, round_=0.8):
+    rs = []
+    for h, k in ((lo, 1), (hi - 0.001, 1), (hi, 0.93)):
+        rs.append([wc + WU * (wh + h) + AX * (sup(i / 24 * math.tau, 5)[0] * a * k) + V((0, 0, sup(i / 24 * math.tau, 5)[1] * z * k)) for i in range(24)])
+    return ring_shape(rs)
+
+
+part('watch', oriented(ring_shape([ring(-0.011, 0.001), ring(-0.01, 0.0035), ring(0.01, 0.0035), ring(0.011, 0.001)]), wc), FIXED, (180, 70, 0), acc('watch'), w_arm, rgb=0x14110f, ao=0.4)
+part('case', oriented(plate(0.019, 0.016, 0.0, 0.009), wc + WU * wh), FIXED, (120, 40, 0), acc('watch'), w_arm, rgb=0xb4b6ba, ao=0.3)
+part('dial', oriented(plate(0.0155, 0.0125, 0.0085, 0.0098), wc + WU * wh), FIXED, (100, 24, 0), acc('watch'), w_arm, rgb=0xe9e9e4, ao=0)
+
 # ---- on the head
 crown = 0.017
 dome = cap(lambda a, e: crown + 0.004 * smooth(e, 0.4, 1.2), 32, 9, lambda a: 0.42, part_=False, k=0)
@@ -1195,6 +1327,9 @@ if SHOW:
         for i, q in enumerate(line_):
             n = dressed(*q, lv=lv, x=i * 0.75 + lv * 100, rgb=saree if i == 1 else None)
             print('PERSON', lv, i, n)
+    white = {SKIN: (0.29, 0.125, 0.06), TOPC: (0.85, 0.86, 0.87), LOWC: (0.02, 0.022, 0.03), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
+    for lv in range(3):
+        print('PERSON manoj', lv, dressed(0, 0, 7, 8, 0, A['watch'] | A['scruff'], lv=lv, x=50 + lv, rgb=white))
     scene.render.engine = 'BLENDER_WORKBENCH'
     sh = scene.display.shading
     sh.light, sh.color_type, sh.show_backface_culling = 'STUDIO', 'VERTEX', True
@@ -1208,6 +1343,12 @@ if SHOW:
         cam.rotation_euler = (Vector(B(*l)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(SHOW, name + '.png')
         bpy.ops.render.render(write_still=True)
+    shot('ma', (50.0, 1.2, 9), (50.0, 0.9, 0), 2.9)
+    shot('mb', (52.0, 1.7, 9), (50.0, 1.55, 0), 0.62)
+    shot('mc', (56.0, 1.7, 6), (50.0, 1.45, 0), 0.9)
+    shot('md', (54.0, 1.3, -7), (50.0, 1.1, 0), 1.6)
+    if 'manoj' in args:
+        sys.exit()
     shot('pa', (1.6, 1.3, 9), (1.12, 0.93, 0), 3.1)
     shot('pb', (4.6, 1.3, 9), (4.12, 0.93, 0), 3.1)
     shot('pc', (0.0, 1.3, -9), (1.12, 0.93, 0), 3.1)

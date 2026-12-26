@@ -33,7 +33,7 @@ import { BigMap } from './ui/bigmap';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Taxi } from './game/taxi';
-import { Beacon, km, Menu, Wallet } from './game/wallet';
+import { Beacon, km, Menu, read, store, Wallet } from './game/wallet';
 import { Places, preparePlaces, type Place } from './game/places';
 import { Fishing, type Spot } from './game/fishing';
 import { BusJob, LINES } from './game/busJob';
@@ -46,7 +46,7 @@ import { Aircraft } from './player/aircraft';
 import { Tumble } from './player/tumble';
 import { Pedestrians, streetDensity } from './people/pedestrians';
 import { loadPeople } from './people/models';
-import { MANOJ } from './people/looks';
+import { MANOJ_OUTFITS } from './people/looks';
 import { Talk, type Line } from './talk/talk';
 import { conversation, nameOf, tell, type World } from './talk/chatter';
 import { STORIES, StoryBook, type Story } from './talk/stories';
@@ -176,7 +176,7 @@ async function main() {
   const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
   const traffic = new Traffic(graph, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0));
   scene.add(traffic.group);
-  const peds = new Pedestrians(city, collision, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0), gf ? [{ look: MANOJ, x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : []);
+  const peds = new Pedestrians(city, collision, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : []);
   const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; };
   crowdDetail();
   scene.add(peds.group);
@@ -310,7 +310,18 @@ async function main() {
   };
   const FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   const told = (s: Story) => { if (book.add(s.id)) { sound.ding(); wallet.toast(`New story: ${s.title} (${book.heard.size} of ${STORIES.length}). ${touch.active ? '☰ Stories' : 'L'} to hear it again.`, 6); } };
+  // what Manoj was wearing last time
+  let outfit = 0;
+  const wear = (n: number) => {
+    const p = peds.peds.find((q) => q.post?.name === 'manoj');
+    if (!p || !MANOJ_OUTFITS[n]) return;
+    outfit = n;
+    store('seeColombo.manoj', String(n));
+    peds.redress(p, MANOJ_OUTFITS[n].look);
+  };
+  if (Number(read('seeColombo.manoj'))) wear(Number(read('seeColombo.manoj')));
   const world = (): World => ({
+    outfit, wear,
     hour: minutes / 60, night: env.night > 0.5, x: player.pos.x, z: player.pos.z, book, told, jobs: showJobs, lead,
     unseen: () => city.landmarks.filter((l) => !visited.has(l.id)).sort((a, b) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) - Math.hypot(b.x - player.pos.x, b.z - player.pos.z))[0] ?? null,
   });

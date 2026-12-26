@@ -19,11 +19,11 @@ import { addLampLight } from '../world/lamplight';
 // Local forward is +Z, the person's left is +X, feet at y = 0, top of the head about 1.72 m.
 
 export const LOWER = { trousers: 0, shorts: 1, sarong: 2, longSkirt: 3, kneeDress: 4, sareeSkirt: 5 } as const;
-/** shirt: long sleeves, tucked in; shortShirt: short sleeves, worn out; blouse: fitted, tucked in */
-export const TOP = { tshirt: 0, shirt: 1, hoodie: 2, saree: 3, vest: 4, shortShirt: 5, blouse: 6 } as const;
-export const HAIR = { none: 0, short: 1, long: 2, bun: 3, ponytail: 4, curly: 5, bob: 6, buzz: 7 } as const;
+/** shirt: long sleeves, tucked in; shortShirt: short sleeves, worn out; blouse: fitted, tucked in; kurta: loose, no collar, sleeves rolled up */
+export const TOP = { tshirt: 0, shirt: 1, hoodie: 2, saree: 3, vest: 4, shortShirt: 5, blouse: 6, kurta: 7 } as const;
+export const HAIR = { none: 0, short: 1, long: 2, bun: 3, ponytail: 4, curly: 5, bob: 6, buzz: 7, swept: 8 } as const;
 export const HEAD = { none: 0, cap: 1, sunhat: 2, hijab: 3 } as const;
-export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella: 16, sunglasses: 32, shoppingBag: 64, sandals: 128, moustache: 256, beard: 512 } as const;
+export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella: 16, sunglasses: 32, shoppingBag: 64, sandals: 128, moustache: 256, beard: 512, watch: 1024, scruff: 2048 } as const;
 
 /** joints, as in people.py */
 export const HIP_Y = 0.928;

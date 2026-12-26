@@ -1,5 +1,5 @@
 import type { Landmark } from '../types';
-import type { Kind } from '../people/looks';
+import { MANOJ_OUTFITS, type Kind } from '../people/looks';
 import type { Line, Reply } from './talk';
 import { STORIES, type Story, type StoryBook } from './stories';
 
@@ -14,6 +14,9 @@ export interface World {
   lead(x: number, z: number, label: string): void;
   jobs(): void;
   told(s: Story): void;
+  /** what Manoj is wearing, and changing it */
+  outfit: number;
+  wear(n: number): void;
 }
 
 const FIRST: Record<'m' | 'f' | 'mv' | 'fv' | 'h', string[]> = {
@@ -159,8 +162,14 @@ function manoj(w: World): Line {
       const l = w.unseen();
       return l ? { say: `${l.n}! ${l.info}`, replies: [go('Show me the way', () => { w.lead(l.x, l.z, l.n); return hub('Go, go! And film it sideways, please.'); }), go('Maybe later', () => hub('It’ll still be there.'))] } : hub('You’ve seen every place on my list. You should be making the series!');
     }),
+    go('Got another outfit?', wardrobe),
     go('I’ll let you film'),
   ] });
+  function wardrobe(): Line {
+    return { say: 'A creator always packs spares! Which one is best for the camera?', replies: [
+      ...MANOJ_OUTFITS.map((o, i) => ({ o, i })).filter(({ i }) => i !== w.outfit).map(({ o, i }) => go(o.name, () => { w.wear(i); w.outfit = i; return hub(o.say); })),
+      go('Stay as you are', () => hub('Good. Changing behind a palm tree is not easy.'))] };
+  }
   return hub(onAir ? 'My co-star is back! What shall we talk about?' : '…and that’s Galle Face, everybody! Oh, hi! I’m Manoj. I’ve just finished my 100 Days of Colombo series, and people still stop me with stories. Want to hear one?');
 }
 

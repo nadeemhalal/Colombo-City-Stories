@@ -57,7 +57,7 @@ interface Ped {
 }
 
 /** a named person with a place of their own; nobody can knock them over */
-export interface Post { look: Look; x: number; z: number; heading: number; name: 'manoj' }
+export interface Post { look: Look; wardrobe?: Look[]; x: number; z: number; heading: number; name: 'manoj' }
 
 export interface Threat { x: number; z: number; heading: number; speed: number }
 
@@ -136,6 +136,9 @@ export class Pedestrians {
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere();
 
+  /** change somebody's clothes, to one of the looks known from the start */
+  redress: (p: Ped, l: Look) => void = () => {};
+
   constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = []) {
     this.group.name = 'pedestrians';
     this.graph = new RoadGraph(city, { classes: WALK_CLASSES, ignoreOneway: true });
@@ -206,7 +209,9 @@ export class Pedestrians {
       perMesh[0].push({ look: post.look, ped: p });
       this.group.add(selfieStick(p));
     });
-    for (const list of perMesh) for (const { look } of list) for (const c of [look.skin, look.topC, look.lowerC, look.hairC, look.accent, look.shoe]) ci(c);
+    // (and whatever the people with a place of their own can change into)
+    const spare = posts.flatMap((p) => p.wardrobe ?? []);
+    for (const list of [...perMesh.map((l) => l.map((x) => x.look)), spare]) for (const look of list) for (const c of [look.skin, look.topC, look.lowerC, look.hairC, look.accent, look.shoe]) ci(c);
     const palData = new Float32Array(256 * 4), col = new THREE.Color();
     palette.slice(0, 256).forEach((hex, i) => { col.setHex(hex); palData.set([col.r, col.g, col.b, 1], i * 4); });
     const palTex = new THREE.DataTexture(palData, 256, 1, THREE.RGBAFormat, THREE.FloatType);
@@ -216,11 +221,18 @@ export class Pedestrians {
     const depth = personDepthMaterial();
     perMesh.forEach((list, mi) => {
       const n = list.length;
-      for (const { look: l, ped } of list) {
-        ped.attrs = new Float32Array([l.lower, l.top, l.hair, l.head, ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC), ci(l.accent), ci(l.shoe), mi === 1 ? l.fem * 0.5 : l.fem, l.stoop, l.acc]);
+      const attrs = (l: Look) => new Float32Array([l.lower, l.top, l.hair, l.head, ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC), ci(l.accent), ci(l.shoe), mi === 1 ? l.fem * 0.5 : l.fem, l.stoop, l.acc]);
+      for (const { look, ped } of list) ped.attrs = attrs(look);
+      const outfits = list.map((x) => x.look);
+      if (mi === 0) {
+        outfits.push(...spare);
+        this.redress = (p, l) => {
+          p.attrs = attrs(l);
+          for (const L of this.layers[0]) L.occ.fill(-1); // copied afresh next frame
+        };
       }
-      const all = (k: 'lower' | 'top' | 'hair' | 'head') => new Set(list.map(({ look }) => look[k]));
-      const worn: Wardrobe = { lower: all('lower'), top: all('top'), hair: all('hair'), head: all('head'), acc: list.reduce((a, { look }) => a | look.acc, 0) };
+      const all = (k: 'lower' | 'top' | 'hair' | 'head') => new Set(outfits.map((l) => l[k]));
+      const worn: Wardrobe = { lower: all('lower'), top: all('top'), hair: all('hair'), head: all('head'), acc: outfits.reduce((a, l) => a | l.acc, 0) };
       const layers: Layer[] = [];
       for (let level = 0; level < DETAIL_LEVELS; level++) {
         const geo = personGeometry(mi === 1, level, worn);
