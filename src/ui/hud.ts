@@ -69,6 +69,13 @@ export class Hud {
     el.classList.add('show');
   }
 
+  /** how high or deep, in feet; metres above the ground or water, and the depth of the water below if there is any */
+  height(up: number, over: 'ground' | 'water', depth: number) {
+    const ft = (m: number) => Math.round(m * 3.28084).toLocaleString(), high = up > 0.9;
+    const text = [high && `${ft(up)} ft above ${over === 'water' ? 'the water' : 'the ground'}`, depth > 0 && !(up > 30) && `${high ? '' : 'Water about '}${ft(depth)} ft deep${high ? ' water' : ''}`].filter(Boolean).join(' · ');
+    if ($('loc-height').textContent !== text) $('loc-height').textContent = text;
+  }
+
   /** name of the water when afloat, else empty */
   water = '';
   update(dt: number, x: number, z: number, minutes: number) {

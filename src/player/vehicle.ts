@@ -43,6 +43,23 @@ const HANDLING: Record<string, Handling> = {
   escooter: { wheelbase: 0.84, maxFwd: 7, maxRev: 1, accel: 2.8, brake: 6, half: 0.36, r: 0.34, seat: [0, 0.18, -0.12], stand: true, engine: true, leans: true },
 };
 
+/** range: metres on a full tank; tank: litres or units of electricity (0: none); repair: rupees to mend a wreck; tough: share of a knock that counts */
+interface Care { range: number; tank: number; repair: number; tough: number }
+const CARE: Record<string, Care> = {
+  tuktuk: { range: 20000, tank: 2, repair: 1500, tough: 1.1 },
+  car: { range: 26000, tank: 6, repair: 4000, tough: 1 },
+  hatch: { range: 26000, tank: 5, repair: 3200, tough: 1.05 },
+  suv: { range: 24000, tank: 7.5, repair: 5000, tough: 0.8 },
+  van: { range: 24000, tank: 7, repair: 4000, tough: 0.9 },
+  bus: { range: 34000, tank: 15, repair: 7000, tough: 0.4 },
+  metrobus: { range: 34000, tank: 15, repair: 7000, tough: 0.4 },
+  moto: { range: 22000, tank: 1.5, repair: 1200, tough: 1.1 },
+  bicycle: { range: 1, tank: 0, repair: 250, tough: 0.8 },
+  escooter: { range: 9000, tank: 1, repair: 600, tough: 1 },
+};
+/** e-scooters, and some of the cars */
+export const isElectric = (name: string, n: number) => name === 'escooter' || (name === 'hatch' && n % 3 === 0) || (name === 'car' && n % 4 === 0);
+
 /** two-wheelers: quickest turn (rad/s), and how much that eases off with speed (per m/s) */
 const BIKE_TURN = 2, BIKE_EASE = 0.025;
 
@@ -70,6 +87,17 @@ export class Vehicle {
   taken = false;
   /** a two-wheeler on its side after a hard crash: sliding, then lying there until someone picks it up */
   fallen = false;
+  /** 1 as new .. 0 broken down */
+  health = 1;
+  /** share of a full tank or battery */
+  fuel = 1;
+  electric = false;
+  readonly care: Care;
+  /** where the last knock landed, in the vehicle's own axes (x left, z forward) */
+  hit = { x: 0, z: 1 };
+  private hurtT = 0;
+  private sliding = false;
+  private whole: THREE.BufferGeometry;
   private slideX = 0;
   private slideZ = 0;
   private spin = 0;
@@ -79,12 +107,15 @@ export class Vehicle {
   constructor(public typeIndex: number, color: number) {
     this.type = VEHICLE_TYPES[typeIndex];
     this.h = HANDLING[this.type.name];
+    this.care = CARE[this.type.name];
+    this.electric = this.type.name === 'escooter';
     let geo = geoCache.get(typeIndex);
     if (!geo) {
       const shape = drivenShape(this.type);
       geo = shape.geo;
       if (shape.final) geoCache.set(typeIndex, geo);
     }
+    this.whole = geo;
     const mat = vehicleMaterial();
     mat.color.setHex(color);
     this.body = new THREE.Mesh(geo, mat);
@@ -99,11 +130,64 @@ export class Vehicle {
   /** rough radius for "is the player next to it" and for the crowd */
   get reach() { return this.h.half + this.h.r; }
 
+  /** broken down, or nothing left to run on */
+  get dead() { return this.health <= 0 || (this.care.tank > 0 && this.fuel <= 0); }
+
+  /** a knock at `speed` m/s coming from direction (x, z) in the vehicle's own axes: it costs condition and leaves a dent */
+  hurt(speed: number, x: number, z: number) {
+    if (speed < 3 || this.hurtT > 0) return;
+    this.hurtT = 0.35;
+    this.health = Math.max(0, this.health - Math.pow(speed - 3, 1.3) * 0.012 * this.care.tough);
+    if (this.health < 0.01) this.health = 0;
+    if (speed > 4.5 && !this.h.leans) this.dent(x, z, Math.min(0.42, (speed - 3) * 0.028 * Math.min(1, this.care.tough + 0.2)));
+  }
+
+  /** push the bodywork in around the spot */
+  private dent(x: number, z: number, deep: number) {
+    const l = Math.hypot(x, z) || 1, dx = x / l, dz = z / l, W = this.type.width / 2, L = this.type.len / 2;
+    const k = Math.min(W / Math.max(1e-3, Math.abs(dx)), L / Math.max(1e-3, Math.abs(dz))), low = this.type.len > 6 ? 1.3 : 0.75;
+    const cx = Math.abs(dz) > 0.8 ? (Math.random() - 0.5) * W : dx * k, cz = Math.abs(dx) > 0.8 ? (Math.random() - 0.5) * L : dz * k, R = Math.min(1.5, 0.75 + deep * 1.4);
+    if (this.body.geometry === this.whole) this.body.geometry = this.whole.clone();
+    const g = this.body.geometry, p = g.getAttribute('position'), n = g.getAttribute('normal') as THREE.BufferAttribute, was = this.whole.getAttribute('position'), moved = new Uint8Array(p.count);
+    const rough = (a: number, b: number, c: number) => { const s = Math.sin(Math.round(a * 25) * 12.99 + Math.round(b * 25) * 78.23 + Math.round(c * 25) * 37.72) * 43758.55; return s - Math.floor(s); };
+    let any = false;
+    for (let i = 0; i < p.count; i++) {
+      const ox = was.getX(i), oy = was.getY(i), oz = was.getZ(i), d = Math.hypot(ox - cx, (oy - low) * 0.9, oz - cz);
+      if (d > R || oy < 0.32) continue; // wheels stay round
+      const f = 1 - d / R, by = deep * f * f * (3 - 2 * f) * (0.65 + 0.6 * rough(ox, oy, oz)) * Math.min(1, (oy - 0.32) * 4);
+      const nx = p.getX(i) - dx * by, nz = p.getZ(i) - dz * by;
+      // never further in than half a metre, however often it is hit
+      if (Math.hypot(nx - ox, nz - oz) > 0.5) continue;
+      p.setXYZ(i, nx, p.getY(i) - by * 0.18, nz);
+      moved[i] = 1; any = true;
+    }
+    if (!any) return;
+    p.needsUpdate = true;
+    const old = n.clone();
+    g.computeVertexNormals();
+    const fresh = g.getAttribute('normal') as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (!moved[i]) fresh.setXYZ(i, old.getX(i), old.getY(i), old.getZ(i));
+    fresh.needsUpdate = true;
+  }
+
+  /** put right a share of the damage; fully mended, the dents are gone too */
+  mend(share: number) {
+    this.health = Math.min(1, this.health + share);
+    if (this.health > 0.99) { this.health = 1; this.smooth(); }
+  }
+  private smooth() { if (this.body.geometry !== this.whole) { this.body.geometry.dispose(); this.body.geometry = this.whole; } }
+  /** as new, with a full tank */
+  renew() { this.fuel = 1; this.mend(1); }
+  dispose() { this.smooth(); (this.body.material as THREE.Material).dispose(); }
+
+  /** knocked along by something: slides to a stop with nobody at the wheel */
+  shove(vx: number, vz: number, spin: number) { this.sliding = true; this.slideX = vx; this.slideZ = vz; this.spin = spin; this.speed = 0; }
+
   place(x: number, z: number, heading: number) {
     this.pos.set(x, 0, z);
     this.heading = heading;
     this.speed = 0;
-    this.fallen = false;
+    this.fallen = this.sliding = false;
     this.roll = this.pitch = 0;
     this.sync();
   }
@@ -121,8 +205,10 @@ export class Vehicle {
   /** for vehicles nobody is driving */
   coast(dt: number, collision: Collision, mask: LandMask) {
     const v = Math.hypot(this.slideX, this.slideZ), flat = 1.36;
-    if (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat)) return;
-    this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
+    this.hurtT -= dt;
+    if (this.sliding && v < 0.05) this.sliding = false;
+    if (!this.sliding && (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat))) return;
+    if (this.fallen) this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
     const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt;
     if (isLand(mask, x, z)) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
     const p = { x: this.pos.x, z: this.pos.z };
@@ -166,12 +252,17 @@ export class Vehicle {
   /** returns impact strength (0 = none) for sound/feedback */
   drive(dt: number, input: Input, collision: Collision, mask: LandMask, obstacles: Circle[]): number {
     const { wheelbase, maxFwd, maxRev, accel, brake, half: HALF, r: R } = this.h;
-    const { f, r } = input.axis();
+    const axis = input.axis(), r = axis.r, dead = this.dead;
+    // nothing happens when you press the pedal of a dead one, but the brakes work
+    const f = dead && (axis.f > 0 || this.speed < 0.3) ? 0 : axis.f, weak = this.health < 0.3 ? 0.55 + this.health * 1.5 : 1;
+    this.hurtT -= dt;
+    this.sliding = false;
+    if (this.care.tank && !dead) this.fuel = Math.max(0, this.fuel - (Math.abs(this.speed) * (f > 0 ? 1.15 : 0.5) * dt) / this.care.range - dt * 0.00012);
     const brakeKey = input.isDown('Space');
 
     // throttle / brake / reverse
     if (f > 0) {
-      this.speed += (this.speed < 0 ? brake : accel * (1 - Math.max(0, this.speed) / maxFwd)) * dt;
+      this.speed += (this.speed < 0 ? brake : accel * weak * (1 - Math.max(0, this.speed) / (maxFwd * weak))) * dt;
     } else if (f < 0) {
       if (this.speed > 0.3) this.speed -= brake * dt;
       else this.speed = Math.max(-maxRev, this.speed - accel * 0.6 * dt);
@@ -199,6 +290,7 @@ export class Vehicle {
     let impact = 0;
     if (!isLand(mask, nx + hx * lead, nz + hz * lead)) {
       impact = Math.abs(this.speed);
+      this.hit = { x: 0, z: Math.sign(this.speed || 1) };
       this.speed = 0;
     } else {
       this.pos.x = nx;
@@ -232,6 +324,7 @@ export class Vehicle {
       const pl = Math.hypot(px, pz) || 1;
       const headOn = Math.max(0, -((px * hx + pz * hz) / pl) * Math.sign(this.speed || 1));
       impact = Math.max(impact, Math.abs(this.speed) * headOn);
+      this.hit = { x: -(px * hz - pz * hx) / pl, z: -(px * hx + pz * hz) / pl };
       this.speed *= 1 - 0.7 * headOn;
       this.pos.x = (front.x + rear.x) / 2;
       this.pos.z = (front.z + rear.z) / 2;

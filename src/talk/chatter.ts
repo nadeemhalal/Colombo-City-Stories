@@ -1,5 +1,5 @@
 import type { Landmark } from '../types';
-import { MANOJ_OUTFITS, type Kind } from '../people/looks';
+import { MANOJ_OUTFITS, MAYOR_OUTFITS, type Kind } from '../people/looks';
 import type { Line, Reply } from './talk';
 import { STORIES, type Story, type StoryBook } from './stories';
 
@@ -17,6 +17,9 @@ export interface World {
   /** what Manoj is wearing, and changing it */
   outfit: number;
   wear(n: number): void;
+  /** and the mayor */
+  saree: number;
+  drape(n: number): void;
 }
 
 const FIRST: Record<'m' | 'f' | 'mv' | 'fv' | 'h', string[]> = {
@@ -178,6 +181,9 @@ function mayor(w: World): Line {
     ...tales('mayor', w, () => hub('What else would you like to know?')),
     go('What does the council do?', () => ({ say: 'The things you only notice when they stop: rubbish, drains, street lamps, parks, libraries, clinics. If your street is clean, somebody was up at four in the morning.', replies: [go('I never thought of that', () => hub('Say good morning to them. It costs nothing.')), go('It’s a big job', () => hub('It’s a big city. It takes everybody in it.'))] })),
     go('Any advice for a newcomer?', () => ({ say: 'Walk. You can’t know Colombo through a car window. Go from the park to Pettah to the sea in one day, and talk to people on the way.', replies: [go('I will', () => hub('Good. And drink water!')), go('In this heat?', () => hub('Go early, and stay under the trees.'))] })),
+    go('What a beautiful saree', () => ({ say: 'Thank you! I keep a few in the office, for long days. Which would you choose?', replies: [
+      ...MAYOR_OUTFITS.map((o, i) => ({ o, i })).filter(({ i }) => i !== w.saree).map(({ o, i }) => go(o.name, () => { w.drape(i); w.saree = i; return hub(o.say); })),
+      go('This one is perfect', () => hub('Then I’ll keep it on.'))] })),
     go('Thank you, Mayor'),
   ] });
   return hub(w.book.heard.has('townhall') ? 'Welcome back to the Town Hall. What can I tell you?' : 'Ayubowan, and welcome to the Colombo Municipal Council. I’m Vraîe. This building belongs to everyone in the city. Shall I tell you about it?');

@@ -141,12 +141,14 @@ export class Environment {
     this.sky.material.uniforms.uSkyGain.value = 0.55 + 0.35 * low;
 
     // the directional light is the sun by day and a faint moon by night
-    const lightDir = el > -0.05 ? this.sunDir : new THREE.Vector3(-this.sunDir.x, 0.6, -this.sunDir.z).normalize();
+    // each has faded to nothing when they change places, so the light never jumps
+    const sunUp = el > -0.03;
+    const lightDir = sunUp ? this.sunDir : new THREE.Vector3(-this.sunDir.x, 0.6, -this.sunDir.z).normalize();
     this.sunColor.setRGB(1, 0.93 - low * 0.33, 0.84 - low * 0.52);
-    if (el <= -0.05) this.sunColor.setRGB(0.58, 0.68, 1.0);
+    if (!sunUp) this.sunColor.setRGB(0.58, 0.68, 1.0);
     this.sun.color.copy(this.sunColor);
     // moonlight is bright enough to read the street by
-    this.sun.intensity = el > -0.05 ? 3.9 * day : 0.8;
+    this.sun.intensity = sunUp ? 3.9 * THREE.MathUtils.smoothstep(el, -0.03, 0.2) : 0.8 * THREE.MathUtils.smoothstep(-el, 0.03, 0.14);
 
     // centre the shadow box a little ahead of the camera, so more of what you see is covered
     const sc = this.sun.shadow.camera;
@@ -175,21 +177,22 @@ export class Environment {
 
     // at night: blue-violet sky light from above, warm street-lamp bounce from below
     // twilight: the sun is down but the lamps and night sky light are not yet up, so lift the fill
-    const twilight = 4 * day * this.night;
+    // (mostly while there is still daylight: by dark the lamps have taken over, and the city must not brighten again)
+    const twilight = 4 * day * day * this.night;
     // a low sun leaves whole streets in shade, lit only by the sky: lift the fill then too
     const golden = low * day;
-    this.hemi.intensity = 0.42 + 0.1 * day + 0.5 * this.night + 0.7 * twilight + 0.75 * golden;
+    this.hemi.intensity = 0.42 + 0.1 * day + 0.5 * this.night + 1.3 * twilight + 0.7 * golden;
     this.hemi.color.setRGB(0.78, 0.86, 0.95).lerp(new THREE.Color(0.38, 0.45, 0.78), this.night);
     this.hemi.groundColor.setRGB(0.42, 0.37, 0.29).lerp(new THREE.Color(0.4, 0.27, 0.18), this.night);
 
     this.horizon.setRGB(0.74, 0.81, 0.86).lerp(new THREE.Color(0.98, 0.66, 0.46), low * day * 0.85).lerp(new THREE.Color(0.17, 0.14, 0.22), this.night);
     this.fog.color.copy(this.horizon);
     this.fog.density = 0.00028 + 0.00012 * this.night;
-    this.renderer.toneMappingExposure = 0.57 + 0.33 * this.night + 0.3 * twilight + 0.3 * golden;
+    this.renderer.toneMappingExposure = 0.57 + 0.33 * this.night + 0.26 * twilight + 0.24 * golden;
     (this.nightSky.material as THREE.ShaderMaterial).uniforms.uNight.value = THREE.MathUtils.smoothstep(this.night, 0.15, 0.85);
     if (camPos) this.nightSky.position.copy(camPos);
 
-    if (Math.abs(minutes - this.lastEnvMinute) > 20) {
+    if (Math.abs(minutes - this.lastEnvMinute) > (low > 0 && el > -0.2 ? 6 : 20)) {
       this.lastEnvMinute = minutes;
       this.envRT?.dispose();
       this.envRT = this.pmrem.fromScene(this.skyScene);

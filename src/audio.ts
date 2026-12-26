@@ -68,11 +68,11 @@ export class Sound {
   }
 
   /** on: player is in a vehicle. speed in m/s, throttle 0..1 */
-  engine(on: boolean, speed: number, throttle: number, tone = 1) {
+  engine(on: boolean, speed: number, throttle: number, tone = 1, loud = 1) {
     if (!this.ctx || !this.engGain || !this.engOsc || !this.engLfo || !this.engFilter) return;
     const t = this.ctx.currentTime;
     const rpm = 0.25 + Math.min(1, Math.abs(speed) / 16) * 0.6 + throttle * 0.15;
-    this.engGain.gain.setTargetAtTime(on ? 0.07 + throttle * 0.05 : 0, t, 0.08);
+    this.engGain.gain.setTargetAtTime(on ? (0.07 + throttle * 0.05) * loud : 0, t, 0.08);
     this.engOsc.frequency.setTargetAtTime((38 + rpm * 70) * tone, t, 0.05);
     this.engLfo.frequency.setTargetAtTime((10 + rpm * 30) * tone, t, 0.05);
     this.engFilter.frequency.setTargetAtTime(350 + rpm * 900, t, 0.05);

@@ -102,6 +102,21 @@ export class Collision {
     return false;
   }
 
+  /** push somebody out of tree trunks and posts only (people who keep to the pavement by themselves) */
+  trunks(pos: { x: number; z: number }, r: number) {
+    for (const it of this.near(pos.x, pos.z)) {
+      if ('rings' in it) continue;
+      const dx = pos.x - it.x, dz = pos.z - it.z, m = r + it.r;
+      if (Math.abs(dx) > m || Math.abs(dz) > m) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < m && d > 1e-4) {
+        // out, and a little to one side, so that nobody walks on the spot in front of one
+        const k = (m - d) / d, s = (m - d) * 0.35 / d;
+        pos.x += dx * k - dz * s; pos.z += dz * k + dx * s;
+      }
+    }
+  }
+
   /** Push a circle (x,z,r) out of everything taller than the feet. Mutates pos. */
   resolve(pos: { x: number; z: number }, r: number, feetY: number): ResolveResult {
     const sp = this.spaceAt(pos.x, feetY + 0.3, pos.z);

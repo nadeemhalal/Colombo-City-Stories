@@ -4,7 +4,7 @@ import type { Collision } from './collision';
 import { frame, type Frame } from './towerKit';
 import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
-import { dress, looks, MAYOR, soloLook, type Look } from '../people/looks';
+import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
@@ -486,18 +486,23 @@ export class Interiors {
     const N = all.length, opt = new Float32Array(N * 4), ca = new Float32Array(N * 4), cb = new Float32Array(N * 4), acc = new Float32Array(N);
     // a dozen outfits are enough for a crowd that is never all in one place
     const closet = Array.from({ length: 21 }, (_, i) => { const l = KINDS[i % KINDS.length](); dress(rand, l, false); l.acc &= ~16; return l; });
+    const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
+    for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
     const who = all.map(({ p, b }, i) => {
-      const l = p.who === 'mayor' ? MAYOR : closet[(i * 5 + 3) % closet.length];
-      opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc;
+      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : closet[(i * 5 + 3) % closet.length];
+      put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
       return { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
     });
     const palTex = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat, THREE.FloatType);
     palTex.needsUpdate = true;
     const mat = addIndoorLight(personMaterial(palTex), indoor.always);
-    // two bodies, a good one for whoever is close and a light one for the rest; only people who can be seen are in them
-    const bodies = [1, 2].map((level) => {
-      const geo = personGeometry(false, Math.min(level, DETAIL_LEVELS - 1), worn), dyn = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
+    this.wear = (n) => { const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
+    // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor; only people who can be seen are in them
+    const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower]), top: new Set<number>([M.top]), hair: new Set<number>([M.hair]), head: new Set<number>([M.head]), acc: M.acc };
+    const bodies = [1, 2, 0].map((level) => {
+      const N = level ? all.length : 1;
+      const geo = personGeometry(false, Math.min(level, DETAIL_LEVELS - 1), level ? worn : hers), dyn = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
       const at = { anim: dyn(4), opt: dyn(4), ca: dyn(4), cb: dyn(4), acc: dyn(1) };
       geo.setAttribute('aAnim', at.anim); geo.setAttribute('aOpt', at.opt); geo.setAttribute('aColA', at.ca); geo.setAttribute('aColB', at.cb); geo.setAttribute('aAcc', at.acc);
       const mesh = new THREE.InstancedMesh(geo, mat, N);
@@ -555,6 +560,8 @@ export class Interiors {
     return best;
   }
   guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: w.p.who }; }
+  /** change the mayor's saree */
+  wear: (n: number) => void = () => {};
   setTalk(i: number, on: boolean) { this.crowd!.who[i].hold = on; }
 
   /** press a lift button: floor number in the lift, or call it to where you stand */
@@ -608,7 +615,7 @@ export class Interiors {
     indoor.player.value += ((this.inside && p.y < this.roofY ? 1 : 0) - indoor.player.value) * Math.min(1, dt * 6);
     const C = this.crowd;
     if (C) {
-      const m = this.m4, q = this.quat, v = this.v, s = this.s, L = C.look, n = [0, 0];
+      const m = this.m4, q = this.quat, v = this.v, s = this.s, L = C.look, n = [0, 0, 0];
       let spots = 0;
       for (let i = 0; i < C.who.length; i++) {
         const w = C.who[i], in_ = this.inside === w.b.space.name;
@@ -621,8 +628,8 @@ export class Interiors {
         w.h += turn * (w.hold || !w.p.to ? Math.min(1, dt * 5) : 1);
         const far = Math.hypot(o.x - c.x, o.z - c.z);
         if (!warm && (Math.abs(o.y - c.y) > (in_ ? 14 : 5) || far > (in_ ? 60 : 34))) continue;
-        const k = far < 9 ? 0 : 1, B = C.bodies[k], j = n[k]++;
-        B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s.setScalar(w.k)));
+        const k = far >= 9 ? 1 : w.p.who ? 2 : 0, B = C.bodies[k], j = n[k]++;
+        B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s.set(w.k * w.look.girth, w.k, w.k * w.look.girth)));
         B.at.anim.setXYZW(j, this.t * 5.2 + w.ph, o.walk * 0.55, 0, 0);
         for (const [key, size] of [['opt', 4], ['ca', 4], ['cb', 4], ['acc', 1]] as const) for (let e = 0; e < size; e++) B.at[key].array[j * size + e] = L[key][i * size + e];
         v.y += 0.015; s.setScalar(0.95);

@@ -20,8 +20,8 @@ SHOW = args[2] if len(args) > 2 else None
 # ------------------------------------------------------------- numbering, shared with models.ts
 FIXED, SKIN, TOPC, LOWC, HAIRC, ACCENT, SHOE = range(7)
 LOWER = dict(trousers=0, shorts=1, sarong=2, longSkirt=3, kneeDress=4, sareeSkirt=5)
-TOP = dict(tshirt=0, shirt=1, hoodie=2, saree=3, vest=4, shortShirt=5, blouse=6, kurta=7)
-HAIR = dict(none=0, short=1, long=2, bun=3, ponytail=4, curly=5, bob=6, buzz=7, swept=8)
+TOP = dict(tshirt=0, shirt=1, hoodie=2, saree=3, vest=4, shortShirt=5, blouse=6, kurta=7, longSaree=8)
+HAIR = dict(none=0, short=1, long=2, bun=3, ponytail=4, curly=5, bob=6, buzz=7, swept=8, sleek=9)
 HEAD = dict(none=0, cap=1, sunhat=2, hijab=3)
 ACC = dict(backpack=1, shoulderBag=2, camera=4, phone=8, umbrella=16, sunglasses=32, shoppingBag=64, sandals=128, moustache=256, beard=512, watch=1024, scruff=2048)
 bits = lambda table, names: sum(1 << table[n] for n in names.split())
@@ -31,7 +31,7 @@ hair = lambda names: 3 * 4096 + bits(HAIR, names)
 headwear = lambda names: 4 * 4096 + bits(HEAD, names)
 acc = lambda name: 5 * 4096 + ACC[name]
 without = lambda name: 6 * 4096 + ACC[name]
-MALE, FEMALE = 7 * 4096 + 1, 7 * 4096 + 2
+MALE, FEMALE = 7 * 4096 + 1, 7 * 4096 + 2  # + 4: except with the sleek hair, which has its own
 
 # joints (metres, for someone 1.73 m tall); models.ts bends the body about the same points
 HIP, KNEE, SHOULDER, ELBOW = 0.928, 0.518, 1.34, 1.1
@@ -269,6 +269,22 @@ def feminine(v):
 head_f = head_m.moved(feminine)
 head_f.relax(2, lambda v: 0.5 if v.z < 0.05 else 0.1)
 eyes_f = eyes.moved(feminine)
+
+
+def clean_shaven(s):
+    """the body's texture has a shadow of a beard, which women don't get"""
+    m = _ey - 0.0715
+    cheek = [t for v, t in zip(s.p, s.t) if 0.028 < abs(v.x) < 0.055 and m + 0.028 < v.y < m + 0.05 and v.z > 0.03]
+    c = [sum(t[i] for t in cheek) / len(cheek) for i in range(3)]
+    for i, v in enumerate(s.p):
+        x, y = abs(v.x), v.y - m
+        k = (1 - smooth(y, 0.02, 0.045)) * smooth(v.y, 1.42, 1.46) * smooth(v.z, -0.03, 0.0)
+        if (x / 0.03) ** 2 + (y / 0.012) ** 2 < 1 or (x < 0.016 and y > 0.012):  # lips and nostrils keep theirs
+            k = 0
+        s.t[i] = tuple(max(a, lerp(a, b * 0.97, k)) for a, b in zip(s.t[i], c))
+
+
+clean_shaven(head_f)
 brows_f = brows.moved(lambda v: (lambda q: Vector((q.x, q.y + (0.0015 if abs(q.x) > .03 else 0) - (q.y - _by) * 0.4, q.z - 0.0015)))(feminine(v)))
 htree = head_m.tree()
 
@@ -574,9 +590,9 @@ part('eyes', eyes, FIXED, (760, 260, 0), MALE, w_head, ao=0.3)
 part('eyes', eyes_f, FIXED, (760, 260, 0), FEMALE, w_head, ao=0.3)
 plain = lambda s: Shape(s.p, s.f)
 part('brows', plain(brows), HAIRC, (300, 60, 0), MALE, w_head, ao=0)
-part('brows', plain(brows_f), HAIRC, (300, 60, 0), FEMALE, w_head, ao=0)
-part('bust', bust, SKIN, (1000, 420, 90), top('saree vest'), w_top, ao=0.6)
-part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse kurta'), w_arm, ao=0.6)
+part('brows', plain(brows_f), HAIRC, (300, 60, 0), FEMALE + 4, w_head, ao=0)
+part('bust', bust, SKIN, (1000, 420, 90), top('saree vest longSaree'), w_top, ao=0.6)
+part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse kurta longSaree'), w_arm, ao=0.6)
 part('hand', hand, SKIN, (1500, 320, 44), 0, w_arm, ao=0.5)
 part('leg', leg, SKIN, (800, 300, 90), lower('shorts kneeDress sarong'), w_legs, ao=0.6)
 part('foot', foot, SKIN, (900, 220, 44), acc('sandals'), w_legs, ao=0.6)
@@ -1040,6 +1056,105 @@ for i, v in enumerate(face.p):
 scruff = clip(scruff, lambda v: beard(v) > 0.004)[0]
 part('scruff', scruff, SKIN, (4200, 700, 60), acc('scruff'), w_head, ao=0.45)
 
+# ---- a saree with a V-necked blouse whose sleeves come below the elbow, and a wide plain fall over the shoulder
+def vee(v):
+    if v.y < 1.2:
+        return 9
+    z = v.z + 0.034
+    r = math.hypot(v.x / 0.1, z / 0.085)
+    return min(r, 1 + (abs(v.x) - 0.098 * smooth(v.y, 1.285, 1.43)) / 0.06) if z > 0 else r
+
+
+longcholi = clear(top_shape(1.0, 0.315, 0.066, 0.05, -0.003, 0.0, 0.008, amount=0.45), 0.012)
+hole(longcholi, vee)
+part('longcholi', longcholi, TOPC, (2600, 560, 130), top('longSaree'), w_top)
+fall_ = [(p, tuple(c * (1.0 if i < 2 else 1.25) for c in q)) for i, (p, q) in enumerate(drape)]
+wide, front_ = band('pallu', fall_, 0.185, [longcholi, sk], 0.013, 48, 14, lambda u, v: V((0, 0, 0.005 * math.sin(v * 24) * (1 if u < .5 else -1))))
+part('pallu', wide, LOWC, (1900, 500, 110), top('longSaree'), w_pallu)
+edge_ = [i for i in range(len(front_.p)) if i % 15 in (0, 1)]
+nn_ = normals(front_)
+hem_ = Shape([front_.p[i] + nn_[i] * 0.0018 * k for k in (1, -1) for i in edge_],
+             [(a * 2 + o, a * 2 + 1 + o, a * 2 + 3 + o, a * 2 + 2 + o)[::d] for o, d in ((0, 1), (len(edge_), -1)) for a in range(len(edge_) // 2 - 1)], [(0.45, 0.45, 0.45)] * (len(edge_) * 2))
+part('border', hem_, LOWC, (190, 86, 0), top('longSaree'), w_pallu)
+
+# ---- hair parted in the middle, combed flat to a low bun
+combed = cap(lambda a, e: 0.0045 + 0.004 * smooth(abs(math.sin(a)), 0.1, 0.6), 72, 20, line=lambda a: hairline(a) - 0.1 * bell(math.atan2(math.sin(a), math.cos(a)), 0, 0.7), part_=False,
+             bump=lambda q: -0.0035 * bell(q.x, 0, 0.0035) * smooth(q.z, -0.06, -0.03) + 0.0006 * math.sin(math.atan2(q.y - 1.6, q.z + 0.12) * 70))
+combed.t = [tuple([max(0.45, min(1.2, 0.95 + 0.4 * noise.noise(V((math.atan2(v.y - 1.6, v.z + 0.12) * 26, v.x * 6, 3))))) * (1 - 0.35 * bell(v.x, 0, 0.004) * smooth(v.z, -0.05, 0.0))] * 3) for v in combed.p]
+part('combed', combed, HAIRC, (1500, 420, 90), hair('sleek'), w_head, ao=0.4)
+low_ = (0, 1.6, -0.122)
+part('lowbun', tinted(crease(blob(low_, (0.046, 0.042, 0.032), 26, 16), lambda p, n: 0.003 * math.sin(math.atan2(p.y - low_[1], p.x) * 2 + math.hypot(p.x, p.y - low_[1]) * 240)), low_), HAIRC, (420, 150, 40), hair('sleek'), w_head, ao=0.6)
+part('brows', add(*[plain(brows_f.moved(lambda v: V((v.x, v.y + dy_ + lerp(0.0035, -0.0012, smooth(abs(v.x), 0.012, 0.046)), v.z + 0.0026)))) for dy_ in (0.0008, -0.0008)]), HAIRC, (600, 120, 0), hair('sleek'), w_head, ao=0)
+
+# ---- a smile, laid over the plain mouth: a smooth patch whose rows follow the lips, so that their edges are clean
+mf, MW = ey - 0.0715, 0.0265  # middle of the mouth, half its width
+f_t = head_f.tree()
+face_z = lambda x, y: (lambda h: h[0].z if h[0] else 0.07)(f_t.ray_cast(V((x, y, 0.3)), V((0, 0, -1))))
+
+
+def soft_z(x, y):
+    """the face without the creases of the plain mouth"""
+    z, k = 0.0, 0.0
+    for a in range(-4, 5):
+        for b in range(-4, 5):
+            w = math.exp(-(a * a + b * b) / 7)
+            z += w * face_z(x + a * 0.0028, y + b * 0.0022)
+            k += w
+    return z / k
+
+
+def mouth_rows(x):
+    """heights at x of: top, upper lip, opening, lower lip, bottom; each with (y, lip, inside, relief)"""
+    X = min(1.0, abs(x) / MW)
+    g = 1 - X * X
+    hi, lo = mf + 0.0004 + 0.0044 * X * X + 0.00015, mf - 0.0052 + 0.01 * X * X - 0.00015
+    top_ = hi + 0.0047 * g ** 0.75 - 0.0009 * bell(x, 0, 0.0035) + 0.0003
+    low_ = lo - 0.0062 * g ** 0.75 - 0.0003
+    T, L = mf + 0.0112 + 0.014 * smooth(abs(x), 0.014, 0.032), mf - 0.026
+    lip_ = smooth(g, 0.0, 0.12)
+    r = [(lerp(T, top_, k / 7), 0, 0, 0) for k in range(8)]
+    r += [(lerp(top_, hi, 0.08 + 0.92 * k / 4), lip_, 0, math.sin(math.pi * (0.15 + 0.7 * k / 4))) for k in range(5)]
+    r += [(lerp(hi, lo, 0.06 + 0.88 * k / 3), lip_, lip_, -0.3) for k in range(4)]
+    r += [(lerp(lo, low_, 0.92 * k / 4), lip_, 0, math.sin(math.pi * (0.15 + 0.7 * k / 4))) for k in range(5)]
+    r += [(lerp(low_, L, k / 8), 0, 0, 0) for k in range(9)]
+    return r, g
+
+
+cols, SX_ = 56, 0.046
+p_, t_, n_ = [], [], []
+plain_ = [sorted(t[k] for v, t in zip(head_f.p, head_f.t) if 0.028 < abs(v.x) < 0.055 and mf - 0.03 < v.y < mf + 0.05 and v.z > 0.03)[-8] for k in range(3)]
+for i in range(cols + 1):
+    x = lerp(-SX_, SX_, i / cols)
+    rows, g = mouth_rows(x)
+    for j, (y, lip_, in_, up_) in enumerate(rows):
+        z0 = face_z(x, y)
+        edge = smooth(abs(x), SX_, SX_ - 0.012) * smooth(j, 0, 4) * smooth(len(rows) - 1 - j, 0, 4)
+        z = max(z0 + 0.0004, lerp(z0 + 0.0004, soft_z(x, y) + 0.0012, edge)) + 0.0014 * up_ * lip_ * g
+        q = V((x, y, z))
+        c, n, _f, d = f_t.find_nearest(V((x, y, z0)))
+        idx, w = closest_tint(f_t, head_f, V((x, y, z0)))
+        base_ = [sum(head_f.t[a][c_] * u for a, u in zip(idx, w)) for c_ in range(3)]
+        col_ = [lerp(a, b, edge) for a, b in zip(base_, plain_)]
+        col_ = [a * lerp(1, b, lip_) * (1 - 0.75 * in_) for a, b in zip(col_, (1.0, 0.6, 0.62))]
+        p_.append(q)
+        t_.append(tuple(col_))
+        n_.append((n, edge))
+nr = len(rows)
+f_ = [(i * nr + j, i * nr + j + 1, (i + 1) * nr + j + 1, (i + 1) * nr + j) for i in range(cols) for j in range(nr - 1)]
+laugh = Shape(p_, f_, t_)
+laugh.n = [a.lerp(b, smooth(k, 0.0, 0.6)).normalized() for (a, k), b in zip(n_, normals(laugh))]
+part('smile', laugh, SKIN, (6000, 700, 0), hair('sleek'), w_head, ao=0.15)
+tp, tf = [], []
+for i in range(25):
+    x = lerp(-MW * 0.86, MW * 0.86, i / 24)
+    rows, g = mouth_rows(x)
+    a, b = rows[13], rows[16]
+    for k in range(4):
+        y = lerp(a[0] + 0.0002, b[0] + 0.0012 * g, k / 3)
+        tp.append(V((x, y, max(face_z(x, y) + 0.0007, soft_z(x, y) + 0.0013))))
+tf = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(24) for j in range(3)]
+part('teeth', Shape(tp, tf), FIXED, (300, 60, 0), hair('sleek'), w_head, rgb=0xe4dfd3, ao=0)
+
 # ---- a wristwatch on the left arm: dark strap, silver case, pale dial
 wrist = [v for v in arm.p if v.x > 0 and 0.4 < along(v)[0] < 0.435]
 WU = V((math.sin(SLOPE), math.cos(SLOPE), 0))  # towards the back of the hand
@@ -1180,10 +1295,14 @@ def hang(s):
     return s.moved(lambda v: turn(v, REST - SLOPE, arm_weight(v)))
 
 
+skinparts_f = [q['s'] for q in parts if q['name'] in ('bust', 'arm', 'hand', 'leg', 'foot') or q['name'] == 'head' and q['opt'] == FEMALE]
 skinparts = [q['s'] for q in parts if q['name'] in ('bust', 'arm', 'hand', 'leg', 'foot') or q['name'] == 'head' and q['opt'] == MALE]
 under = hang(add(*skinparts))
 gb = len(under.p)
 ground = Shape(under.p + [V((-9, 0, -9)), V((9, 0, -9)), V((9, 0, 9)), V((-9, 0, 9))], under.f + [(gb + 3, gb + 2, gb + 1, gb)])
+# women's faces are narrower: shaded against a man's they would be inside it
+under_f = hang(add(*skinparts_f))
+her = {FEMALE, hair('sleek')}
 
 
 def lighten(s, tris):
@@ -1218,7 +1337,7 @@ for lv in range(3):
             continue
         s = q['s']
         if 'known' not in q:  # the detailed shape's normals, search tree and a thinner copy to start from
-            q['known'] = (normals(s), s.tree(), s)
+            q['known'] = (getattr(s, 'n', None) or normals(s), s.tree(), s)
         sn, tr, start = q['known']
         lo = lighten(start, q['tris'][lv])
         q['known'] = (sn, tr, Shape(lo.p, lo.f, list(lo.t)))
@@ -1248,7 +1367,8 @@ for lv in range(3):
                     nn[i] = (turn(a, REST - SLOPE, w) - lo.p[i]).normalized()
         _t1 = time.time()
         base = len(P)
-        own = BVHTree.FromPolygons(ground.p + lo.p, ground.f + [tuple(gb + 4 + i for i in f) for f in lo.f])
+        gr = under_f if q['opt'] in her else ground
+        own = BVHTree.FromPolygons(gr.p + lo.p, gr.f + [tuple(len(gr.p) + i for i in f) for f in lo.f])
         for i, v in enumerate(lo.p):
             k = 1.0
             if q['ao']:
@@ -1304,7 +1424,7 @@ if SHOW:
         P, N, C, L, O, I = levels[lv]
         def on(o):
             g, m = o // 4096, o % 4096
-            return g == 0 or (m >> [0, lo, to, ha, he][g] & 1 if g < 5 else bool(ac & m) if g == 5 else not (ac & m) if g == 6 else bool(m & (2 if fem else 1)))
+            return g == 0 or (m >> [0, lo, to, ha, he][g] & 1 if g < 5 else bool(ac & m) if g == 5 else not (ac & m) if g == 6 else bool(m & (2 if fem else 1)) and not (m & 4 and ha == 9))
         f = [I[i:i + 3] for i in range(0, len(I), 3) if on(O[I[i]])]
         me = bpy.data.meshes.new('p')
         used = sorted({i for t in f for i in t})
@@ -1327,6 +1447,9 @@ if SHOW:
         for i, q in enumerate(line_):
             n = dressed(*q, lv=lv, x=i * 0.75 + lv * 100, rgb=saree if i == 1 else None)
             print('PERSON', lv, i, n)
+    plum = {SKIN: (0.42, 0.19, 0.1), TOPC: (0.07, 0.012, 0.065), LOWC: (0.27, 0.014, 0.17), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
+    for lv in range(3):
+        print('PERSON mayor', lv, dressed(1, 5, 8, 9, 0, A['sandals'], lv=lv, x=60 + lv, rgb=plum))
     white = {SKIN: (0.29, 0.125, 0.06), TOPC: (0.85, 0.86, 0.87), LOWC: (0.02, 0.022, 0.03), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
     for lv in range(3):
         print('PERSON manoj', lv, dressed(0, 0, 7, 8, 0, A['watch'] | A['scruff'], lv=lv, x=50 + lv, rgb=white))
@@ -1347,7 +1470,9 @@ if SHOW:
     shot('mb', (52.0, 1.7, 9), (50.0, 1.55, 0), 0.62)
     shot('mc', (56.0, 1.7, 6), (50.0, 1.45, 0), 0.9)
     shot('md', (54.0, 1.3, -7), (50.0, 1.1, 0), 1.6)
-    if 'manoj' in args:
+    for n, x in (('ma', 60.0), ('mb', 62.0), ('mc', 66.0), ('md', 64.0)) if 'mayor' in args else ():
+        shot(n, *{'ma': ((x, 1.2, 9), (60, 0.9, 0), 2.9), 'mb': ((x, 1.7, 9), (60, 1.55, 0), 0.62), 'mc': ((x, 1.7, 6), (60, 1.4, 0), 1.0), 'md': ((x, 1.3, -7), (60, 1.1, 0), 1.6)}[n])
+    if 'manoj' in args or 'mayor' in args:
         sys.exit()
     shot('pa', (1.6, 1.3, 9), (1.12, 0.93, 0), 3.1)
     shot('pb', (4.6, 1.3, 9), (4.12, 0.93, 0), 3.1)

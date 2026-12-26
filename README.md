@@ -37,7 +37,7 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
 - Boats to sail (`src/player/boat.ts`): speedboats, fishing boats, a sailing yacht, motor yachts and a cargo ship. They lie at a made-up pier at Galle Face, at Port City, in the harbour, at Kollupitiya beach and on Beira Lake (green boats on the map). Other ships, yachts and fishing boats sail by themselves offshore. Come alongside land to get off
 - A living sea (`src/world/water.ts`): swells rise towards the open shore, break into foam and wash up the beach, over paler shallows; the harbour, lakes and river stay calm
-- Conversations: walk up to almost anybody and talk (`src/talk/`): small talk that suits who they are, a story about Colombo, somewhere to see nearby (marked with the yellow beam) or work. The lines are written in advance, not generated. Manoj is at Galle Face Green filming with a selfie stick, and Mayor Vraîe is inside the Town Hall on F. R. Senanayake Mawatha, which you can walk into. Their lines were written for the game. Manoj is a stylised figure based on how he looks (hair, beard, build, white collarless shirt and watch) with five outfits: ask him for another one and the game remembers it. The mayor is a generic figure, not a likeness
+- Conversations: walk up to almost anybody and talk (`src/talk/`): small talk that suits who they are, a story about Colombo, somewhere to see nearby (marked with the yellow beam) or work. The lines are written in advance, not generated. Manoj is at Galle Face Green filming with a selfie stick, and Mayor Vraîe is inside the Town Hall on F. R. Senanayake Mawatha, which you can walk into. Their lines were written for the game. Manoj is a stylised figure based on how he looks (hair, beard, build, white collarless shirt and watch) with five outfits: ask him for another one and the game remembers it. Mayor Vraîe is a stylised figure too (centre-parted hair in a low bun, a plum blouse and magenta saree, a smile) with four sarees: compliment the one she is wearing
 - 16 stories of Colombo, kept in a list once heard (L). Facts were checked against published sources; accounts of the city's name, the Red Mosque sailors and the Slave Island crocodiles are tradition and told that way. The renaming of Victoria Park and its legend were not checked
 - Swimming: walk into the sea, a lake or the river, or step off a boat, and you swim (front crawl, or treading water when still) and ride the waves (`src/player/controller.ts`)
 - Jobs that pay (K lists them, and a yellow beam leads to each one):
@@ -48,8 +48,12 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - A sea breeze: trees lean in gusts, boughs swing and leaves flutter, and their shadows move with them
 - The crowd follows the clock: busiest by day, almost empty from 1 to 5 am, school children only from 6:30 am to 5 pm
 - Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
+- Vehicle damage (`src/player/vehicle.ts`): hard knocks dent the bodywork and lower its condition, a badly damaged vehicle smokes and pulls weakly, and a wreck won't drive. A traffic car hit at speed is wrecked too and its driver gets out
+- Fuel and batteries (`src/game/garage.ts`, `src/game/stations.ts`): every motor vehicle has a tank; e-scooters and some cars are electric. Fill up, charge and repair at seven filling stations, charge at eight kerbside points (red and green squares on the map), or call roadside help
+- People and traffic keep clear of each other: nobody walks through a vehicle, parked or moving, and nobody strolls along the strip in the middle of a dual road
 - Hard crashes (above about 20 km/h) throw riders off two-wheelers, yours included, and knock people down; everyone gets up again. Gentle bumps do nothing
 - Synthesised sound: engines, a different horn or bell for each kind of vehicle, train horn, bumps, water along the hull (N to mute)
+- Height above the ground or water, and the depth of the water, in feet under the place name
 - Road and district readout, district banner, landmark cards and a 40-landmark checklist (saved in the browser): Fort and Pettah, Independence Square, the Racecourse, Nelum Pokuna, BMICH, Kotahena's churches and kovils, Wolvendaal Church, the stadiums, the malls on Galle Road, Port City and the Kelani bridge
 
 ## Setup
@@ -75,7 +79,7 @@ This runs three steps:
 
 1. `npm run data:fetch` downloads the map area (about 40 MB) from the OpenStreetMap Overpass API into `data/raw/` (ignored by git).
 2. `npm run data:extras` downloads the bus stops and traffic signals (small) into `data/raw/`.
-3. `npm run data:build` converts it to local metres, generates filler buildings and trees, keeps buildings off the streets, and writes `public/data/city.json`. (`npm run data:fit` does only that fitting step on an existing file.)
+3. `npm run data:build` converts it to local metres, generates filler buildings and trees, keeps buildings and trees off the streets, paths and railway tracks, and writes `public/data/city.json`. (`npm run data:fit` does only that fitting step on an existing file.)
 
 Map area, origin and landmark list are in [scripts/config.ts](scripts/config.ts).
 
@@ -97,7 +101,7 @@ The script keeps only the needed clips, maps the animation bones (Rigify `DEF-` 
 npm run scenery
 ```
 
-`people.bin` (1.4 MB) holds every outfit, hairstyle and accessory for the pedestrians in three levels of detail; `people.py` makes it around the CC0 body in `player.glb`, and [src/people/models.ts](src/people/models.ts) explains its layout. Who wears what is in [src/people/looks.ts](src/people/looks.ts).
+`people.bin` (1.7 MB) holds every outfit, hairstyle and accessory for the pedestrians in three levels of detail; `people.py` makes it around the CC0 body in `player.glb`, and [src/people/models.ts](src/people/models.ts) explains its layout. Who wears what is in [src/people/looks.ts](src/people/looks.ts).
 
 Add `atlas` (leaf and bark texture), `trees`, `people`, `tuktuk`, `vehicles` or one vehicle (`car`, `hatch`, `suv`, `van`, `bus`, `metrobus`, `moto`, `bicycle`, `escooter`) after `--` to rebuild one part. If a model file is missing, the game falls back to a simple shape built in code. Set the `BLENDER` environment variable if Blender isn't in its usual place. Vehicle colours and finishes are set by material name in `FINISH` in [src/traffic/models.ts](src/traffic/models.ts).
 
@@ -156,6 +160,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Enter | Talk to the person in front of you. 1 to 9 or a click picks an answer; walking off ends it |
 | L | Stories you have heard |
 | K | List of jobs |
+| B | Driving: at a station, fill up, charge or repair; elsewhere, find the nearest one or call roadside help |
 | B | Start fishing or pack up. Space strikes when the float dips; hold it to reel, let go when the line is about to snap |
 | N | Mute sound |
 | R | Back to Galle Face Green |
@@ -204,11 +209,13 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 ## Known limitations
 
 - Jobs: the permit fee, most fish prices and the fares are game estimates. The Department of Fisheries isn't in OpenStreetMap, so it sits on a building at about the right place in Maligawatta. Shops use the brands' names and colours, not their logos. Bus lines run only as far as the map, and stops missing from OpenStreetMap are filled in.
+- Filling stations are where OpenStreetMap has them, but their look is made up. Charge points aren't in OpenStreetMap, so all of those are made up. Prices and how far a tank lasts are set for the game.
 - Interiors are imagined; only the buildings around them follow the map. Kingsbury has no entrance because it isn't named in the map data. The Galle Face Hotel has only its lobby.
 - Flying is arcade style: aircraft level themselves, turn back past the edge of the map, and a wrecked one returns to its pad after 14 seconds.
 - The player model is a placeholder: the free Quaternius "Superhero" base body (athletic build, stylised face), not a likeness of the player. Clothes are painted onto the skin, so a sarong has the same shape as trousers and shirts are skin-tight. A model of your own can replace it (see "Player model" above).
 - The rigged body has no facial animation (no blinking or talking) and no separate pose for handlebars or a car seat; every vehicle uses the same driving pose.
-- OpenStreetMap has no real road widths, so walls that stuck out into a street are pulled back behind its kerb (about 10,000 buildings, mostly by a metre or two), and a street that ran through a building divides or trims it. Service lanes under a building are left as mapped.
+- Water depth is an estimate from the distance to the shore; the map data has none.
+- OpenStreetMap has no real road widths, so walls that stuck out into a street are pulled back behind its kerb (about 10,000 buildings, mostly by a metre or two), and a street that ran through a building divides or trims it. Lanes and footpaths stop at the wall of a building in their way. Trees standing on a road, path or track are moved beside it. Buildings mapped over railway tracks, such as Maradana's station halls, become open roofs on posts at a guessed height.
 - Filler buildings are guesses. They follow streets but won't match real buildings.
 - Building heights without OSM tags are estimated from footprint size and area.
 - Ground is flat (Colombo is mostly 0 to 10 m). Elevation data is planned for v0.3.

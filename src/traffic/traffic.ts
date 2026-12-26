@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { RoadGraph } from './roadGraph';
 import { VEHICLE_TYPES, trafficShape, vehicleMaterial, type VehicleType } from './models';
+import type { Collision } from '../world/collision';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 
 export interface Circle { x: number; z: number; r: number }
+/** a vehicle's outline: middle, direction, half its length and width */
+export interface Box { x: number; z: number; hx: number; hz: number; l: number; w: number }
 
 /** a point of the way a vehicle will take: distance along it, the road edge it belongs to, and a speed to be down to */
 interface PathPoint { x: number; z: number; d: number; edge: number; es: number; v: number }
@@ -55,6 +58,8 @@ const rand = () => {
 
 /** a hit faster than this (m/s, about 20 km/h) counts as a crash; anything slower is just a bump */
 export const HARD_HIT = 5.5;
+/** and this fast a car is wrecked */
+const WRECK = 9.5;
 
 /** Ambient traffic driving on the left, following each other and stopping for the player. */
 export class Traffic {
@@ -88,7 +93,7 @@ export class Traffic {
   private pos = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   /** per vehicle type: minX, minZ, maxX, maxZ of the ones on the road this frame */
-  private boxes = VEHICLE_TYPES.map(() => new Float64Array(4));
+  private bounds4 = VEHICLE_TYPES.map(() => new Float64Array(4));
   /** traffic lights and bus stops (set by main once built) */
   furniture: StreetFurniture | null = null;
   /** called when a car honks at the player (distance in metres) */
@@ -170,6 +175,11 @@ export class Traffic {
   /** a rider is knocked off: velocity they fly off with, where the hit came from, and how hard it was */
   onThrown: ((a: Agent, vx: number, vz: number, fromX: number, fromZ: number, closing: number) => void) | null = null;
 
+  /** a car hit too hard to drive on: it is left standing where it slides to */
+  onWrecked: ((a: Agent, vx: number, vz: number, spin: number, closing: number, along: number, side: number) => void) | null = null;
+  /** buildings, trees and posts (set by main) */
+  collision: Collision | null = null;
+
   /** a vehicle running into someone standing at (x, z) at speed: how it moves, or null */
   striking(x: number, z: number, r: number): { vx: number; vz: number; speed: number } | null {
     for (const a of this.agents) {
@@ -220,6 +230,13 @@ export class Traffic {
         continue;
       }
       const push = (2 * mass / (mass + m2)) * closing * 0.75;
+      if (closing > WRECK && t.len < 6 && this.onWrecked) {
+        const spin = (along / Math.max(0.5, t.len / 2)) * push * 0.5;
+        loss = Math.max(loss, m2 / (mass + m2)); impact = Math.max(impact, closing);
+        // the side facing us is where the dent goes
+        this.onWrecked(a, hx * a.speed + nx * push, hz * a.speed + nz * push, spin, closing, along / Math.max(0.5, half), -(nx * hz - nz * hx));
+        continue;
+      }
       a.cvx = (a.crashT > 0 ? a.cvx : hx * a.speed) + nx * push + vx * 0.15 * (mass / (mass + m2));
       a.cvz = (a.crashT > 0 ? a.cvz : hz * a.speed) + nz * push + vz * 0.15 * (mass / (mass + m2));
       // off-centre hits spin the vehicle
@@ -251,7 +268,7 @@ export class Traffic {
   take(a: Agent) {
     const c = new THREE.Color();
     this.meshes[a.type].getColorAt(a.inst, c);
-    const out = { type: a.type, color: c.getHex(), x: a.x, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
+    const out = { type: a.type, inst: a.inst, color: c.getHex(), x: a.x, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
     this.release(a);
     a.edge = -1;
     a.crashT = 0; a.tilt = 0; a.spin = 0; a.cvx = a.cvz = 0;
@@ -538,6 +555,18 @@ export class Traffic {
   private slide(a: Agent, dt: number) {
     const t = VEHICLE_TYPES[a.type];
     a.x += a.cvx * dt; a.z += a.cvz * dt;
+    // walls, trees and other vehicles stop it
+    if (Math.abs(a.cvx) + Math.abs(a.cvz) > 0.2) {
+      const p = { x: a.x, z: a.z }, r = t.width / 2 + 0.1;
+      this.collision?.resolve(p, r, 0.2);
+      for (const o of this.agents) {
+        if (o === a || o.edge < 0 || Math.abs(o.x - p.x) > 9 || Math.abs(o.z - p.z) > 9) continue;
+        const u = VEHICLE_TYPES[o.type], hx = Math.sin(o.heading), hz = Math.cos(o.heading), h = Math.max(0, (u.len - u.width) / 2), k = THREE.MathUtils.clamp((p.x - o.x) * hx + (p.z - o.z) * hz, -h, h);
+        const dx = p.x - o.x - hx * k, dz = p.z - o.z - hz * k, d = Math.hypot(dx, dz), m = r + u.width / 2;
+        if (d < m && d > 1e-3) { p.x += (dx / d) * (m - d); p.z += (dz / d) * (m - d); }
+      }
+      if (p.x !== a.x || p.z !== a.z) { a.x = p.x; a.z = p.z; a.cvx *= 0.4; a.cvz *= 0.4; }
+    }
     const f = Math.exp(-(t.twoWheel ? 3.5 : 2.4) * dt);
     a.cvx *= f; a.cvz *= f;
     a.heading += a.spin * dt;
@@ -571,6 +600,16 @@ export class Traffic {
         const k = n === 1 ? 0 : (i / (n - 1) - 0.5) * (t.len - t.width);
         out.push({ x: a.x + hx * k, z: a.z + hz * k, r });
       }
+    }
+    return out;
+  }
+
+  /** the outline of every vehicle, for people to walk round */
+  boxes(out: Box[] = []): Box[] {
+    for (const a of this.agents) {
+      if (a.edge < 0) continue;
+      const t = VEHICLE_TYPES[a.type];
+      out.push({ x: a.x, z: a.z, hx: Math.sin(a.heading), hz: Math.cos(a.heading), l: t.len / 2, w: t.width / 2 });
     }
     return out;
   }
@@ -855,7 +894,7 @@ export class Traffic {
     // write instances, and track each type's extent over the vehicles actually on the road so the
     // camera can skip a type that's out of view (parked, zero-scaled slots would otherwise pull the
     // bounding sphere to the map origin)
-    const box = this.boxes;
+    const box = this.bounds4;
     for (const bx of box) bx.fill(Infinity, 0, 2), bx.fill(-Infinity, 2, 4);
     for (const a of this.agents) {
       const mesh = this.meshes[a.type];

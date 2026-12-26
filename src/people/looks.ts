@@ -242,4 +242,11 @@ export const MANOJ_OUTFITS: { name: string; say: string; look: Look }[] = [
   { name: 'Night out', say: 'Black on black. Now it’s a night out in Colombo.', look: { ...MANOJ_BASE, topC: 0x1f1f22, lowerC: 0x1a1b1f, shoe: 0x1a1614 } },
   { name: 'Match day', say: 'Match day! Blue and gold. If we lose, I was never wearing this.', look: { ...MANOJ_BASE, top: TOP.tshirt, topC: 0x1f3f9a, lowerC: 0x1f2a44, shoe: 0xf4f4f2, accent: 0xe0b030, head: HEAD.cap, hair: HAIR.buzz } },
 ];
-export const MAYOR: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.saree, hair: HAIR.long, head: HEAD.none, acc: ACC.sandals, skin: 0x9a6847, topC: 0x7a1f2b, lowerC: 0xc8326a, hairC: 0x1d1712, accent: 0xc9a24a, shoe: 0x5a3b22, fem: 1, stoop: 0, height: 1.62, girth: 1, speed: 1 };
+const MAYOR_BASE: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.longSaree, hair: HAIR.sleek, head: HEAD.none, acc: ACC.sandals, skin: 0xb47c58, topC: 0x4d1f4e, lowerC: 0x94277c, hairC: 0x15110e, accent: 0xc9a24a, shoe: 0x5a3b22, fem: 1, stoop: 0, height: 1.62, girth: 1.08, speed: 1 };
+/** the mayor's sarees; the first is what she usually wears */
+export const MAYOR_OUTFITS: { name: string; say: string; look: Look }[] = [
+  { name: 'Magenta and plum', say: 'This one feels like me. Let’s get back to work.', look: MAYOR_BASE },
+  { name: 'Ivory handloom', say: 'Handloom, for the important mornings. Somebody spent days at a loom making this.', look: { ...MAYOR_BASE, topC: 0x6b2430, lowerC: 0xe6d9bd } },
+  { name: 'Harbour blue', say: 'Blue, like the harbour on a clear day.', look: { ...MAYOR_BASE, topC: 0x16284a, lowerC: 0x23699c } },
+  { name: 'Galle Face sunset', say: 'The colour of the sky at Galle Face at six o’clock. Go and see it, if you haven’t.', look: { ...MAYOR_BASE, topC: 0x5a1c3c, lowerC: 0xd8705e } },
+];

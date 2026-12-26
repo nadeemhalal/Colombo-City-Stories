@@ -55,7 +55,7 @@ export class RoadGraph {
         const dx = this.nodes[b].x - this.nodes[a].x, dz = this.nodes[b].z - this.nodes[a].z;
         const len = Math.hypot(dx, dz);
         if (len < 0.3) continue;
-        const base = { len, speed: CLASS_SPEED[r.t] ?? 6.5, w: r.w, oneway: !!o, cls: r.t };
+        const base = { len, speed: CLASS_SPEED[r.t] ?? 6.5, w: r.w, oneway: !!r.o, cls: r.t };
         if (o !== -1) this.addEdge({ ...base, a, b, dx: dx / len, dz: dz / len });
         if (o !== 1) this.addEdge({ ...base, a: b, b: a, dx: -dx / len, dz: -dz / len });
       }

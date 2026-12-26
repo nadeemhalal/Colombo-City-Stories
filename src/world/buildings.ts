@@ -128,7 +128,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   interface Chunk { key: string; cx: number; cz: number; ids: number[]; detail: THREE.Object3D[] | null; lod: THREE.InstancedMesh | null; lodStart: number; lodSaved: Float32Array | null; trim: number[] }
   const chunkMap = new Map<string, Chunk>();
   city.buildings.forEach((b, i) => {
-    if (b.model) return;
+    if (b.model || b.open) return; // open roofs are built in openRoofs.ts
     const n = b.p.length / 2;
     let x = 0, z = 0;
     for (let k = 0; k < n; k++) { x += b.p[k * 2]; z += b.p[k * 2 + 1]; }

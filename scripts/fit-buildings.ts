@@ -2,9 +2,11 @@
 // guessed carriageway around them thousands of footprints stick out into the road. Walls are pulled back
 // behind the kerb, a building a street runs right through is divided along it, and generated filler in
 // the way is dropped. Running it again changes nothing.
+// It also keeps trees off the roads and paths, and ends paths at the walls of buildings.
 //   npm run data:fit      applies it to public/data/city.json (npm run data:build includes it)
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { RAW_FILE } from './config.ts';
 import type { Building, CityData, Flat, Road } from '../src/types';
 import { ROAD_TYPES } from '../src/types';
 
@@ -100,6 +102,27 @@ function halfPlane(p: Pt[], nx: number, nz: number, d: number): Pt[][] {
   return out;
 }
 
+/** roofs mapped over railway tracks (station halls, sheds, footbridges) stand on posts instead of down on the rails */
+export function openOverTracks(buildings: Building[], rails: Flat[]) {
+  let n = 0;
+  const boxes = buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); } return { b, x0, x1, z0, z1, len: 0, pts: null as Pt[] | null }; });
+  const cells = new Map<number, typeof boxes>(), key = (x: number, z: number) => (x + 5000) * 10000 + z + 5000;
+  for (const q of boxes) for (let x = Math.floor(q.x0 / 50); x <= Math.floor(q.x1 / 50); x++) for (let z = Math.floor(q.z0 / 50); z <= Math.floor(q.z1 / 50); z++) { const k = key(x, z), l = cells.get(k); if (l) l.push(q); else cells.set(k, [q]); }
+  for (const r of rails) for (let i = 0; i + 3 < r.length; i += 2) {
+    const dx = r[i + 2] - r[i], dz = r[i + 3] - r[i + 1], L = Math.hypot(dx, dz), m = Math.max(1, Math.ceil(L));
+    for (let k = 0; k < m; k++) {
+      const x = r[i] + (dx * (k + 0.5)) / m, z = r[i + 1] + (dz * (k + 0.5)) / m;
+      for (const q of cells.get(key(Math.floor(x / 50), Math.floor(z / 50))) ?? []) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && contains((q.pts ??= toPts(q.b.p)), x, z)) q.len += L / m;
+    }
+  }
+  for (const q of boxes) if (q.len > 4 && q.len * 3.5 > Math.abs(area(q.pts!)) * 0.1) {
+    q.b.h = r1(Math.max(6.4, Math.min(q.b.h, 8.5)));
+    if (!q.b.open) n++;
+    q.b.open = true;
+  }
+  return n;
+}
+
 export function fitBuildings(buildings: Building[], fillerCount: number, roads: Road[], tracks: Flat[]) {
   const grid = new Map<number, Seg[]>();
   const key = (x: number, z: number) => (x + 5000) * 10000 + z + 5000;
@@ -191,7 +214,7 @@ export function fitBuildings(buildings: Building[], fillerCount: number, roads: 
   const kept: Building[] = [], extra: Building[] = [], fill: Building[] = [];
   buildings.forEach((b, i) => {
     const p = toPts(b.p);
-    if (MODELLED.test(b.n ?? '')) { kept.push(b); return; }
+    if (b.open || MODELLED.test(b.n ?? '')) { kept.push(b); return; }
     const segs = [...around(p)], holes = (b.holes ?? []).map(toPts);
     const inside = segs.filter((s) => s.street && through(s, p, holes) > 0.6);
     under = new Set(i < osm ? segs.filter((s) => !s.street && through(s, p, holes) > 0.6).map((s) => s.road) : []);
@@ -242,13 +265,121 @@ export function fitBuildings(buildings: Building[], fillerCount: number, roads: 
   return { buildings: [...kept, ...extra, ...fill], fillerCount: fill.length, stats };
 }
 
+/**
+ * Trees off the roads, paths, rails and out of the buildings (each moves to the nearest free spot, or goes if
+ * there is none), and no path or lane running through a building: it stops at the wall. Running it again
+ * changes nothing.
+ */
+export function clearWays(city: Pick<CityData, 'roads' | 'buildings' | 'trees' | 'rails' | 'trains'>) {
+  const C = 20, key = (x: number, z: number) => (Math.floor(x / C) + 5000) * 10000 + Math.floor(z / C) + 5000;
+  const put = <T,>(m: Map<number, T[]>, o: T, x0: number, z0: number, x1: number, z1: number) => {
+    for (let x = Math.floor(x0 / C) * C; x <= x1; x += C) for (let z = Math.floor(z0 / C) * C; z <= z1; z += C) { const k = key(x, z), l = m.get(k); if (l) l.push(o); else m.set(k, [o]); }
+  };
+  type Wall = { p: Pt[]; holes: Pt[][] };
+  const walls = new Map<number, Wall[]>();
+  for (const b of city.buildings) {
+    if (b.open || MODELLED.test(b.n ?? '')) continue; // people walk under a roof
+    const p = toPts(b.p), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
+    put(walls, { p, holes: (b.holes ?? []).map(toPts) }, Math.min(...xs) - 1.5, Math.min(...zs) - 1.5, Math.max(...xs) + 1.5, Math.max(...zs) + 1.5);
+  }
+  const toWall = (w: Wall, x: number, z: number) => {
+    let d = Infinity;
+    for (const r of [w.p, ...w.holes]) for (let i = 0; i < r.length; i++) {
+      const a = r[i], b = r[(i + 1) % r.length], dx = b[0] - a[0], dz = b[1] - a[1], u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(a[0] + dx * u - x, a[1] + dz * u - z));
+    }
+    return d;
+  };
+  /** inside a building, or closer to one than `room` */
+  const walled = (x: number, z: number, room: number) => (walls.get(key(x, z)) ?? []).some((w) => (contains(w.p, x, z) && !w.holes.some((h) => contains(h, x, z))) || (room > 0 && toWall(w, x, z) < room));
+
+  // ---- paths and lanes
+  let cut = 0;
+  const roads: Road[] = [];
+  for (const r of city.roads) {
+    const cls = ROAD_TYPES[r.t];
+    if (cls !== 'footway' && cls !== 'service') { roads.push(r); continue; }
+    const room = cls === 'footway' ? 0.6 : 0;
+    const runs: Flat[] = [];
+    let run: Flat = [], was = 0;
+    const end = () => { if (run.length >= 4) runs.push(run); run = []; };
+    const add = (x: number, z: number) => { const n = run.length; if (!n || run[n - 2] !== x || run[n - 1] !== z) run.push(x, z); };
+    const before = cut;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const [ax, az, bx, bz] = [r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3]], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 0.5));
+      for (let k = 0; k <= n; k++) {
+        const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+        if (walled(x, z, room)) { if (run.length) { if (k) add(r1(ax + ((bx - ax) * (k - 1)) / n), r1(az + ((bz - az) * (k - 1)) / n)); end(); } cut += L / n; continue; }
+        if (!run.length || k === n) add(k === n ? bx : k === 0 ? ax : r1(x), k === n ? bz : k === 0 ? az : r1(z));
+      }
+    }
+    end();
+    if (cut === before) { roads.push(r); continue; }
+    for (const p of runs) { was = 0; for (let i = 0; i + 3 < p.length; i += 2) was += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); if (was > 3) roads.push({ ...r, p }); }
+  }
+
+  // ---- trees
+  type Way = { ax: number; az: number; dx: number; dz: number; len: number; r: number };
+  const ways = new Map<number, Way[]>();
+  const lay = (p: Flat, r: number) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], len = Math.hypot(dx, dz), m = r + 2;
+      if (len > 0.01) put(ways, { ax: p[i], az: p[i + 1], dx: dx / len, dz: dz / len, len, r }, Math.min(p[i], p[i + 2]) - m, Math.min(p[i + 1], p[i + 3]) - m, Math.max(p[i], p[i + 2]) + m, Math.max(p[i + 1], p[i + 3]) + m);
+    }
+  };
+  // streets have a pavement to stand on the outer half of; the foot of a trunk is about 0.7 m either way
+  for (const r of roads) lay(r.p, r.w / 2 + (r.t < 6 ? 0.55 : 0.1));
+  for (const t of [...city.rails, ...(city.trains?.routes ?? [])]) lay(t, TRACK);
+  const foot = (kind: number, s: number) => (kind === 0 ? 0.4 : 0.75) * s;
+  const hit = (x: number, z: number, f: number) => {
+    let m = 0.005, best: { nx: number; nz: number; go: number } | null = null;
+    for (const s of ways.get(key(x, z)) ?? []) {
+      const t = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (z - s.az) * s.dz)), ox = x - s.ax - s.dx * t, oz = z - s.az - s.dz * t, d = Math.hypot(ox, oz), over = s.r + f - d;
+      if (over > m) { m = over; best = d > 1e-3 ? { nx: ox / d, nz: oz / d, go: over } : { nx: -s.dz, nz: s.dx, go: over }; }
+    }
+    return best;
+  };
+  const trees: Flat = [], stats = { pathsCut: Math.round(cut), treesMoved: 0, treesRemoved: 0 };
+  for (let i = 0; i < city.trees.length; i += 4) {
+    const [x0, z0, kind, s] = city.trees.slice(i, i + 4), f = foot(kind, s), free = (x: number, z: number) => !hit(x, z, f) && !walled(x, z, f * 0.7);
+    let x = x0, z = z0;
+    if (!free(x, z)) {
+      for (let k = 0; k < 14; k++) { const h = hit(x, z, f); if (!h) break; x += h.nx * (h.go + 0.12); z += h.nz * (h.go + 0.12); }
+      x = r1(x); z = r1(z);
+      // elsewhere round about
+      if (!free(x, z)) search: for (let d = 1; d <= 6; d++) for (let a = 0; a < 12; a++) { const q = r1(x0 + Math.cos(a * 0.5236) * d), w = r1(z0 + Math.sin(a * 0.5236) * d); if (free(q, w)) { x = q; z = w; break search; } }
+      if (!free(x, z) || Math.hypot(x - x0, z - z0) > 9) { stats.treesRemoved++; continue; }
+      stats.treesMoved++;
+    }
+    trees.push(x, z, kind, s);
+  }
+  return { roads, trees, stats };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2] ?? 'public/data/city.json';
   const city = JSON.parse(readFileSync(file, 'utf8')) as CityData;
-  const before = city.buildings.length;
-  const r = fitBuildings(city.buildings, city.fillerCount, city.roads, city.trains?.routes ?? []);
+  const before = city.buildings.length, tracks = [...city.rails, ...(city.trains?.routes ?? [])];
+  // roofs without walls, from the raw map if it is there: the same outline, corner for corner
+  if (existsSync(RAW_FILE)) {
+    const { bbox: q, bounds: o } = city, at = (la: number, lo: number) => `${Math.round(o.minX + ((lo - q.west) / (q.east - q.west)) * (o.maxX - o.minX))},${Math.round(o.minZ + ((q.north - la) / (q.north - q.south)) * (o.maxZ - o.minZ))}`;
+    const marks = new Map<string, number>();
+    let id = 0;
+    const sizes: number[] = [];
+    for (const e of JSON.parse(readFileSync(RAW_FILE, 'utf8')).elements) if (/^(roof|carport)$/.test(e.tags?.building ?? '') && e.geometry) { for (const g of e.geometry) marks.set(at(g.lat, g.lon), id); sizes[id++] = e.geometry.length - 1; }
+    for (const b of city.buildings.slice(0, before - city.fillerCount)) {
+      const seen = new Map<number, number>();
+      for (let i = 0; i < b.p.length; i += 2) { const m = marks.get(`${Math.round(b.p[i])},${Math.round(b.p[i + 1])}`); if (m !== undefined) seen.set(m, (seen.get(m) ?? 0) + 1); }
+      for (const [, n] of seen) if (n >= 3 && n >= b.p.length / 4) b.open = true;
+    }
+  }
+  console.log('open roofs over tracks:', openOverTracks(city.buildings, tracks), 'in all:', city.buildings.filter((b) => b.open).length);
+  const r = fitBuildings(city.buildings, city.fillerCount, city.roads, tracks);
   city.buildings = r.buildings;
   city.fillerCount = r.fillerCount;
+  const w = clearWays(city);
+  city.roads = w.roads;
+  city.trees = w.trees;
   writeFileSync(file, JSON.stringify(city));
-  console.log(`${before} buildings -> ${r.buildings.length}`, r.stats);
+  console.log(`${before} buildings -> ${r.buildings.length}`, r.stats, w.stats);
 }

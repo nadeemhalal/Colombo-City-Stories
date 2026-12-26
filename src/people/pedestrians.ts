@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CityData } from '../types';
 import { RoadGraph } from '../traffic/roadGraph';
-import type { Circle, Traffic } from '../traffic/traffic';
+import type { Box, Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
@@ -110,6 +110,9 @@ const rand = () => {
   seed = (seed * 16807) % 2147483647;
   return (seed - 1) / 2147483646;
 };
+
+/** two one-way carriageways no further apart than this have a dividing strip between them, not a street (m) */
+const MEDIAN = 12;
 
 /** People walking the pavements, idling, crossing side streets and jumping out of the way of the player's tuk-tuk. */
 export class Pedestrians {
@@ -294,8 +297,23 @@ export class Pedestrians {
     return false;
   }
 
+  /** is this spot, on the given side of a one-way carriageway, the strip between it and the one coming the other way? */
+  private onMedian(e: { dx: number; dz: number; w: number; cls: number; oneway: boolean }, cx: number, cz: number, side: number): boolean {
+    if (!e.oneway || e.cls >= SERVICE) return false;
+    const g = this.graph, ux = e.dz * side, uz = -e.dx * side;
+    for (const id of g.edgesNear(cx, cz, 90)) {
+      const o = g.edges[id], m = g.nodes[o.a];
+      if (!o.oneway || o.cls >= SERVICE || Math.abs(o.dx * e.dx + o.dz * e.dz) < 0.9) continue;
+      const u = (cx - m.x) * o.dx + (cz - m.z) * o.dz;
+      if (u < -1 || u > o.len + 1) continue;
+      const gap = (m.x + o.dx * u - cx) * ux + (m.z + o.dz * u - cz) * uz - e.w / 2 - o.w / 2;
+      if (gap > -e.w / 2 && gap < MEDIAN) return true;
+    }
+    return false;
+  }
+
   private badSides = new Map<number, boolean>();
-  /** a pavement that lies on another road (where carriageways run together) is no place to walk */
+  /** a pavement that lies on another road (where carriageways run together), or down the middle of a dual road, is no place to walk */
   private onRoad(edge: number, side: number): boolean {
     const key = edge * 2 + (side > 0 ? 1 : 0);
     let bad = this.badSides.get(key);
@@ -305,7 +323,7 @@ export class Pedestrians {
       for (let s = Math.min(6, e.len / 2); s <= Math.max(e.len - 6, e.len / 2); s += 3) {
         const x = n.x + e.dx * s + e.dz * off, z = n.z + e.dz * s - e.dx * off;
         all++;
-        if (this.roadAt(x, z, e)) hits++;
+        if (this.roadAt(x, z, e) || this.onMedian(e, n.x + e.dx * s, n.z + e.dz * s, side)) hits++;
       }
       bad = hits > all * 0.35;
       this.badSides.set(key, bad);
@@ -331,8 +349,8 @@ export class Pedestrians {
   private planCorner(p: Ped): boolean {
     for (let k = 0; k < 5; k++) {
       if (!this.tryCorner(p, k === 4 || rand() < 0.06)) return false;
-      // nobody waits in the middle of a road
-      if (!p.way.some((w, i) => (w.gate || i === p.way.length - 1) && this.roadAt(w.x, w.z))) return true;
+      // nobody waits in the middle of a road, or carries on along it
+      if (!(p.then && this.onRoad(p.then.edge, p.then.side)) && !p.way.some((w, i) => (w.gate || i === p.way.length - 1) && this.roadAt(w.x, w.z))) return true;
       if (k < 4) this.forget(p);
     }
     return true;
@@ -461,6 +479,23 @@ export class Pedestrians {
       this.shifts.set(key, out);
     }
     return out;
+  }
+
+  /** every vehicle about, set by main each frame */
+  vehicles: Box[] = [];
+  /** nobody walks through a vehicle: out of its nearest side, and along it to the nearer end */
+  private roundVehicles(p: Ped, dt: number) {
+    for (const b of this.vehicles) {
+      const dx = p.x - b.x, dz = p.z - b.z, far = b.l + b.w + R;
+      if (Math.abs(dx) > far || Math.abs(dz) > far) continue;
+      const u = dx * b.hz - dz * b.hx, v = dx * b.hx + dz * b.hz, eu = b.w + R - Math.abs(u), ev = b.l + R - Math.abs(v);
+      if (eu <= 0 || ev <= 0) continue;
+      const su = u < 0 ? -1 : 1, sv = v < 0 ? -1 : 1, slip = p.downT <= 0 && p.amp > 0.15 ? 1.9 * dt : 0;
+      const mu = eu < ev ? eu * su : slip * su, mv = eu < ev ? slip * sv : ev * sv;
+      const x = p.x + b.hz * mu + b.hx * mv, z = p.z - b.hx * mu + b.hz * mv;
+      if (this.collision.pointBlocked(x, 0.5, z)) continue;
+      p.x = x; p.z = z;
+    }
   }
 
   /** someone who has ended up on the road without crossing it: walk them to its nearer side */
@@ -631,6 +666,13 @@ export class Pedestrians {
     const n = g.nodes[e.a];
     p.edge = edge; p.s = es; p.lat = 0;
     p.side = ((p.x - n.x) * e.dz - (p.z - n.z) * e.dx) >= 0 ? 1 : -1;
+    if (this.onRoad(edge, p.side) && !this.onRoad(edge, -p.side)) {
+      // in the middle of a dual road: over to the pavement
+      p.side = -p.side;
+      const t = this.target(p, { x: 0, z: 0 });
+      this.leg(p.way, p.x, p.z, t.x, t.z);
+      p.then = { edge, side: p.side, s: es, cut: 0 };
+    }
     return true;
   }
 
@@ -879,6 +921,7 @@ export class Pedestrians {
       if (p.downT > 0) {
         const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
         if (!this.collision.pointBlocked(nx, 0.5, nz)) { p.x = nx; p.z = nz; } else { p.vx *= -0.3; p.vz *= -0.3; }
+        this.roundVehicles(p, dt);
         const f = Math.exp(-5 * dt);
         p.vx *= f; p.vz *= f;
         p.downT -= dt;
@@ -1083,6 +1126,9 @@ export class Pedestrians {
         const od = Math.hypot(ox, oz), om = o.r + R;
         if (od < om && od > 1e-4) { p.x = o.x + (ox / od) * om; p.z = o.z + (oz / od) * om; }
       }
+
+      if (d < 90) this.collision.trunks(p, R * 0.8);
+      this.roundVehicles(p, dt);
 
       // walk cycle
       const targetAmp = moving > 0.1 ? Math.min(1.1, 0.35 + moving * 0.22) : 0;

@@ -170,6 +170,14 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #speed.show { opacity: 1; }
 #speed-val { font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #speed small { font-size: 15px; margin-left: 4px; opacity: 0.85; }
+#loc-height { font-size: 14px; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; color: #04ecce; }
+#loc-height:empty { display: none; }
+#gauges { display: none; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 5px; font-size: 11px; }
+#gauges.show { display: flex; }
+#gauges span { display: flex; align-items: center; gap: 7px; }
+#gauges b { font-weight: 600; opacity: 0.9; }
+#gauges i { width: 96px; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
+#gauges u { display: block; height: 100%; transform-origin: left; background: #e9ecef; }
 #speed .drive-keys { font-size: 11px; opacity: 0.75; }
 #help {
   position: absolute; left: 240px; bottom: 22px; right: 260px; font-size: 12px; opacity: 0; transition: opacity 0.3s;

@@ -11,7 +11,7 @@ export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
   foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Walk', toggle: true }, { code: 'KeyF', label: 'Punch' }],
-  drive: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
+  drive: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fuel' }],
   heli: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   plane: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   jet: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }, { code: 'ShiftLeft', label: 'Boost', toggle: true }],

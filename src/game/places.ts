@@ -74,7 +74,7 @@ export function preparePlaces(city: CityData): Place[] {
     let best: (Place & { b: Building }) | null = null, bs = Infinity;
     for (const q of near) {
       const p = q.b.p;
-      if (q.b.model || q.b.h < 3.6 || taken.has(q.b)) continue;
+      if (q.b.model || q.b.open || q.b.h < 3.6 || taken.has(q.b)) continue;
       const within = inside(px, pz, p);
       for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
         const ex = p[i] - p[j], ez = p[i + 1] - p[j + 1], L = Math.hypot(ex, ez);
