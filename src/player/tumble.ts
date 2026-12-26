@@ -14,7 +14,7 @@ export interface FallPose {
 
 const G = 15;
 
-/** A hard knock: thrown through the air, a slide, a moment on the ground, then up again. */
+/** A hard knock: thrown through the air, a slide, and quickly up again. */
 export class Tumble {
   active = false;
   readonly pose: FallPose = { air: true, roll: 0, up: 0, time: 0 };
@@ -32,7 +32,7 @@ export class Tumble {
     this.vel.set(vx, vy, vz);
     if (v > 0.5) p.facing = Math.atan2(vx, vz);
     this.pose.air = true; this.pose.roll = 0; this.pose.up = 0; this.pose.time = 0;
-    this.lie = 1.3 + Math.min(1.6, force * 0.07);
+    this.lie = 0.15 + Math.min(0.35, force * 0.015);
     // land flat: a quarter turn forwards, or one and a quarter when thrown hard
     const T = (vy + Math.sqrt(vy * vy + 2 * G * Math.max(0.1, p.pos.y - this.floor() + 0.4))) / G;
     this.spin = (Math.PI / 2 + (force > 16 ? Math.PI * 2 : 0)) / Math.max(0.25, T);
@@ -59,13 +59,12 @@ export class Tumble {
       const g = this.collision.groundAt(p.x, p.z, before);
       if (p.y <= g) { p.y = g; s.air = false; s.roll = Math.PI / 2; s.time = 0; v.y = 0; this.onThud(); }
     } else {
-      const f = Math.exp(-3.4 * dt);
+      const f = Math.exp(-5 * dt);
       v.x *= f; v.z *= f;
       p.y = this.floor();
-      if (Math.hypot(v.x, v.z) < 1) {
-        this.lie -= dt;
-        if (this.lie <= 0) s.up = Math.min(1, s.up + dt / 1.5);
-      }
+      this.lie -= dt;
+      // still sliding a little is no reason to stay down
+      if (this.lie <= 0 && Math.hypot(v.x, v.z) < 2.5) s.up = Math.min(1, s.up + dt / 0.75);
       if (s.up >= 1) this.active = false;
     }
     this.player.velY = 0;

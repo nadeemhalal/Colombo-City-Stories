@@ -57,9 +57,10 @@ export class PlayerController {
     const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
 
-    const walk = input.isDown('KeyC') || input.isDown('ControlLeft');
-    this.sprinting = wl > 0 && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) && !walk;
-    const target = wl === 0 ? 0 : this.swimming ? (this.sprinting ? SWIM.fast : SWIM.easy) : walk ? SPEED.walk : this.sprinting ? SPEED.sprint : SPEED.jog;
+    // running is the usual pace; Shift walks (or swims gently), and so does a light push on the thumb stick
+    const walk = input.walking;
+    this.sprinting = wl > 0 && !walk;
+    const target = wl === 0 ? 0 : this.swimming ? (walk ? SWIM.easy : SWIM.fast) : walk ? SPEED.walk : SPEED.sprint;
 
     const accel = this.swimming ? 2.2 : this.onGround ? 12 : 2.5;
     const k = 1 - Math.exp(-accel * dt);

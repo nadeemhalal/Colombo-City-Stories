@@ -40,6 +40,8 @@ export interface Building {
   n?: string;
   /** set while loading: a hand-made model stands here instead (see src/world/itc.ts) */
   model?: boolean;
+  /** set while loading: its own wall colour */
+  paint?: number;
   /** set while loading: a named hotel, built without shopfronts or a street verandah */
   hotel?: boolean;
 }

@@ -4,7 +4,8 @@ import type { Collision } from './collision';
 import { frame, type Frame } from './towerKit';
 import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
-import { dress, looks, soloLook } from '../people/looks';
+import { dress, looks, MAYOR, soloLook, type Look } from '../people/looks';
+import { TOWN_HALL } from './townHall';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
 // Lobbies, shops and lounges are imagined; only the buildings around them follow the map.
@@ -260,6 +261,23 @@ function lotus(k: Kit) {
   k.sub(0, C - 6).lift(stops, { heights, wall: hex(0x8a5a7c) });
 }
 
+/** the Town Hall: one tall hall behind the porch, with the mayor's desk at the far end */
+function townHall(k: Kit) {
+  const st = STYLE.colonial, H = 7, D = 20;
+  k.entrance('COLOMBO TOWN HALL', 5, 4, 1.4, F0, { canopy: false, frame: hex(0xe9e6dd) });
+  k.text('COLOMBO MUNICIPAL COUNCIL', -4.6, 4.6, F0 + 4.7, F0 + 5.5, -0.5, '#f6ecd2', '#5a3a22');
+  storey(k, { name: 'Hall', y: F0, h: H, r: [-11, 11, 0.35, D], kind: 'lobby', door: 5, doorH: 4, keep: [[-4.6, 4.6, 9.6, D]] }, [], st);
+  // a red carpet to the desk, and the desk itself
+  k.deco(-1.3, 1.3, F0 + 0.004, F0 + 0.018, 1.2, 14.2, hex(0x8a2430));
+  k.box(-1.7, 1.7, F0, F0 + 0.78, 15.2, 16.1, st.wood); k.deco(-1.78, 1.78, F0 + 0.78, F0 + 0.84, 15.1, 16.2, hex(0x3f2616));
+  k.deco(0.9, 1.3, F0 + 0.84, F0 + 0.9, 15.4, 15.8, hex(0xf3eee2)); k.deco(-1.3, -0.8, F0 + 0.84, F0 + 0.96, 15.4, 15.8, hex(0x7a2430));
+  k.deco(-0.45, 0.45, F0 + 0.4, F0 + 1.5, 17.1, 17.25, hex(0x6b3a24)); k.box(-0.45, 0.45, F0 + 0.4, F0 + 0.5, 16.6, 17.2, hex(0x6b3a24));
+  k.text('COLOMBO MUNICIPAL COUNCIL', -4.2, 4.2, F0 + 4.3, F0 + 5, D - 0.05, '#ffe9b8', '#5a3a22');
+  for (const s of [-1, 1]) { k.painting(s * 3, F0 + 2.4, D - 0.04, 1.5, 2, s + 4); k.plant(s * 4, F0, 16.4, 2.1); }
+  k.person(0, F0, 13.6, 0, -1, undefined, 'mayor');
+  k.person(-6.4, F0, 12, 1, 0.4); k.person(6, F0, 5, -0.3, -1, [6, 15]);
+}
+
 /** ITC Ratnadipa: lobby in the hotel tower, and the bridge in the sky to the residences */
 function itc(k: Kit) {
   // the plan is square with the bridge, which runs towards low u along d = 31.8 from u = -18 to -73
@@ -336,6 +354,9 @@ export function prepareHotels(city: CityData) {
   if (gf) for (const b of city.buildings) if (!b.n && b.h > 7 && Math.hypot(b.p[0] - gf.x, b.p[1] - gf.z) < 75) { b.s = S('colonial'); b.hotel = true; }
 }
 
+/** somebody indoors. hold: stopped to talk to the player, lag: how long they have stood talking in all */
+interface Guest { p: Interior['people'][number]; b: Interior; ph: number; k: number; look: Look; hold: boolean; lag: number; h: number }
+
 export interface Doorway { name: string; x: number; z: number; facing: number }
 
 export class Interiors {
@@ -344,7 +365,7 @@ export class Interiors {
   private list: { b: Interior; near: boolean }[] = [];
   private crowd: {
     bodies: { mesh: THREE.InstancedMesh; at: Record<'anim' | 'opt' | 'ca' | 'cb' | 'acc', THREE.InstancedBufferAttribute> }[];
-    who: { p: Interior['people'][number]; b: Interior; ph: number; k: number }[];
+    who: Guest[];
     spots: THREE.InstancedMesh; look: Record<'opt' | 'ca' | 'cb' | 'acc', Float32Array>;
   } | null = null;
   private m4 = new THREE.Matrix4();
@@ -422,6 +443,8 @@ export class Interiors {
       add('Lotus Tower', face(lt.x + Math.cos(a) * 34.4, lt.z + Math.sin(a) * 34.4, -Math.cos(a), -Math.sin(a)), lotus);
     }
 
+    if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
+
     // the other big hotels: their outlines come from the map, so the way in is worked out
     const hotels: [string, string, keyof typeof STYLE, boolean][] = [
       ['Hilton Colombo', 'HILTON COLOMBO', 'sea', true], ['Taj Samudra Hotel', 'TAJ SAMUDRA', 'gold', true], ['Cinnamon Grand Colombo', 'CINNAMON GRAND', 'dark', true],
@@ -464,10 +487,10 @@ export class Interiors {
     // a dozen outfits are enough for a crowd that is never all in one place
     const closet = Array.from({ length: 21 }, (_, i) => { const l = KINDS[i % KINDS.length](); dress(rand, l, false); l.acc &= ~16; return l; });
     const who = all.map(({ p, b }, i) => {
-      const l = closet[(i * 5 + 3) % closet.length];
+      const l = p.who === 'mayor' ? MAYOR : closet[(i * 5 + 3) % closet.length];
       opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc;
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
-      return { p, b, ph: i * 1.7, k: l.height / 1.73 };
+      return { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
     });
     const palTex = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat, THREE.FloatType);
     palTex.needsUpdate = true;
@@ -500,21 +523,39 @@ export class Interiors {
     return out;
   }
   private q = { x: 0, y: 0, z: 0, h: 0, walk: 0 };
-  private where(w: { p: Interior['people'][number]; b: Interior; ph: number }) {
+  private where(w: Guest) {
     const { p, b } = w, q = this.q;
     let u = p.u, d = p.d;
     q.h = p.turn; q.walk = 0; q.y = p.y;
     if (p.to) {
       // up and down between two spots, with a pause at each end
-      const L = Math.hypot(p.to[0] - u, p.to[1] - d), T = L / 0.9, P = 4 + (w.ph % 4), c = (this.t + w.ph * 9) % (2 * (T + P)), back = c > T + P, s = Math.min(1, (back ? c - T - P : c) / T), f = back ? 1 - s : s;
+      const L = Math.hypot(p.to[0] - u, p.to[1] - d), T = L / 0.9, P = 4 + (w.ph % 4), c = (this.t - w.lag + w.ph * 9) % (2 * (T + P)), back = c > T + P, s = Math.min(1, (back ? c - T - P : c) / T), f = back ? 1 - s : s;
       const du = p.to[0] - u, dd = p.to[1] - d;
       u += du * f; d += dd * f;
       q.walk = s < 1 ? 1 : 0;
       q.h = Math.atan2(b.f.ux * du + b.f.dx * dd, b.f.uz * du + b.f.dz * dd) + (back ? Math.PI : 0);
     }
     q.x = b.space.x(u, d); q.z = b.space.z(u, d);
+    if (w.hold) q.walk = 0;
     return q;
   }
+
+  /** whoever is standing in front of the player, or -1 */
+  nearTalk(x: number, y: number, z: number, facing: number): number {
+    let best = -1, bs = Infinity;
+    if (this.inside) this.crowd?.who.forEach((w, i) => {
+      if (w.b.space.name !== this.inside) return;
+      const q = this.where(w), dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz);
+      if (Math.abs(q.y - y) > 1 || d > (w.p.who ? 3 : 2.1)) return;
+      const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
+      if (ahead < 0.1 && d > 0.9) return;
+      const s = d - ahead - (w.p.who ? 5 : 0);
+      if (s < bs) { bs = s; best = i; }
+    });
+    return best;
+  }
+  guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: w.p.who }; }
+  setTalk(i: number, on: boolean) { this.crowd!.who[i].hold = on; }
 
   /** press a lift button: floor number in the lift, or call it to where you stand */
   press(i: number) { this.inLift?.go(i); }
@@ -573,10 +614,15 @@ export class Interiors {
         const w = C.who[i], in_ = this.inside === w.b.space.name;
         // from the street only those near the door can be seen
         if (!warm && Math.hypot(c.x - w.b.f.ox, c.z - w.b.f.oz) > (in_ ? 90 : 40)) continue;
-        const o = this.where(w), far = Math.hypot(o.x - c.x, o.z - c.z);
+        const o = this.where(w);
+        // turn to whoever is talking to them, and back again
+        if (w.hold) w.lag += dt;
+        const want = w.hold ? Math.atan2(p.x - o.x, p.z - o.z) : o.h, turn = Math.atan2(Math.sin(want - w.h), Math.cos(want - w.h));
+        w.h += turn * (w.hold || !w.p.to ? Math.min(1, dt * 5) : 1);
+        const far = Math.hypot(o.x - c.x, o.z - c.z);
         if (!warm && (Math.abs(o.y - c.y) > (in_ ? 14 : 5) || far > (in_ ? 60 : 34))) continue;
         const k = far < 9 ? 0 : 1, B = C.bodies[k], j = n[k]++;
-        B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, o.h), s.setScalar(w.k)));
+        B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s.setScalar(w.k)));
         B.at.anim.setXYZW(j, this.t * 5.2 + w.ph, o.walk * 0.55, 0, 0);
         for (const [key, size] of [['opt', 4], ['ca', 4], ['cb', 4], ['acc', 1]] as const) for (let e = 0; e < size; e++) B.at[key].array[j * size + e] = L[key][i * size + e];
         v.y += 0.015; s.setScalar(0.95);

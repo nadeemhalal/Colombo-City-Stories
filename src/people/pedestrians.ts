@@ -5,7 +5,7 @@ import type { Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
-import { dress, kidLook, looks, soloLook, visitorKid, type Look } from './looks';
+import { dress, kidLook, looks, soloLook, visitorKid, type Kind, type Look } from './looks';
 
 /** a spot to walk to; at a gate (the kerb) they look and wait until the road to the next spot is clear */
 interface Way { x: number; z: number; gate?: boolean; road?: boolean; light?: number }
@@ -49,7 +49,15 @@ interface Ped {
   fare: number;
   /** while riding: height of the instance root so the hips rest on the tuk-tuk's bench */
   sy: number;
+  kind: Kind; fem: boolean;
+  /** stopped to talk to the player */
+  talk: boolean;
+  /** somebody who is always in the same place, filming themselves */
+  post: Post | null;
 }
+
+/** a named person with a place of their own; nobody can knock them over */
+export interface Post { look: Look; x: number; z: number; heading: number; name: 'manoj' }
 
 export interface Threat { x: number; z: number; heading: number; speed: number }
 
@@ -74,6 +82,28 @@ const WALK_CLASSES = ['trunk', 'primary', 'secondary', 'tertiary', 'residential'
 const EASY_ROAD = 9.5;
 const FOOTWAY = 7;
 const SERVICE = 6;
+
+/** a phone on a stick, held in the right hand (see the filming pose in models.ts) */
+function selfieStick(p: Ped): THREE.Object3D {
+  const g = new THREE.Group(), dark = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.5 });
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.013, 0.85, 8), dark);
+  // from the hand, forwards and up
+  const A = 0.85;
+  stick.position.set(-0.25, 1.23 + 0.36 * Math.cos(A), 0.44 + 0.36 * Math.sin(A));
+  stick.rotation.x = A;
+  const phone = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.078, 0.011), dark);
+  phone.position.set(-0.25, 1.23 + 0.8 * Math.cos(A), 0.44 + 0.8 * Math.sin(A));
+  phone.rotation.x = 0.12;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.143, 0.068), new THREE.MeshBasicMaterial({ color: 0x9fd4e6 }));
+  screen.position.z = -0.0062; screen.rotation.y = Math.PI;
+  phone.add(screen);
+  g.add(stick, phone);
+  for (const m of [stick, phone]) m.castShadow = true;
+  g.scale.setScalar(p.scale);
+  // follows whoever holds it
+  g.updateMatrix = function () { this.position.set(p.x, PAVE_Y, p.z); this.rotation.y = p.heading; THREE.Object3D.prototype.updateMatrix.call(this); };
+  return g;
+}
 
 let seed = 11;
 const rand = () => {
@@ -106,7 +136,7 @@ export class Pedestrians {
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere();
 
-  constructor(city: CityData, private collision: Collision, start: THREE.Vector3) {
+  constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = []) {
     this.group.name = 'pedestrians';
     this.graph = new RoadGraph(city, { classes: WALK_CLASSES, ignoreOneway: true });
     // ---- who is out: families, tourist couples, groups of friends, school children, older couples,
@@ -163,11 +193,18 @@ export class Pedestrians {
         const ped: Ped = { way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
           phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
-          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school) };
+          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school), kind: m.look.kind, fem: m.look.fem > 0, talk: false, post: null };
         if (j > 0) this.peds[leaderIdx].followers.push(this.peds.length);
         this.peds.push(ped);
         perMesh[mesh].push({ look: m.look, ped });
       });
+    });
+    posts.forEach((post, k) => {
+      const p: Ped = { ...this.peds[0], way: [], followers: [], mesh: 0, inst: perMesh[0].length, edge: 0, x: post.x, z: post.z, heading: post.heading, idleT: 0, leader: -1, gid: 10000 + k, kid: false, school: false,
+        scale: post.look.height / 1.73, girth: post.look.girth, kind: post.look.kind, fem: post.look.fem > 0, post };
+      this.peds.push(p);
+      perMesh[0].push({ look: post.look, ped: p });
+      this.group.add(selfieStick(p));
     });
     for (const list of perMesh) for (const { look } of list) for (const c of [look.skin, look.topC, look.lowerC, look.hairC, look.accent, look.shoe]) ci(c);
     const palData = new Float32Array(256 * 4), col = new THREE.Color();
@@ -210,7 +247,7 @@ export class Pedestrians {
       }
       this.layers.push(layers);
     });
-    for (const p of this.peds) if (p.leader < 0) this.spawn(p, start, 4, SPAWN_MAX);
+    for (const p of this.peds) if (p.leader < 0 && !p.post) this.spawn(p, start, 4, SPAWN_MAX);
   }
 
   private forget(p: Ped) { p.way.length = 0; p.then = null; p.crossing = false; p.kerbT = 0; }
@@ -704,6 +741,31 @@ export class Pedestrians {
     p.reach = 10 + ((p.phase * 6) % (Math.PI * 2)) / 6;
   }
 
+  // ---------------------------------------------------------------- conversations
+
+  /** the grown-up in front of the player who could stop for a chat, or -1 */
+  nearTalk(x: number, z: number, facing: number): number {
+    let best = -1, bs = Infinity;
+    this.peds.forEach((p, i) => {
+      if (p.edge < 0 || p.mesh !== 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.crossing || (p.leader >= 0 && this.peds[p.leader].crossing)) return;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d > (p.post ? 3 : 2.1)) return;
+      const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
+      if (ahead < 0.1 && d > 0.9) return;
+      const s = d - ahead - (p.post ? 5 : 0);
+      if (s < bs) { bs = s; best = i; }
+    });
+    return best;
+  }
+  /** they stop and turn to the player, and so does whoever is with them */
+  setTalk(i: number, on: boolean) {
+    const p = this.peds[i];
+    p.reach = 0;
+    for (const q of p.gid < 0 ? [p] : this.peds) if (q.gid === p.gid) q.talk = on;
+  }
+  /** people who never move, as something solid */
+  postCircles(out: Circle[]) { for (const p of this.peds) if (p.post) out.push({ x: p.x, z: p.z, r: R }); }
+
   /** collision circles for the player and the traffic */
   circles(out: Circle[] = []): Circle[] {
     for (const p of this.peds) if (p.edge >= 0) out.push({ x: p.x, z: p.z, r: R * p.scale });
@@ -722,7 +784,7 @@ export class Pedestrians {
   hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number): number {
     let n = 0;
     for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0) continue;
+      if (p.edge < 0 || p.downT > 0 || p.post) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz > (radius + R) * (radius + R)) continue;
       let ax = p.x - fromX, az = p.z - fromZ;
@@ -769,6 +831,18 @@ export class Pedestrians {
       if (p.fare === 2) return; // in the player's tuk-tuk
       if (p.fare === 1 && p.downT <= 0 && p.edge >= 0) { this.waitForRide(p, dt); return; }
       if (p.fare >= 3 && p.downT <= 0 && p.edge >= 0) { this.forBus(p, dt); return; }
+      if (p.post) {
+        p.x = p.post.x; p.z = p.post.z; p.amp = 0; p.reach = 30;
+        this.face(p, p.talk ? Math.atan2(player.x - p.x, player.z - p.z) : p.post.heading + 0.5 * Math.sin(this.time * 0.23), 3 * dt);
+        return;
+      }
+      if (p.talk && p.downT <= 0 && p.edge >= 0) {
+        this.face(p, Math.atan2(player.x - p.x, player.z - p.z), 6 * dt);
+        p.amp = Math.max(0, p.amp - dt * 4);
+        p.reach = Math.max(0, 0.22 * Math.sin(this.time * 2.3 + i));
+        return;
+      }
+      p.talk = false;
       if (p.fare) p.fare = 0; // knocked down or gone: the fare is off
       const h = this.hour;
       const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active && (p.school ? h >= 6.5 && h < 17 : !p.kid || (h >= 6.5 && h < 21));
@@ -1014,6 +1088,7 @@ export class Pedestrians {
       const p = this.peds[i];
       if (p.edge < 0 && p.fare !== 2) continue;
       const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (p.post && d > DESPAWN) continue;
       if (camera) {
         // room to spare for the camera moving before the frame is drawn, and close by for long shadows
         this.ball.center.set(p.x, 1, p.z);

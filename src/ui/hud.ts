@@ -7,6 +7,8 @@ const $ = (id: string) => document.getElementById(id)!;
 export class Hud {
   private district = '';
   private bannerTimer = 0;
+  /** seconds the landmark's note stays up; it is shown on the first visit only */
+  private cardT = 0;
   private cardFor = '';
   private roadSegs: { ax: number; az: number; bx: number; bz: number; n: string; half: number }[] = [];
   private roadGrid = new Map<number, number[]>();
@@ -57,11 +59,11 @@ export class Hud {
     $('found').textContent = `Landmarks found: ${this.visited.size} / ${this.city.landmarks.length}`;
   }
 
-  private showCard(l: Landmark | null) {
+  private hideCard() { $('card').classList.remove('show'); this.cardFor = ''; this.cardT = 0; }
+  private showCard(l: Landmark) {
     const el = $('card');
-    if (!l) { el.classList.remove('show'); this.cardFor = ''; return; }
-    if (this.cardFor === l.id) return;
     this.cardFor = l.id;
+    this.cardT = 10;
     $('card-title').textContent = l.n;
     $('card-info').textContent = l.info;
     el.classList.add('show');
@@ -93,13 +95,15 @@ export class Hud {
         const d = Math.hypot(l.x - x, l.z - z);
         if (d < radius && d < bestD) { bestD = d; near = l; }
       }
-      this.showCard(near);
+      if (this.cardFor && near?.id !== this.cardFor) this.hideCard();
       if (near && !this.visited.has(near.id)) {
+        this.showCard(near);
         this.visited.add(near.id);
         this.updateCount();
         this.onVisit();
       }
     }
+    if (this.cardT > 0 && (this.cardT -= dt) <= 0) this.hideCard();
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) $('banner').classList.remove('show');

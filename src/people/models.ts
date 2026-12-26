@@ -110,7 +110,7 @@ const f = (v: number) => v.toFixed(3);
 const INJECT_DECL = /* glsl */ `
 attribute vec4 aPart;
 attribute float aWhen;
-attribute vec4 aAnim; // phase, swing amplitude, upper-body bend, arm reach (10 + t: waving down a ride; 20: seated)
+attribute vec4 aAnim; // phase, swing amplitude, upper-body bend, arm reach (10 + t: waving down a ride; 20: seated; 30: filming themselves)
 attribute vec4 aOpt;  // styles: lower, top, hair, head
 attribute vec4 aColA; // palette: skin, top, lower, hair
 attribute vec4 aColB; // palette: accent, shoes; figure (0 man, 0.5 girl, 1 woman); stoop
@@ -132,7 +132,7 @@ void pose(inout vec3 p, inout vec3 n) {
     if (grp < 4.5) show = pBit(msk, grp < 1.5 ? aOpt.x : grp < 2.5 ? aOpt.y : grp < 3.5 ? aOpt.z : aOpt.w);
     else if (grp < 6.5) { show = mod(floor(aAcc / msk), 2.0); if (grp > 5.5) show = 1.0 - show; }
     else show = (msk > 1.5) == fem ? 1.0 : 0.0;
-    if (grp > 4.5 && grp < 5.5 && msk == 16.0 && aAnim.w > 19.5) show = 0.0; // umbrella folded away in a tuk-tuk
+    if (grp > 4.5 && grp < 5.5 && msk == 16.0 && aAnim.w > 19.5 && aAnim.w < 25.0) show = 0.0; // umbrella folded away in a tuk-tuk
     if (show < 0.5) { p = vec3(0.0); return; }
   }
   float limb = aPart.y, w = aPart.z / 255.0, k = aPart.w / 255.0;
@@ -162,7 +162,7 @@ void pose(inout vec3 p, inout vec3 n) {
   }
 
   float ph = aAnim.x, amp = aAnim.y, sw = sin(ph) * amp;
-  bool sit = aAnim.w > 19.5;
+  bool sit = aAnim.w > 19.5 && aAnim.w < 25.0, film = aAnim.w > 25.0;
   float longSkirt = (aOpt.x > 1.5 && aOpt.x < 3.5) || aOpt.x > 4.5 ? 1.0 : 0.0;
   // matched to how fast people move, so that feet don't slide; shorter steps in a sarong or long skirt
   float stride = longSkirt > 0.5 ? 0.5 : 0.68;
@@ -179,9 +179,14 @@ void pose(inout vec3 p, inout vec3 n) {
     }
   } else if (arm) {
     float dir = limb > 3.5 ? 1.0 : -1.0;
-    float wave = aAnim.w > 9.5 ? aAnim.w - 10.0 : -1.0;
+    float wave = aAnim.w > 9.5 && !film ? aAnim.w - 10.0 : -1.0;
     float sh = sw * dir * 0.6 - (wave >= 0.0 ? 0.0 : aAnim.w), el = -(0.16 + 0.45 * amp);
     if (sit) { sh = -0.3; el = -1.0; }
+    else if (film) {
+      // the right arm holds a selfie stick out, the left one talks
+      if (limb > 3.5) { sh = -1.15; el = -0.35; }
+      else { sh = -0.35 + 0.15 * sin(uTime * 2.1); el = -1.25 + 0.4 * sin(uTime * 3.3); }
+    }
     else if (wave >= 0.0 && limb > 3.5) {
       // right arm up, hand flapping: hailing a tuk-tuk
       sh = -2.35 + 0.22 * sin(wave * 6.0);
@@ -251,7 +256,7 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const pal = { value: palette as THREE.Texture };
   m.onBeforeCompile = (s) => inject(s, true, pal);
-  m.customProgramCacheKey = () => 'pedestrian-v4';
+  m.customProgramCacheKey = () => 'pedestrian-v5';
   addLampLight(m);
   return m;
 }
@@ -259,6 +264,6 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
 export function personDepthMaterial(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (s) => inject(s, false);
-  m.customProgramCacheKey = () => 'pedestrian-depth-v4';
+  m.customProgramCacheKey = () => 'pedestrian-depth-v5';
   return m;
 }

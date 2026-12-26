@@ -173,7 +173,7 @@ export class Space {
 interface Light { u: number; y: number; d: number; i: number; y0: number; y1: number }
 interface BoxOpts { solid?: boolean; glow?: number; tile?: number; sub?: number; bottom?: boolean }
 export interface Stop { y: number; name: string }
-export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean }
+export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; who?: 'mayor' }
 
 const WHITE = hex(0xffffff), METAL = hex(0x9aa0a4), DARK = hex(0x22262a), BLACK = hex(0x0d0e10);
 export const PALETTE = { WHITE, METAL, DARK, BLACK };
@@ -598,9 +598,9 @@ export class Kit {
   }
   /** world heading of a direction in this kit's axes */
   facing(u: number, d: number) { const [a, b] = this.dir(u, d), f = this.b.f; return Math.atan2(f.ux * a + f.dx * b, f.uz * a + f.dz * b); }
-  person(u: number, y: number, d: number, fu: number, fd: number, to?: [number, number]) {
+  person(u: number, y: number, d: number, fu: number, fd: number, to?: [number, number], who?: Person['who']) {
     const [U, D] = this.map(u, d);
-    this.b.people.push({ u: U, d: D, y, turn: this.facing(fu, fd), to: to && this.map(...to) });
+    this.b.people.push({ u: U, d: D, y, turn: this.facing(fu, fd), to: to && this.map(...to), who });
   }
 
   /**

@@ -37,6 +37,8 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
 - Boats to sail (`src/player/boat.ts`): speedboats, fishing boats, a sailing yacht, motor yachts and a cargo ship. They lie at a made-up pier at Galle Face, at Port City, in the harbour, at Kollupitiya beach and on Beira Lake (green boats on the map). Other ships, yachts and fishing boats sail by themselves offshore. Come alongside land to get off
 - A living sea (`src/world/water.ts`): swells rise towards the open shore, break into foam and wash up the beach, over paler shallows; the harbour, lakes and river stay calm
+- Conversations: walk up to almost anybody and talk (`src/talk/`): small talk that suits who they are, a story about Colombo, somewhere to see nearby (marked with the yellow beam) or work. The lines are written in advance, not generated. Manoj is at Galle Face Green filming with a selfie stick, and Mayor Vraîe is inside the Town Hall on F. R. Senanayake Mawatha, which you can walk into. Both are generic figures, not likenesses, and their lines were written for the game
+- 16 stories of Colombo, kept in a list once heard (L). Facts were checked against published sources; accounts of the city's name, the Red Mosque sailors and the Slave Island crocodiles are tradition and told that way. The renaming of Victoria Park and its legend were not checked
 - Swimming: walk into the sea, a lake or the river, or step off a boat, and you swim (front crawl, or treading water when still) and ride the waves (`src/player/controller.ts`)
 - Jobs that pay (K lists them, and a yellow beam leads to each one):
   - Fishing (`src/game/fishing.ts`): get a permit at the Department of Fisheries (DFAR) in Maligawatta, paid from your first catch if you have no money, then fish from the shore, a lake or a boat. Ten local fish; the big ones bite only out at sea. Sell the catch at supermarkets, meat shops or the fish market, each with its own prices
@@ -129,12 +131,11 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 
 | Key | Action |
 |---|---|
-| WASD | Move |
+| WASD | Run |
 | Z | Auto-run or cruise: keep moving forward without holding W, so a laptop touchpad keeps working for looking around. S stops it |
 | Mouse or arrow keys | Look (arrows let you turn the camera while moving on a touchpad) |
 | F or left mouse | Punch |
-| Shift | Sprint |
-| C or Ctrl | Walk |
+| Shift (or C, Ctrl) | Hold to walk; in the water, swim slowly |
 | Space | Jump (hold into a low wall to climb it) |
 | Mouse wheel | Camera distance |
 | M | Map (drag, zoom, click to fast travel) |
@@ -152,6 +153,8 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Shift | Afterburner (jet) |
 | 1 to 9 | In a lift: go to that floor |
 | J | Tap: skip the current taxi fare. Hold: taxi jobs on or off. In a bus: choose a route or end the shift |
+| Enter | Talk to the person in front of you. 1 to 9 or a click picks an answer; walking off ends it |
+| L | Stories you have heard |
 | K | List of jobs |
 | B | Start fishing or pack up. Space strikes when the float dips; hold it to reel, let go when the line is about to snap |
 | N | Mute sound |

@@ -73,6 +73,13 @@ export class Input {
     return { f: f || this.stick.f, r: r || this.stick.r };
   }
 
+  /** on foot: walk instead of running */
+  get walking() {
+    if (['ShiftLeft', 'ShiftRight', 'KeyC', 'ControlLeft'].some((k) => this.isDown(k))) return true;
+    const s = Math.hypot(this.stick.f, this.stick.r);
+    return s > 0 && s < 0.6;
+  }
+
   /** arrow keys: turn the camera, so you can look around while moving (touchpads switch off while typing) */
   lookAxis() {
     const yaw = (this.isDown('ArrowRight') ? 1 : 0) - (this.isDown('ArrowLeft') ? 1 : 0);

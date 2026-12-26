@@ -146,6 +146,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     const pal = pastel ? PALETTES.pastel : PALETTES[style];
     wallCol.setHex(pal[Math.floor(r1 * pal.length)]);
     wallCol.offsetHSL(0, -0.03 * r2, (r2 - 0.5) * 0.07);
+    if (b.paint !== undefined) wallCol.setHex(b.paint);
     roofCol.setHex(0x9a958c).offsetHSL(0, 0, (r1 - 0.5) * 0.12);
     ledgeCol.copy(wallCol).lerp(new THREE.Color(0xd8d4cc), 0.35);
 
@@ -924,7 +925,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       const r0 = hash(bi + 0.13), r1 = hash(bi + 7.7);
       const pastel = (style === 'plain' && r0 < 0.42) || (style === 'house' && r0 < 0.3);
       const pal = pastel ? PALETTES.pastel : PALETTES[b.h >= 40 && style !== 'colonial' ? 'glass' : style];
-      lodCol.setHex(pal[Math.floor(r1 * pal.length)]);
+      lodCol.setHex(b.paint ?? pal[Math.floor(r1 * pal.length)]);
       mesh.setColorAt(n, lodCol);
     });
     base += c.ids.length;

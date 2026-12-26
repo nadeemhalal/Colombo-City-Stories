@@ -10,7 +10,7 @@ export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
-  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Run', toggle: true }, { code: 'KeyF', label: 'Punch' }],
+  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Walk', toggle: true }, { code: 'KeyF', label: 'Punch' }],
   drive: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
   heli: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   plane: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
@@ -19,7 +19,7 @@ const BUTTONS: Record<TouchMode, Button[]> = {
   cab: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
   boat: [{ code: 'Space', label: 'Stop', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fish' }],
   fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],
-  swim: [{ code: 'ShiftLeft', label: 'Fast', toggle: true }],
+  swim: [{ code: 'ShiftLeft', label: 'Slow', toggle: true }],
 };
 /** keep getting a finger's movements after it slides off; it may already be gone */
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* lifted */ } };
@@ -65,7 +65,7 @@ export class TouchControls {
     const key = (code: string) => () => input.tap(code);
     item('Map', key('KeyM')); item('Pause', () => this.onPause()); item('Back to Galle Face', key('KeyR'));
     item('An hour later', key('BracketRight')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG'));
-    item('Jobs', key('KeyK')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
+    item('Jobs', key('KeyK')); item('Stories', key('KeyL')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
     act.addEventListener('click', () => input.tap(this.actKey));
     document.getElementById('menu')!.addEventListener('click', (e) => {

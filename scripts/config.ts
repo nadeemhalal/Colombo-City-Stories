@@ -51,7 +51,7 @@ export const LANDMARKS: LandmarkDef[] = [
     info: 'Two residential towers, one leaning against the other.' },
   { id: 'khanclock', name: 'Khan Clock Tower', match: /khan clock tower/i, lat: 6.9358, lon: 79.8530,
     info: "Pettah's clock tower at the top of Main Street." },
-  { id: 'townhall', name: 'Colombo Town Hall', match: /^(colombo )?town hall$/i, lat: 6.9165, lon: 79.8632,
+  { id: 'townhall', name: 'Colombo Town Hall', match: /^((colombo )?town hall|town hall, colombo)$/i, lat: 6.9165, lon: 79.8632,
     info: 'White domed home of the Colombo Municipal Council, opened in 1928.' },
   { id: 'viharamahadevi', name: 'Viharamahadevi Park', match: /vihara ?maha ?devi/i, lat: 6.9130, lon: 79.8620,
     info: "Colombo's largest park, formerly Victoria Park." },
