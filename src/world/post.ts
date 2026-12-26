@@ -114,5 +114,13 @@ export class Post {
     u.uVignette.value = 0.26 + 0.04 * night;
   }
 
+  /** everything turns the colour of the water; call after update */
+  submerge(murky: boolean) {
+    const u = this.grade.uniforms;
+    (u.uWarm.value as THREE.Vector3).set(...(murky ? [0.85, 1, 0.7] : [0.62, 1, 1.05]) as [number, number, number]);
+    (u.uShadowTint.value as THREE.Vector3).set(...(murky ? [0.8, 1, 0.7] : [0.55, 1, 1.12]) as [number, number, number]);
+    u.uVignette.value = 0.45;
+  }
+
   render() { this.composer.render(); }
 }

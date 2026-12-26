@@ -28,6 +28,14 @@ export class PlayerController {
   limit = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
   /** hit the water at this speed (m/s), until someone reads it and sets it back to 0 */
   splash = 0;
+  /** metres under the surface, 0 afloat on it */
+  depth = 0;
+  /** breath left, 1 to 0 */
+  air = 1;
+  /** how deep the water is at a place (set by main) */
+  bed: (x: number, z: number) => number = () => 0;
+  /** up (+) or down (-) through the water, m/s */
+  rise = 0;
   private bob = 0;
   private jumpBuffer = 0;
   private coyote = 0;
@@ -39,6 +47,19 @@ export class PlayerController {
     this.vel.set(0, 0);
     this.velY = 0;
     this.swimming = false;
+    this.depth = this.rise = 0;
+    this.air = 1;
+  }
+
+  /** C goes down, Space comes up; out of breath you rise by yourself */
+  private dive(dt: number, input: Input) {
+    const deepest = Math.max(0, this.bed(this.pos.x, this.pos.z) - 0.65), was = this.depth;
+    const want = this.air <= 0 || input.isDown('Space') ? 2.1 : input.isDown('KeyC') && this.air > 0.06 ? -1.8 : was > 0 && was < 0.7 ? 0.8 : 0;
+    this.rise += (want - this.rise) * (1 - Math.exp(-4 * dt));
+    this.depth = Math.min(deepest, Math.max(0, was - this.rise * dt));
+    if (this.depth <= 0 || this.depth >= deepest) this.rise = this.depth <= 0 ? Math.min(0, this.rise) : Math.max(0, this.rise);
+    if ((was < 0.35) !== (this.depth < 0.35)) this.splash = 1.5;
+    this.air = this.depth > 0.35 ? Math.max(0, this.air - dt / 45) : Math.min(1, this.air + dt / 4);
   }
 
   /** open water here: no land, and no roof or deck standing in it that the feet are on */
@@ -58,7 +79,7 @@ export class PlayerController {
     if (wl > 0) { wx /= wl; wz /= wl; }
 
     // running is the usual pace; Shift walks (or swims gently), and so does a light push on the thumb stick
-    const walk = input.walking;
+    const walk = this.swimming ? input.gentle : input.walking;
     this.sprinting = wl > 0 && !walk;
     const target = wl === 0 ? 0 : this.swimming ? (walk ? SWIM.easy : SWIM.fast) : walk ? SPEED.walk : SPEED.sprint;
 
@@ -91,18 +112,23 @@ export class PlayerController {
     const steps = Math.max(1, Math.ceil(dist / 0.2));
     let blockedBy = Infinity;
     for (let i = 0; i < steps; i++) {
+      const ox = this.pos.x, oz = this.pos.z;
       const nx = this.pos.x + (this.vel.x * dt) / steps;
       const nz = this.pos.z + (this.vel.y * dt) / steps;
       this.pos.x = Math.min(this.limit.maxX, Math.max(this.limit.minX, nx));
       this.pos.z = Math.min(this.limit.maxZ, Math.max(this.limit.minZ, nz));
       const res = this.collision.resolve(this.pos, RADIUS, this.pos.y);
       blockedBy = Math.min(blockedBy, res.blockedBy);
-      {
+      // deep enough, one swims under the boats
+      if (this.depth < 3) {
         for (const o of obstacles) {
           const dx = this.pos.x - o.x, dz = this.pos.z - o.z, d = Math.hypot(dx, dz), min = RADIUS + o.r;
           if (d < min && d > 1e-4) { this.pos.x = o.x + (dx / d) * min; this.pos.z = o.z + (dz / d) * min; }
         }
       }
+      // under water the foot of a pier or a sea wall is solid
+      const lead = this.depth > 1 ? 1 : 0; // stretched out, the head is well ahead
+      if (this.depth > 0.5 && (!this.overWater() || isLand(this.mask, this.pos.x + Math.sin(this.facing) * lead, this.pos.z + Math.cos(this.facing) * lead))) { this.pos.x = ox; this.pos.z = oz; this.vel.multiplyScalar(0.5); }
     }
 
     // ledge climb: pushing into a low ledge while jumping/airborne pulls you up onto it
@@ -123,12 +149,15 @@ export class PlayerController {
         this.swimming = this.onGround = true;
         this.bob *= Math.exp(-2.6 * dt);
         this.velY = 0;
-        this.pos.y = top + this.bob + 0.05 * Math.sin(performance.now() / 620);
+        this.dive(dt, input);
+        this.pos.y = top - this.depth + (this.bob + 0.05 * Math.sin(performance.now() / 620)) * Math.max(0, 1 - this.depth);
         return;
       }
     } else if (this.swimming) {
       // feet find the ground
       this.swimming = false;
+      this.depth = this.rise = 0;
+      this.air = 1;
       this.pos.y = 0;
       this.velY = 0;
     }

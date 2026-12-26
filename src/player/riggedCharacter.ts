@@ -47,6 +47,8 @@ export interface PlayerFigure {
   fall?: FallPose | null;
   /** swimming: 0 treading water .. 1 front crawl */
   swim?: number | null;
+  /** under water: breaststroke instead of the crawl, tilted up or down (radians) */
+  dive?: number | null;
   /** holding a fishing rod at this angle (radians up from level) */
   rod?: number | null;
   outfit: number;
@@ -121,6 +123,8 @@ export class RiggedCharacter implements PlayerFigure {
 
   fall: FallPose | null = null;
   swim: number | null = null;
+  dive: number | null = null;
+  private under = 0;
   rod: number | null = null;
   private stroke = 0;
   private crawl = 0;
@@ -486,7 +490,9 @@ export class RiggedCharacter implements PlayerFigure {
   private swimming(v: number, dt: number) {
     const B = (n: string) => this.bones.get(n), hips = this.hips, spine = B('spine_01'), head = B('head');
     if (!hips || !spine || !head) return;
-    this.crawl = damp(this.crawl, v > 0.05 ? 1 : 0, 3, dt);
+    this.crawl = damp(this.crawl, v > 0.05 || this.dive !== null ? 1 : 0, 3, dt);
+    this.under = damp(this.under, this.dive !== null ? 1 : 0, 4, dt);
+    const u = smooth(this.under);
     this.stroke += dt * (2.2 + 3.4 * v);
     const w = smooth(this.crawl), t = this.stroke, mix = (a: number, b: number) => a + (b - a) * w;
     this.root.updateMatrixWorld(true);
@@ -499,7 +505,7 @@ export class RiggedCharacter implements PlayerFigure {
     this.model.updateMatrixWorld(true);
     turn(hips, dir(1, 0, 0), mix(0.12, 1.42));
     // the body rolls with each stroke
-    turn(spine, dir(0, 0, 1), 0.28 * w * Math.sin(t));
+    turn(spine, dir(0, 0, 1), 0.28 * w * (1 - u) * Math.sin(t));
     turn(head, dir(1, 0, 0), -0.85 * w);
     for (const [k, side] of [['l', 1], ['r', -1]] as const) {
       const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`), th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`);
@@ -508,6 +514,9 @@ export class RiggedCharacter implements PlayerFigure {
       // over the water going forward, under it pulling back
       const crawl = new THREE.Vector3(sh.x + 0.05 * side, sh.y + (Math.sin(a) > 0 ? 0.38 : 0.5) * Math.sin(a), sh.z + 0.12 + 0.5 * Math.cos(a));
       const scull = new THREE.Vector3((0.48 + 0.14 * Math.sin(t * 1.4)) * side, -0.2, 0.28 + 0.1 * Math.cos(t * 1.4));
+      // both arms together: reach out ahead, sweep wide, and back in under the chest
+      const b = t * 0.75, wide = Math.max(0, Math.sin(b));
+      crawl.lerp(new THREE.Vector3(side * (0.12 + 0.5 * wide), sh.y - 0.06 - 0.14 * Math.max(0, -Math.cos(b)), sh.z + 0.32 + 0.3 * Math.cos(b)), u);
       const p = scull.lerp(crawl, w);
       this.reach(ua, la, hand, world(p.x, p.y, p.z), dir(side, mix(-0.6, 0.7), mix(-0.4, 0)));
       const kick = Math.sin(t * 3 + (side > 0 ? 0 : Math.PI)), tread = Math.sin(t * 1.5 + (side > 0 ? 0 : Math.PI));

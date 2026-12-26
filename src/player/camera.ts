@@ -9,6 +9,8 @@ export class FollowCamera {
   dist = 4.6;
   /** separate zoom while driving */
   driveDist = 6.5;
+  /** set while diving: how high the water stands, and the floor under it */
+  under: { top: number; floor: (x: number, z: number) => number } | null = null;
   private cur = 4.6;
   sensitivity = 0.0024;
   invertY = false;
@@ -33,6 +35,7 @@ export class FollowCamera {
     }
 
     let shoulder = 0.35, height = 1.55, dist = this.dist;
+    if (this.under) height = 0.45;
     if (vehicle) {
       shoulder = 0;
       // bigger vehicles: pull back and up so the whole thing is in view
@@ -57,12 +60,12 @@ export class FollowCamera {
     let allowed = dist;
     for (let d = 0.3; d <= dist; d += 0.25) {
       const x = tgt.x + dx * d, y = tgt.y + dy * d, z = tgt.z + dz * d;
-      if (y < 0.25 || this.collision.pointBlocked(x, y, z)) { allowed = Math.max(0.6, d - 0.35); break; }
+      if ((this.under ? y > this.under.top - 0.2 || y < this.under.floor(x, z) + 0.3 : y < 0.25) || this.collision.pointBlocked(x, y, z)) { allowed = Math.max(0.6, d - 0.35); break; }
     }
     // pull in instantly, ease back out
     this.cur = allowed < this.cur ? allowed : this.cur + (allowed - this.cur) * (1 - Math.exp(-4 * dt));
 
-    this.camera.position.set(tgt.x + dx * this.cur, Math.max(tgt.y + dy * this.cur, 0.3), tgt.z + dz * this.cur);
+    this.camera.position.set(tgt.x + dx * this.cur, this.under ? Math.min(this.under.top - 0.15, tgt.y + dy * this.cur) : Math.max(tgt.y + dy * this.cur, 0.3), tgt.z + dz * this.cur);
     this.camera.lookAt(tgt);
   }
 }

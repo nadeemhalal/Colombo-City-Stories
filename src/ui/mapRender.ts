@@ -111,18 +111,23 @@ export function renderCityMap(city: CityData, mask: LandMask) {
   }
   for (const [n, parts] of named) {
     const major = majorNames.has(n);
-    let since = 120;
+    const mine: RoadLabel[] = [];
+    let since = 261;
     for (const p of parts) {
       for (let i = 0; i < p.length / 2 - 1; i++) {
         const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
         const L = Math.hypot(bx - ax, bz - az);
         since += L;
         if (since > 260 && L > 25) {
-          labels.push({ x: (ax + bx) / 2, z: (az + bz) / 2, a: Math.atan2(bz - az, bx - ax), n, major });
+          const x = (ax + bx) / 2, z = (az + bz) / 2;
+          // not beside a label on the other half of a dual road
+          if (mine.some((l) => Math.hypot(l.x - x, l.z - z) < 200)) continue;
+          mine.push({ x, z, a: Math.atan2(bz - az, bx - ax), n, major });
           since = 0;
         }
       }
     }
+    labels.push(...mine);
   }
   return { canvas, labels, W, H };
 }

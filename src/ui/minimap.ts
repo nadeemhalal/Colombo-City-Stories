@@ -13,6 +13,9 @@ export class Minimap {
   route: number[] | null = null;
   shops: { x: number; z: number; color: string }[] = [];
 
+  /** the label up for each street: one at a time, and the same one for as long as it is in view */
+  private shown = new Map<string, RoadLabel>();
+
   constructor(el: HTMLCanvasElement, private map: HTMLCanvasElement, private labels: RoadLabel[], private city: CityData, private visited: Set<string>) {
     el.width = this.size * this.dpr;
     el.height = this.size * this.dpr;
@@ -77,10 +80,18 @@ export class Minimap {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const cos = Math.cos(camYaw), sin = Math.sin(camYaw);
+    const inView = new Map<string, { lb: RoadLabel; d: number }>();
     for (const lb of this.labels) {
+      const d = (Math.hypot(lb.x - px, lb.z - pz) / MAP_MPP) * zm;
+      if (d > R - 18) continue;
+      const was = inView.get(lb.n);
+      if (!was || this.shown.get(lb.n) === lb || (d < was.d && this.shown.get(lb.n) !== was.lb)) inView.set(lb.n, { lb, d });
+    }
+    this.shown.clear();
+    for (const [n, { lb }] of inView) {
+      this.shown.set(n, lb);
       const dx = ((lb.x - px) / MAP_MPP) * zm, dz = ((lb.z - pz) / MAP_MPP) * zm;
       const sx = dx * cos - dz * sin, sy = dx * sin + dz * cos;
-      if (Math.hypot(sx, sy) > R - 18) continue;
       let a = lb.a + camYaw;
       a = Math.atan2(Math.sin(a), Math.cos(a));
       if (a > Math.PI / 2) a -= Math.PI;

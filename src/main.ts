@@ -34,6 +34,7 @@ import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Taxi } from './game/taxi';
 import { Beacon, km, Menu, read, store, Wallet } from './game/wallet';
+import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
 import { Stations, prepareStations } from './game/stations';
 import { Smoke } from './player/smoke';
@@ -163,6 +164,9 @@ async function main() {
   let outfitBannerT = 0;
   const player = new PlayerController(collision, mask);
   player.water = (x, z) => SEA + water.level(x, z);
+  const seaBed = new SeaBed(city.bounds, mask), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
+  scene.add(under.group);
+  player.bed = (x, z) => seaBed.depth(x, z);
   player.limit = { minX: city.bounds.minX - 400, maxX: city.bounds.maxX, minZ: city.bounds.minZ - 200, maxZ: city.bounds.maxZ + 200 };
   const follow = new FollowCamera(camera, collision);
 
@@ -686,16 +690,8 @@ async function main() {
   const timer = new THREE.Timer();
   timer.connect(document);
   let fpsT = 0, fpsN = 0;
-  let deep = 0, deepT = 0;
-  /** a guess at how deep the water is here (m) */
-  const waterDepth = (x: number, z: number) => {
-    let d = 5;
-    out: for (; d < 3000; d *= 1.18) for (let k = 0; k < 16; k++) if (isLand(mask, x + Math.cos(k * 0.3927) * d, z + Math.sin(k * 0.3927) * d)) break out;
-    if (x > 2900) return Math.min(5, 1 + d * 0.06); // the river
-    if (x > 480 && z > 200 && z < 2200) return Math.min(2.6, 0.9 + d * 0.03); // Beira Lake
-    if (x > 100 && z < -450 && z > -3000) return Math.min(15, 5 + d * 0.06); // the harbour, dredged
-    return Math.min(45, 1.2 + d * 0.022);
-  };
+  let dived = false, gasping = false;
+  const headV = new THREE.Vector3();
   let windT = 0;
   const skyTint = new THREE.Color();
   const camFwd = new THREE.Vector3(), cabV = new THREE.Vector3(), handV = new THREE.Vector3();
@@ -770,7 +766,7 @@ async function main() {
       }
       if (!nearTuk && !nearWorship(player.pos.x, player.pos.z)) nearCar = traffic.nearest(player.pos.x, player.pos.z, 1.6);
     }
-    const nearBoat = free && !interiors.inside && player.pos.y < 1.5 ? harbour.nearest(player.pos) : null;
+    const nearBoat = free && !interiors.inside && player.pos.y < 1.5 && player.depth < 1 ? harbour.nearest(player.pos) : null;
     // looked for only when it could be used
     const slow = !!sailing && Math.abs(sailing.speed) < 2.5 && !fishing.busy, canLand = slow && !!sailing!.landing(mask, collision);
     const nearPlace = free && !interiors.inside && player.pos.y < 1 && !menu.open ? places.near(player.pos.x, player.pos.z) : null;
@@ -814,7 +810,7 @@ async function main() {
     if (interiors.inLift && !paused) for (let i = 0; i < interiors.inLift.stops.length; i++) if (input.wasPressed(`Digit${i + 1}`) || input.wasPressed(`Numpad${i + 1}`)) interiors.press(i);
     const promptText = star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Drive the train (job)' : 'Board the train') : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `Get on the ${nearTuk.type.label}`
       : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearCar ? `Take the ${carLabel}` : trainStopped ? 'Get off the train' : talkLabel;
-    const hint = [promptText && `<b>Enter</b> ${promptText}`, cast && '<b>B</b> Fish here', garageText && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
+    const hint = [promptText && `<b>Enter</b> ${promptText}`, cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', garageText && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;
     $('prompt').classList.toggle('show', !!hint && !bigmap.open && !menu.open);
     // the buttons in the lift
@@ -940,6 +936,7 @@ async function main() {
     const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75) }
       : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
       : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0 } : undefined;
+    follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;
     if (!bigmap.open && (!paused || shot.k <= 0)) follow.update(dt, input, driving ? driving.pos : riding && trainJob.train ? cabV.set(ridePose!.x, 1.2, ridePose!.z) : riding ? doorV : player.pos, drivingState);
     if (talk.open) frameTalk();
     shot.k = talk.open && facing ? Math.min(1, shot.k + dt * 2.6) : Math.max(0, shot.k - dt * 3.4);
@@ -953,6 +950,7 @@ async function main() {
 
     sound.aircraft(fly?.kind ?? (boat ? 'sea' : null), fly ? fly.spin * (0.55 + 0.45 * fly.throttle) : boat ? 0.15 + Math.min(1, Math.abs(boat.speed) / 14) * 0.85 : 0);
     character.swim = player.swimming && free ? Math.min(1, player.vel.length() / 2.9) : null;
+    character.dive = player.swimming && free && player.depth > 0.35 ? Math.atan2(player.rise, Math.max(0.8, player.vel.length())) : null;
     character.rod = fishing.pose;
     if (!fly && !driving) character.root.visible = !trainJob.train;
     character.fall = tumble.active ? tumble.pose : null;
@@ -977,7 +975,7 @@ async function main() {
       character.root.rotation.set(0, ridePose.h + (Math.PI / 2) * riding.side, 0);
     } else {
       character.root.position.copy(player.pos);
-      character.root.rotation.set(0, player.facing, 0);
+      character.root.rotation.set(-(character.dive ?? 0) * 0.8, player.facing, 0, 'YXZ');
     }
     character.root.updateMatrixWorld();
     fishing.update(dt, input, fishing.busy && !fly && !driving && !riding && !tumble.active && blackout <= 0 && !player.swimming ? character.root.localToWorld(handV.copy(ROD_HAND)) : null, rodH, !!warm);
@@ -1045,6 +1043,17 @@ async function main() {
     planes.update(dt, player.pos, env.night);
     setVehicleNight(THREE.MathUtils.smoothstep(env.night, 0.3, 0.8));
     post.update(env.night);
+    {
+      const diving = player.swimming && free && player.depth > 0.35, c = camera.position;
+      under.update(paused ? 0 : dt, t, c, player.water(c.x, c.z), diving, env, diving ? headV.set(player.pos.x + Math.sin(player.facing) * 0.5, player.pos.y + 0.1, player.pos.z + Math.cos(player.facing) * 0.5) : null, !!warm);
+      water.mesh.visible = !under.active;
+      if (under.active) post.submerge(waterKind(c.x, c.z) === 'lake' || waterKind(c.x, c.z) === 'river');
+      if (diving && !dived) { dived = true; wallet.toast(touch.active ? 'Hold Dive to go deeper and Up to come back.' : 'Hold C to go deeper and Space to come back up.', 6); }
+      if (diving && player.air < 0.25 && !gasping) { gasping = true; wallet.toast('You are running out of air. Go up!'); } else if (player.air > 0.5) gasping = false;
+      $('air').classList.toggle('show', free && player.swimming && player.air < 0.995);
+      const bar = $('air').querySelector('u')!;
+      bar.style.transform = `scaleX(${player.air.toFixed(3)})`; bar.style.background = player.air < 0.25 ? '#e5533d' : '#04ecce';
+    }
     if (driving && headlight.parent !== driving.group) {
       const front = driving.h.half + driving.h.r;
       headlight.position.set(0, driving.h.leans ? 0.95 : 0.85, front);
@@ -1074,10 +1083,9 @@ async function main() {
     {
       const p = player.pos, sea = !isLand(mask, p.x, p.z);
       // the sea floor isn't in the map data: it falls away from the shore at about the slope of Colombo's coast
-      if (!sea) deep = 0;
-      else if ((deepT -= dt) <= 0) { deepT = 0.4; deep = waterDepth(p.x, p.z); }
+      const deep = sea ? Math.max(1.2, seaBed.depth(p.x, p.z)) : 0;
       const bridge = sea && !wet && p.y < 3 && !fly; // roads over water
-      hud.height(boat || player.swimming || driving || riding ? 0 : p.y, sea ? 'water' : 'ground', bridge ? 0 : deep);
+      hud.height(boat || player.swimming || driving || riding ? 0 : p.y, sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0);
     }
     taxi.update(dt, {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,

@@ -40,6 +40,7 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Conversations: walk up to almost anybody and talk (`src/talk/`): small talk that suits who they are, a story about Colombo, somewhere to see nearby (marked with the yellow beam) or work. The lines are written in advance, not generated. Manoj is at Galle Face Green filming with a selfie stick, and Mayor Vraîe is inside the Town Hall on F. R. Senanayake Mawatha, which you can walk into. Their lines were written for the game. Manoj is a stylised figure based on how he looks (hair, beard, build, white collarless shirt and watch) with five outfits: ask him for another one and the game remembers it. Mayor Vraîe is a stylised figure too (centre-parted hair in a low bun, a plum blouse and magenta saree, a smile) with four sarees: compliment the one she is wearing
 - 16 stories of Colombo, kept in a list once heard (L). Facts were checked against published sources; accounts of the city's name, the Red Mosque sailors and the Slave Island crocodiles are tradition and told that way. The renaming of Victoria Park and its legend were not checked
 - Swimming: walk into the sea, a lake or the river, or step off a boat, and you swim (front crawl, or treading water when still) and ride the waves (`src/player/controller.ts`)
+- Diving (`src/world/underwater.ts`): while swimming hold C to go down and Space to come up, with about 45 seconds of air; out of air you float up by yourself. Below are sand, rocks, corals, weed and fish, clear in the open sea and murky in the lakes and river. The map has no water depths, so the sea floor and everything on it is made up
 - Jobs that pay (K lists them, and a yellow beam leads to each one):
   - Fishing (`src/game/fishing.ts`): get a permit at the Department of Fisheries (DFAR) in Maligawatta, paid from your first catch if you have no money, then fish from the shore, a lake or a boat. Ten local fish; the big ones bite only out at sea. Sell the catch at supermarkets, meat shops or the fish market, each with its own prices
   - Bus driver (`src/game/busJob.ts`): Metro CM01 and CM06, SLTB 101, 103 and 138, as far as they lie on the map. Pull in at each stop for the fares, with extra for being on time and a careful shift
@@ -139,7 +140,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Z | Auto-run or cruise: keep moving forward without holding W, so a laptop touchpad keeps working for looking around. S stops it |
 | Mouse or arrow keys | Look (arrows let you turn the camera while moving on a touchpad) |
 | F or left mouse | Punch |
-| Shift (or C, Ctrl) | Hold to walk; in the water, swim slowly |
+| Shift (or C, Ctrl) | Hold to walk; in the water, Shift swims slowly, C dives and Space comes up |
 | Space | Jump (hold into a low wall to climb it) |
 | Mouse wheel | Camera distance |
 | M | Map (drag, zoom, click to fast travel) |

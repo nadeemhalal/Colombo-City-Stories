@@ -19,7 +19,7 @@ const BUTTONS: Record<TouchMode, Button[]> = {
   cab: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
   boat: [{ code: 'Space', label: 'Stop', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fish' }],
   fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],
-  swim: [{ code: 'ShiftLeft', label: 'Slow', toggle: true }],
+  swim: [{ code: 'KeyC', label: 'Dive', big: true }, { code: 'Space', label: 'Up', big: true }],
 };
 /** keep getting a finger's movements after it slides off; it may already be gone */
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* lifted */ } };
