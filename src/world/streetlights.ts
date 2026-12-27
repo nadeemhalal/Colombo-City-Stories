@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityData } from '../types';
 import { ROAD_TYPES } from '../types';
+import type { Decks } from './decks';
 import type { Collision } from './collision';
 import { chunkedInstances } from './geom';
 import { isLand, type LandMask } from './landmask';
@@ -16,7 +17,7 @@ const POLE_H = 7.2;
 const ARM = 1.7;
 const SODIUM = new THREE.Color(1.0, 0.6, 0.28);
 
-interface Lamp { x: number; z: number; hx: number; hz: number } // base and head positions
+interface Lamp { x: number; z: number; hx: number; hz: number; y?: number } // base and head positions
 
 export class StreetLights {
   group = new THREE.Group();
@@ -24,14 +25,14 @@ export class StreetLights {
   private headMat: THREE.MeshStandardMaterial;
   private grid = new Map<number, number[]>();
 
-  constructor(city: CityData, mask: LandMask, collision: Collision) {
+  constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks) {
     this.group.name = 'streetlights';
-    const near = (x: number, z: number, r: number) => {
+    const near = (x: number, z: number, r: number, y = 0) => {
       const cx = Math.floor(x / 20), cz = Math.floor(z / 20);
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
         for (const id of this.grid.get((cx + i + 5000) * 10000 + cz + j + 5000) ?? []) {
           const l = this.lamps[id];
-          if (Math.hypot(l.x - x, l.z - z) < r) return true;
+          if (Math.hypot(l.x - x, l.z - z) < r && Math.abs((l.y ?? 0) - y) < 4) return true;
         }
       return false;
     };
@@ -45,7 +46,7 @@ export class StreetLights {
 
     for (const r of city.roads) {
       const cls = ROAD_TYPES[r.t];
-      const spacing = SPACING[cls];
+      const spacing = r.up ? 28 : SPACING[cls];
       if (!spacing) continue;
       const p = r.p;
       let carry = spacing * 0.5;
@@ -58,8 +59,15 @@ export class StreetLights {
         for (let s = carry; s < len; s += spacing) {
           // wide roads get lamps on both sides, alternating; narrow ones on one side
           if (r.w >= 7) side = -side;
-          const off = r.w / 2 + 0.55;
+          const off = r.up ? r.w / 2 + 0.5 : r.w / 2 + 0.55;
           const x = ax + dx * s + dz * off * side, z = az + dz * s - dx * off * side;
+          if (r.up) {
+            // on the parapet, unless the deck goes on into the next road there
+            const y = decks.level(ax + dx * s, az + dz * s, 0, 40, 0) ?? 0, ox = x + dz * 0.6 * side, oz = z - dx * 0.6 * side;
+            if (decks.level(ox, oz, y, 1, 1) !== null || near(x, z, 14, y)) continue;
+            add({ x, z, hx: x - dz * ARM * side, hz: z + dx * ARM * side, y });
+            continue;
+          }
           if (!isLand(mask, x, z) || collision.pointBlocked(x, 0.5, z) || near(x, z, 14)) continue;
           // the arm reaches out over the road
           add({ x, z, hx: x - dz * ARM * side, hz: z + dx * ARM * side });
@@ -81,11 +89,11 @@ export class StreetLights {
 
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
     const atBase = (l: Lamp, m4: THREE.Matrix4) =>
-      m4.compose(v.set(l.x, 0, l.z), q.setFromAxisAngle(up, Math.atan2(l.hx - l.x, l.hz - l.z)), one);
+      m4.compose(v.set(l.x, l.y ?? 0, l.z), q.setFromAxisAngle(up, Math.atan2(l.hx - l.x, l.hz - l.z)), one);
     for (const m of chunkedInstances(this.lamps, poleGeo, poleMat, 400, atBase)) { m.castShadow = true; m.receiveShadow = true; this.group.add(m); }
     for (const m of chunkedInstances(this.lamps, head, this.headMat, 400, atBase)) this.group.add(m);
 
-    buildLampMap(city.bounds, this.lamps.map((l) => ({ x: l.hx, z: l.hz })));
+    buildLampMap(city.bounds, this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })));
   }
 
   /** night: 0 day .. 1 night */

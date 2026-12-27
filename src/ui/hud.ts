@@ -10,7 +10,7 @@ export class Hud {
   /** seconds the landmark's note stays up; it is shown on the first visit only */
   private cardT = 0;
   private cardFor = '';
-  private roadSegs: { ax: number; az: number; bx: number; bz: number; n: string; half: number }[] = [];
+  private roadSegs: { ax: number; az: number; bx: number; bz: number; n: string; half: number; up: boolean }[] = [];
   private roadGrid = new Map<number, number[]>();
   private lastLookup = 0;
 
@@ -18,7 +18,7 @@ export class Hud {
     for (const r of city.roads) {
       if (!r.n || ROAD_TYPES[r.t] === 'footway') continue;
       for (let i = 0; i < r.p.length / 2 - 1; i++) {
-        const s = { ax: r.p[i * 2], az: r.p[i * 2 + 1], bx: r.p[i * 2 + 2], bz: r.p[i * 2 + 3], n: r.n, half: r.w / 2 };
+        const s = { ax: r.p[i * 2], az: r.p[i * 2 + 1], bx: r.p[i * 2 + 2], bz: r.p[i * 2 + 3], n: r.n, half: r.w / 2, up: !!r.up };
         const idx = this.roadSegs.push(s) - 1;
         for (let cx = Math.floor(Math.min(s.ax, s.bx) / 50) - 1; cx <= Math.floor(Math.max(s.ax, s.bx) / 50) + 1; cx++)
           for (let cz = Math.floor(Math.min(s.az, s.bz) / 50) - 1; cz <= Math.floor(Math.max(s.az, s.bz) / 50) + 1; cz++) {
@@ -32,11 +32,15 @@ export class Hud {
     this.updateCount();
   }
 
+  /** the player is up on a raised road */
+  raised = false;
+
   private nearestRoad(x: number, z: number) {
     const ids = this.roadGrid.get((Math.floor(x / 50) + 1000) * 2000 + Math.floor(z / 50) + 1000) ?? [];
     let best = 30, name = '';
     for (const i of ids) {
       const s = this.roadSegs[i];
+      if (s.up !== this.raised) continue;
       const dx = s.bx - s.ax, dz = s.bz - s.az;
       const l2 = dx * dx + dz * dz;
       const t = Math.max(0, Math.min(1, l2 ? ((x - s.ax) * dx + (z - s.az) * dz) / l2 : 0));

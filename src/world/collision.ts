@@ -1,5 +1,6 @@
 import type { Flat } from '../types';
 import type { Space } from './interiorKit';
+import type { Decks } from './decks';
 
 export interface Solid {
   rings: Flat[]; // [outer, ...holes]
@@ -32,6 +33,9 @@ export class Collision {
   private cells = new Map<number, (Solid | Circle)[]>();
   /** walk-in interiors: inside one of their rooms, their own floors and walls count instead of the city's */
   spaces: Space[] = [];
+
+  /** raised roads */
+  decks: Decks | null = null;
 
   /** off while driving, so that nobody drives into a lobby */
   indoors = true;
@@ -83,7 +87,7 @@ export class Collision {
   groundAt(x: number, z: number, feetY: number, snap = 0.35): number {
     const sp = this.spaceAt(x, feetY + 0.3, z);
     if (sp) { const y = sp.ground(x, z, feetY, snap); if (y > -Infinity) return y; }
-    let g = 0;
+    let g = this.decks?.ground(x, z, feetY, snap) ?? 0;
     for (const it of this.near(x, z)) {
       if ('rings' in it) {
         if (it.h > g && it.h <= feetY + snap && this.inside(it, x, z)) g = it.h;
@@ -96,6 +100,7 @@ export class Collision {
   pointBlocked(x: number, y: number, z: number): boolean {
     const sp = this.spaceAt(x, y, z);
     if (sp) return sp.blocked(x, y, z);
+    if (this.decks?.blocked(x, y, z)) return true;
     for (const it of this.near(x, z)) {
       if ('rings' in it) { if (y < it.h && y >= it.y0 && this.inside(it, x, z)) return true; }
     }
@@ -161,6 +166,7 @@ export class Collision {
         blockedBy = Math.min(blockedBy, it.h);
         moved = true;
       }
+      if (this.decks?.resolve(pos, r, feetY)) moved = true;
       if (!moved) break;
     }
     return { blockedBy };

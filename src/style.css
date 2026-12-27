@@ -415,3 +415,27 @@ body.touch.phoning #touch .pad, body.touch.phoning #touch .act, body.touch.phoni
 #phone .screen.story h3:not(:first-child) { margin-top: 18px; }
 #fade { line-height: 1.5; white-space: pre-line; }
 #fade small { position: absolute; bottom: calc(26px + var(--b, 0px)); left: 0; right: 0; font-size: 13px; opacity: 0.5; }
+
+/* ---------- settings, on the pause screen ---------- */
+#settings { display: grid; gap: 9px; margin: 0 auto 18px; max-width: 430px; text-align: left; font-size: 15px; cursor: default; }
+#settings label, #settings > div { display: grid; grid-template-columns: 92px 1fr 48px; align-items: center; gap: 12px; min-height: 32px; }
+#settings input { width: 100%; accent-color: #04ecce; height: 28px; margin: 0; cursor: pointer; touch-action: pan-x; }
+#settings output { text-align: right; font-variant-numeric: tabular-nums; }
+#settings .picks { grid-column: 2 / -1; display: flex; gap: 6px; }
+#settings button { flex: 1; appearance: none; border: 1px solid rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.07); color: inherit; border-radius: 9px; padding: 8px 4px; min-height: 36px; font: inherit; font-size: 14px; cursor: pointer; }
+#settings button[aria-pressed='true'] { background: #04ecce; border-color: #04ecce; color: #0c1a19; font-weight: 700; }
+#settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#start .panel { max-height: 100dvh; overflow-y: auto; }
+/* text size: the words grow, the boxes keep their places */
+#loc > *, #topright > *, #job > *, #menu > *, #talk > *, #card > *, #phone-note > *, #phone .screen > *, #help { zoom: var(--text, 1); }
+#job-toast, #prompt, #mousehint { font-size: calc(15px * var(--text, 1)); }
+/* messages never lie on top of each other: a list comes first, then the phone, then hints */
+body:has(#menu.show) #job-toast, body:has(#menu.show) #phone-note, body:has(#menu.show) #mousehint { visibility: hidden; }
+#mousehint { top: auto; bottom: 34px; }
+@media (max-width: 1240px) { body:not(.touch):has(#job-toast.show) #phone-note { top: calc(22% + 104px); } }
+@media (max-width: 1000px) { #mousehint { left: auto; right: 18px; transform: none; white-space: normal; max-width: calc(100% - 330px); } }
+body:has(#card.show) #mousehint, body:has(#speed.show) #mousehint { visibility: hidden; }
+body:has(#job.show) #banner { top: 36%; }
+@media (max-width: 1000px) { body:has(#job.show) #found { visibility: hidden; } }
+@media (max-height: 460px) { body.touch #start .logo, body.touch.playing .fingers { display: none; } body.touch #start .panel { padding: 12px 22px; } body.touch #start .sub { margin: 2px 0 10px; } #settings { margin-bottom: 4px; } }
+body.touch .fingers { margin-bottom: 14px; }

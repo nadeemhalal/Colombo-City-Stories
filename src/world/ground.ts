@@ -146,6 +146,7 @@ export function buildSurfaces(city: CityData): THREE.Group {
   const marks = new MeshBuilder();
   const kerbs = new MeshBuilder();
   for (const r of city.roads) {
+    if (r.up) continue; // drawn with their bridge (see kalyani.ts)
     const cls = ROAD_TYPES[r.t];
     if (cls === 'footway') { ribbon(foot, r.p, r.w, 0.045); continue; }
     if (cls !== 'service' && cls !== 'motorway') ribbon(pave, r.p, r.w + PAVEMENTS, 0.04);
@@ -171,7 +172,21 @@ export function buildSurfaces(city: CityData): THREE.Group {
   }
 
   const canals = new MeshBuilder();
-  for (const w of city.waterways) ribbon(canals, w.p, w.w, 0.035);
+  // (the map also runs a line down the middle of every river: only what is on dry land is a canal)
+  const river = (x: number, z: number) => city.water.reduce((n, p) => {
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) n = !n;
+    return n;
+  }, false);
+  for (const w of city.waterways) {
+    let run: number[] = [];
+    const end = () => { if (run.length > 2) ribbon(canals, run, w.w, 0.035); run = []; };
+    for (let i = 0; i + 3 < w.p.length; i += 2) {
+      if (river((w.p[i] + w.p[i + 2]) / 2, (w.p[i + 1] + w.p[i + 3]) / 2)) { end(); continue; }
+      if (!run.length) run.push(w.p[i], w.p[i + 1]);
+      run.push(w.p[i + 2], w.p[i + 3]);
+    }
+    end();
+  }
   const piers = new MeshBuilder();
   for (const pr of city.piers) ribbon(piers, pr.p, pr.w, 0.05);
 

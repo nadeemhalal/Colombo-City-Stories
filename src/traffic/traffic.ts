@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { RoadGraph } from './roadGraph';
 import { VEHICLE_TYPES, trafficShape, vehicleMaterial, type VehicleType } from './models';
+import { deckHeight } from '../world/decks';
 import type { Collision } from '../world/collision';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 
-export interface Circle { x: number; z: number; r: number }
+/** y: how high it stands (0 on the street); things on a bridge and things under it don't meet */
+export interface Circle { x: number; z: number; r: number; y?: number }
+/** further apart in height than this, two things pass over and under each other */
+export const STOREY = 2.5;
 /** a vehicle's outline: middle, direction, half its length and width */
 export interface Box { x: number; z: number; hx: number; hz: number; l: number; w: number }
 
@@ -23,6 +27,8 @@ export interface Agent {
   speed: number;
   factor: number; // personal speed multiplier
   x: number; z: number; heading: number;
+  /** height of the road under it, and how much it rises per metre */
+  y: number; slope: number;
   stopT: number;
   ghostT: number;
   honkT: number;
@@ -69,7 +75,7 @@ export class Traffic {
   /** everything on the road this frame as circles, in a grid of linked lists */
   private cells = new Map<number, number>();
   private oN = 0;
-  private oX = new Float32Array(2048); private oZ = new Float32Array(2048); private oR = new Float32Array(2048);
+  private oX = new Float32Array(2048); private oZ = new Float32Array(2048); private oR = new Float32Array(2048); private oY = new Float32Array(2048);
   private oWho = new Int32Array(2048); private oNext = new Int32Array(2048);
   /** points of the way ahead being checked */
   private pX = new Float32Array(64); private pZ = new Float32Array(64); private pDx = new Float32Array(64); private pDz = new Float32Array(64);
@@ -124,7 +130,7 @@ export class Traffic {
         c.setHex(t.colors[Math.floor(rand() * t.colors.length)]);
         mesh.setColorAt(i, c);
         const a: Agent = { type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
-          x: 0, z: 0, heading: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
+          x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
           path: [], d: 0, tail: -1, ends: false, jct: [], rx: 0, rz: 0, shift: 0, shiftTo: 0, bias: t.twoWheel ? 0.35 + rand() * 0.45 : 0, thinkT: rand(),
           ox: 0, oz: 0, lean: 0, braking: 0, signal: 0 };
         this.spawn(a, start, 20, SPAWN_MAX);
@@ -148,6 +154,8 @@ export class Traffic {
     const cand = this.graph.edgesNear(around.x, around.z, maxD).filter((id) => {
       const e = this.graph.edges[id];
       if (t.majorOnly && e.cls > 3) return false;
+      // no bicycles on the raised roads
+      if (e.up && (t.name === 'bicycle' || t.name === 'escooter')) return false;
       const n = this.graph.nodes[e.a];
       const d = Math.hypot(n.x - around.x, n.z - around.z);
       if (d < minD) return false;
@@ -181,9 +189,9 @@ export class Traffic {
   collision: Collision | null = null;
 
   /** a vehicle running into someone standing at (x, z) at speed: how it moves, or null */
-  striking(x: number, z: number, r: number): { vx: number; vz: number; speed: number } | null {
+  striking(x: number, z: number, r: number, y = 0): { vx: number; vz: number; speed: number } | null {
     for (const a of this.agents) {
-      if (a.edge < 0) continue;
+      if (a.edge < 0 || Math.abs(a.y - y) > STOREY) continue;
       const crash = a.crashT > 0, hx = Math.sin(a.heading), hz = Math.cos(a.heading), vx = crash ? a.cvx : hx * a.speed, vz = crash ? a.cvz : hz * a.speed, v = Math.hypot(vx, vz);
       if (v < HARD_HIT) continue;
       const t = VEHICLE_TYPES[a.type], dx = x - a.x, dz = z - a.z, along = dx * hx + dz * hz, side = Math.abs(dx * hz - dz * hx);
@@ -198,10 +206,10 @@ export class Traffic {
    * Momentum is shared out by mass: a bicycle flies, a bus barely moves. Returns the share of the
    * player's speed lost (0..1) and the impact strength, for sound.
    */
-  ram(x: number, z: number, r: number, vx: number, vz: number, mass: number): { loss: number; impact: number } {
+  ram(x: number, z: number, r: number, vx: number, vz: number, mass: number, y = 0): { loss: number; impact: number } {
     let loss = 0, impact = 0;
     for (const a of this.agents) {
-      if (a.edge < 0) continue;
+      if (a.edge < 0 || Math.abs(a.y - y) > STOREY) continue;
       const t = VEHICLE_TYPES[a.type];
       // nearest point on the vehicle's centre line
       const hx = Math.sin(a.heading), hz = Math.cos(a.heading), half = Math.max(0, t.len / 2 - t.width / 2);
@@ -251,10 +259,10 @@ export class Traffic {
   }
 
   /** the traffic vehicle whose outline is nearest (x,z), within maxD metres */
-  nearest(x: number, z: number, maxD: number): Agent | null {
+  nearest(x: number, z: number, maxD: number, y = 0): Agent | null {
     let best: Agent | null = null, bd = maxD;
     for (const a of this.agents) {
-      if (a.edge < 0) continue;
+      if (a.edge < 0 || Math.abs(a.y - y) > STOREY) continue;
       const t = VEHICLE_TYPES[a.type];
       const hx = Math.sin(a.heading), hz = Math.cos(a.heading), half = Math.max(0, t.len / 2 - t.width / 2);
       const along = THREE.MathUtils.clamp((x - a.x) * hx + (z - a.z) * hz, -half, half);
@@ -268,7 +276,7 @@ export class Traffic {
   take(a: Agent) {
     const c = new THREE.Color();
     this.meshes[a.type].getColorAt(a.inst, c);
-    const out = { type: a.type, inst: a.inst, color: c.getHex(), x: a.x, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
+    const out = { type: a.type, inst: a.inst, color: c.getHex(), x: a.x, y: a.y, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
     this.release(a);
     a.edge = -1;
     a.crashT = 0; a.tilt = 0; a.spin = 0; a.cvx = a.cvz = 0;
@@ -283,6 +291,16 @@ export class Traffic {
     a.x = p.x - e.dx * AXLE * t.len; a.z = p.z - e.dz * AXLE * t.len;
     a.rx = p.x - e.dx * 2 * AXLE * t.len; a.rz = p.z - e.dz * 2 * AXLE * t.len;
     a.heading = Math.atan2(e.dx, e.dz);
+    this.climb(a);
+  }
+
+  /** height and slope of the road under a vehicle */
+  private climb(a: Agent) {
+    const e = this.graph.edges[a.edge];
+    if (!e?.up) { a.y = a.slope = 0; return; }
+    const back = AXLE * VEHICLE_TYPES[a.type].len, s = e.s0 + a.s - back;
+    a.y = deckHeight(e.up, s);
+    a.slope = (deckHeight(e.up, s + back) - deckHeight(e.up, s - back)) / (2 * back);
   }
 
   // ---------------------------------------------------------------- the way ahead
@@ -440,7 +458,7 @@ export class Traffic {
   /** is a moving vehicle over this spot? */
   passing(x: number, z: number): boolean {
     for (const a of this.agents) {
-      if (a.edge < 0 || a.speed < 0.6 || Math.abs(a.x - x) > 8 || Math.abs(a.z - z) > 8) continue;
+      if (a.edge < 0 || a.y > STOREY || a.speed < 0.6 || Math.abs(a.x - x) > 8 || Math.abs(a.z - z) > 8) continue;
       const t = VEHICLE_TYPES[a.type], hx = Math.sin(a.heading), hz = Math.cos(a.heading), dx = x - a.x, dz = z - a.z;
       if (Math.abs(dx * hx + dz * hz) < t.len / 2 + 0.2 && Math.abs(dx * hz - dz * hx) < t.width / 2 + 0.25) return true;
     }
@@ -450,7 +468,7 @@ export class Traffic {
   /** which way to step back from a vehicle whose side sweeps over this spot (a bus cutting a corner), or null */
   stepBack(x: number, z: number): { x: number; z: number } | null {
     for (const a of this.agents) {
-      if (a.edge < 0 || Math.abs(a.x - x) > 8 || Math.abs(a.z - z) > 8) continue;
+      if (a.edge < 0 || a.y > STOREY || Math.abs(a.x - x) > 8 || Math.abs(a.z - z) > 8) continue;
       const t = VEHICLE_TYPES[a.type], hx = Math.sin(a.heading), hz = Math.cos(a.heading), dx = x - a.x, dz = z - a.z;
       const side = dx * hz - dz * hx;
       if (Math.abs(dx * hx + dz * hz) > t.len / 2 + 0.2 || Math.abs(side) > t.width / 2 + 0.4) continue;
@@ -532,7 +550,7 @@ export class Traffic {
     const lx = bx - ax, lz = bz - az, l2 = lx * lx + lz * lz || 1;
     const p = { x: 0, z: 0, dx: 0, dz: 1 };
     for (const a of this.agents) {
-      if (a.edge < 0 || Math.abs(a.x - ax) > 70 || Math.abs(a.z - az) > 70) continue;
+      if (a.edge < 0 || a.y > STOREY || Math.abs(a.x - ax) > 70 || Math.abs(a.z - az) > 70) continue;
       const t = VEHICLE_TYPES[a.type], hx = Math.sin(a.heading), hz = Math.cos(a.heading), reach = t.width / 2 + 1;
       const near = (x: number, z: number) => {
         const u = THREE.MathUtils.clamp(((x - ax) * lx + (z - az) * lz) / l2, 0, 1);
@@ -558,9 +576,9 @@ export class Traffic {
     // walls, trees and other vehicles stop it
     if (Math.abs(a.cvx) + Math.abs(a.cvz) > 0.2) {
       const p = { x: a.x, z: a.z }, r = t.width / 2 + 0.1;
-      this.collision?.resolve(p, r, 0.2);
+      this.collision?.resolve(p, r, a.y + 0.2);
       for (const o of this.agents) {
-        if (o === a || o.edge < 0 || Math.abs(o.x - p.x) > 9 || Math.abs(o.z - p.z) > 9) continue;
+        if (o === a || o.edge < 0 || Math.abs(o.y - a.y) > STOREY || Math.abs(o.x - p.x) > 9 || Math.abs(o.z - p.z) > 9) continue;
         const u = VEHICLE_TYPES[o.type], hx = Math.sin(o.heading), hz = Math.cos(o.heading), h = Math.max(0, (u.len - u.width) / 2), k = THREE.MathUtils.clamp((p.x - o.x) * hx + (p.z - o.z) * hz, -h, h);
         const dx = p.x - o.x - hx * k, dz = p.z - o.z - hz * k, d = Math.hypot(dx, dz), m = r + u.width / 2;
         if (d < m && d > 1e-3) { p.x += (dx / d) * (m - d); p.z += (dz / d) * (m - d); }
@@ -588,10 +606,10 @@ export class Traffic {
 
   private cell(x: number, z: number) { return (Math.floor(x / 16) + 2000) * 4000 + Math.floor(z / 16) + 2000; }
 
-  /** Circles approximating every vehicle, for the player's collision. */
-  circles(out: Circle[] = []): Circle[] {
+  /** Circles approximating every vehicle at the player's height, for the player's collision. */
+  circles(out: Circle[] = [], y = 0): Circle[] {
     for (const a of this.agents) {
-      if (a.edge < 0) continue;
+      if (a.edge < 0 || Math.abs(a.y - y) > STOREY) continue;
       const t = VEHICLE_TYPES[a.type];
       const r = t.width / 2;
       const n = Math.max(1, Math.round(t.len / t.width));
@@ -607,17 +625,17 @@ export class Traffic {
   /** the outline of every vehicle, for people to walk round */
   boxes(out: Box[] = []): Box[] {
     for (const a of this.agents) {
-      if (a.edge < 0) continue;
+      if (a.edge < 0 || a.y > STOREY) continue;
       const t = VEHICLE_TYPES[a.type];
       out.push({ x: a.x, z: a.z, hx: Math.sin(a.heading), hz: Math.cos(a.heading), l: t.len / 2, w: t.width / 2 });
     }
     return out;
   }
 
-  private putCircle(x: number, z: number, r: number, who: number) {
+  private putCircle(x: number, z: number, r: number, who: number, y: number) {
     if (this.oN >= this.oX.length) return;
     const i = this.oN++, k = this.cell(x, z);
-    this.oX[i] = x; this.oZ[i] = z; this.oR[i] = r; this.oWho[i] = who;
+    this.oX[i] = x; this.oZ[i] = z; this.oR[i] = r; this.oWho[i] = who; this.oY[i] = y;
     this.oNext[i] = this.cells.get(k) ?? -1;
     this.cells.set(k, i);
   }
@@ -646,7 +664,7 @@ export class Traffic {
       for (let cz = Math.floor((z0 - 3) / 16); cz <= Math.floor((z1 + 3) / 16); cz++)
         for (let o = this.cells.get((cx + 2000) * 4000 + cz + 2000) ?? -1; o >= 0; o = this.oNext[o]) {
           const who = this.oWho[o];
-          if (who === me || (ignoreCars && who >= 0)) continue;
+          if (who === me || (ignoreCars && who >= 0) || Math.abs(this.oY[o] - a.y) > STOREY) continue;
           const ox = this.oX[o], oz = this.oZ[o], r = this.oR[o];
           // things beside or behind our nose are not ahead of us
           if ((ox - this.pX[0]) * hx + (oz - this.pZ[0]) * hz < -0.2 * r) continue;
@@ -679,7 +697,7 @@ export class Traffic {
     for (let cx = Math.floor((a.x - 9) / 16); cx <= Math.floor((a.x + 9) / 16); cx++)
       for (let cz = Math.floor((a.z - 9) / 16); cz <= Math.floor((a.z + 9) / 16); cz++)
         for (let o = this.cells.get((cx + 2000) * 4000 + cz + 2000) ?? -1; o >= 0; o = this.oNext[o]) {
-          if (this.oWho[o] === me) continue;
+          if (this.oWho[o] === me || Math.abs(this.oY[o] - a.y) > STOREY) continue;
           const dx = this.oX[o] - a.x, dz = this.oZ[o] - a.z, r = this.oR[o];
           const side = (dx * hz - dz * hx) * dir;
           if (side > 0 && side < t.width / 2 + r + 0.25 && Math.abs(dx * hx + dz * hz) < t.len / 2 + r + 0.3) return false;
@@ -707,11 +725,11 @@ export class Traffic {
       const hx = Math.sin(a.heading), hz = Math.cos(a.heading);
       for (let k = 0; k < n; k++) {
         const o = (k / (n - 1) - 0.5) * (t.len - t.width);
-        this.putCircle(a.x + hx * o, a.z + hz * o, r, i);
+        this.putCircle(a.x + hx * o, a.z + hz * o, r, i, a.y);
       }
     });
-    for (const o of extraObstacles) this.putCircle(o.x, o.z, o.r, Math.hypot(o.x - player.x, o.z - player.z) < 0.6 ? -2 : -1);
-    if (player.y < 3) this.putCircle(player.x, player.z, playerR, -2);
+    for (const o of extraObstacles) this.putCircle(o.x, o.z, o.r, Math.hypot(o.x - player.x, o.z - player.z) < 0.6 ? -2 : -1, o.y ?? 0);
+    this.putCircle(player.x, player.z, playerR, -2, player.y);
 
     const P = { x: 0, z: 0, dx: 0, dz: 1 };
     for (let me = 0; me < this.agents.length; me++) {
@@ -896,13 +914,16 @@ export class Traffic {
     // bounding sphere to the map origin)
     const box = this.bounds4;
     for (const bx of box) bx.fill(Infinity, 0, 2), bx.fill(-Infinity, 2, 4);
+    let top = 0;
     for (const a of this.agents) {
       const mesh = this.meshes[a.type];
       if (a.edge < 0) {
         this.m4.makeScale(0, 0, 0);
       } else {
-        this.q.setFromEuler(this.eul.set(0, a.heading, a.tilt || a.lean, 'YXZ'));
-        this.m4.compose(this.v3.set(a.x, ROAD_Y, a.z), this.q, this.one);
+        this.climb(a);
+        top = Math.max(top, a.y);
+        this.q.setFromEuler(this.eul.set(-Math.atan(a.slope), a.heading, a.tilt || a.lean, 'YXZ'));
+        this.m4.compose(this.v3.set(a.x, ROAD_Y + a.y, a.z), this.q, this.one);
         const bx = box[a.type];
         if (a.x < bx[0]) bx[0] = a.x;
         if (a.z < bx[1]) bx[1] = a.z;
@@ -920,7 +941,7 @@ export class Traffic {
         sphere.radius = 0;
       } else {
         sphere.center.set((bx[0] + bx[2]) / 2, 1.5, (bx[1] + bx[3]) / 2);
-        sphere.radius = Math.hypot(bx[2] - bx[0], bx[3] - bx[1]) / 2 + 8;
+        sphere.radius = Math.hypot(bx[2] - bx[0], bx[3] - bx[1]) / 2 + 8 + top;
       }
       if (m.instanceColor) m.instanceColor.needsUpdate = false;
     });
@@ -936,10 +957,10 @@ export class Traffic {
       if (a.edge < 0 || a.crashT > 0 || (a.braking <= 0 && !(a.signal && on))) continue;
       const t = VEHICLE_TYPES[a.type];
       if (t.name === 'bicycle' || t.name === 'escooter') continue;
-      this.q.setFromEuler(this.eul.set(0, a.heading, a.lean, 'YXZ'));
+      this.q.setFromEuler(this.eul.set(-Math.atan(a.slope), a.heading, a.lean, 'YXZ'));
       const y = t.len > 6 ? 1.0 : t.name === 'moto' ? 0.84 : 0.8, wide = t.twoWheel ? 0.15 : t.width / 2 - 0.14, back = t.len / 2 - 0.02;
       const put = (m: THREE.InstancedMesh, i: number, x: number, z: number, dy = 0) =>
-        m.setMatrixAt(i, this.m4.compose(this.v3.set(x, y + dy, z).applyQuaternion(this.q).add(this.pos.set(a.x, ROAD_Y, a.z)), this.q, this.one));
+        m.setMatrixAt(i, this.m4.compose(this.v3.set(x, y + dy, z).applyQuaternion(this.q).add(this.pos.set(a.x, ROAD_Y + a.y, a.z)), this.q, this.one));
       if (a.braking > 0) {
         if (t.twoWheel) put(red, nr++, 0, -back);
         else { put(red, nr++, wide, -back); put(red, nr++, -wide, -back); }

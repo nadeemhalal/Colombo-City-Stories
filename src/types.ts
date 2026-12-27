@@ -24,6 +24,8 @@ export interface Road {
   n?: string;
   /** one-way: 1 = only in point order, -1 = only against point order */
   o?: 1 | -1;
+  /** set while loading: a raised road, with its height at distances along it (see src/world/decks.ts) */
+  up?: { s: number[]; y: number[] };
   p: Flat;
 }
 

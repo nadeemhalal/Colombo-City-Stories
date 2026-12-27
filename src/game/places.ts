@@ -53,13 +53,16 @@ export function preparePlaces(city: CityData): Place[] {
   const boxes = city.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); } return { b, x0, x1, z0, z1 }; });
   for (const key of KEYS) BRANDS[key].at.forEach(([lat, lon], n) => {
     const B = BRANDS[key], [px, pz] = placeXZ(city, lat, lon);
-    const near = boxes.filter((q) => q.x0 < px + 90 && q.x1 > px - 90 && q.z0 < pz + 90 && q.z1 > pz - 90);
+    let best: (Place & { b: Building }) | null = null;
+    // the nearest building that will do; further off if there is none close by
+    for (let R = 90; R <= 270 && !best; R += 90) {
+    const near = boxes.filter((q) => q.x0 < px + R && q.x1 > px - R && q.z0 < pz + R && q.z1 > pz - R);
     const roads: [number, number, number, number, number, number][] = [];
     for (const r of city.roads) {
       if (r.t > 6) continue;
       for (let i = 0; i + 3 < r.p.length; i += 2) {
         const [ax, az, bx, bz] = [r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3]];
-        if (Math.max(ax, bx) > px - 130 && Math.min(ax, bx) < px + 130 && Math.max(az, bz) > pz - 130 && Math.min(az, bz) < pz + 130) roads.push([ax, az, bx, bz, r.w / 2, r.t]);
+        if (Math.max(ax, bx) > px - R - 40 && Math.min(ax, bx) < px + R + 40 && Math.max(az, bz) > pz - R - 40 && Math.min(az, bz) < pz + R + 40) roads.push([ax, az, bx, bz, r.w / 2, r.t]);
       }
     }
     const gap = (x: number, z: number) => {
@@ -71,7 +74,7 @@ export function preparePlaces(city: CityData): Place[] {
       return d;
     };
     const want = B.kind === 'office' ? 13 : B.kind === 'super' ? 9 : 6;
-    let best: (Place & { b: Building }) | null = null, bs = Infinity;
+    let bs = Infinity;
     for (const q of near) {
       const p = q.b.p;
       if (q.b.model || q.b.open || q.b.h < 3.6 || taken.has(q.b)) continue;
@@ -94,8 +97,9 @@ export function preparePlaces(city: CityData): Place[] {
         best = { id: `${key}${n}`, brand: key, name: B.name, kind: B.kind, color: B.map, pays: B.pays, x: fx, z: fz, wx, wz, nx, nz, w, b: q.b };
       }
     }
+    }
     if (!best) { console.warn('No front for', key, n); return; }
-    const { b, ...place } = best;
+    const { b, ...place } = best as Place & { b: Building };
     taken.add(b);
     b.hotel = true; // no other shopfronts, awnings or verandah over it
     out.push(place);

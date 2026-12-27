@@ -26,6 +26,8 @@ export class Sound {
   private engLfo: OscillatorNode | null = null;
   private engFilter: BiquadFilterNode | null = null;
   muted = false;
+  /** 0 to 1, from the settings */
+  volume = 1;
 
   /** must be called from a user gesture (click / key) */
   unlock() {
@@ -34,7 +36,7 @@ export class Sound {
       const ctx = new AudioContext();
       this.ctx = ctx;
       this.master = ctx.createGain();
-      this.master.gain.value = 0.6;
+      this.master.gain.value = this.muted ? 0 : 0.6 * this.volume;
       this.master.connect(ctx.destination);
 
       // two-stroke putter: sawtooth, amplitude-chopped by a square LFO, low-passed
@@ -62,9 +64,10 @@ export class Sound {
     }
   }
 
+  setVolume(v: number) { this.volume = v; this.setMuted(this.muted); }
   setMuted(m: boolean) {
     this.muted = m;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.6 * this.volume, this.ctx.currentTime, 0.05);
   }
 
   /** on: player is in a vehicle. speed in m/s, throttle 0..1 */

@@ -167,7 +167,7 @@ export class PlayerController {
     this.pos.y += this.velY * dt;
     const ground = this.overWater() ? -50 : this.collision.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, 0));
     // keep to the floor walking down an escalator or off a kerb instead of hopping
-    const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3 && !!this.collision.spaceAt(this.pos.x, this.pos.y + 0.3, this.pos.z);
+    const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3 && (!!this.collision.spaceAt(this.pos.x, this.pos.y + 0.3, this.pos.z) || (ground > 0 && this.collision.decks?.level(this.pos.x, this.pos.z, this.pos.y) != null));
     if (this.pos.y <= ground || stick) {
       if (!this.onGround) this.landed = -this.velY;
       this.pos.y = ground;

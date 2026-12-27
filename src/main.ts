@@ -9,6 +9,8 @@ import { buildBuildings } from './world/buildings';
 import { cullByDistance } from './world/geom';
 import { Trees } from './world/trees';
 import { ContactShadows } from './world/contactShadows';
+import { prepareDecks } from './world/decks';
+import { buildKalyani } from './world/kalyani';
 import { buildLandmarks } from './world/landmarks';
 import { buildItc, prepareItcSite } from './world/itc';
 import { buildTowers, prepareTowerSites } from './world/towers';
@@ -35,6 +37,8 @@ import { TouchControls } from './ui/touch';
 import { Taxi } from './game/taxi';
 import { Beacon, km, Menu, read, rs, store, Wallet } from './game/wallet';
 import { secretFor } from './game/secrets';
+import { Trouble } from './game/trouble';
+import { SettingsPanel } from './ui/settings';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
 import { Stations, prepareStations } from './game/stations';
@@ -45,7 +49,7 @@ import { Fishing, type Spot } from './game/fishing';
 import { BusJob, LINES } from './game/busJob';
 import { TrainJob } from './game/trainJob';
 import { RoadGraph } from './traffic/roadGraph';
-import { Traffic, HARD_HIT, type Agent, type Circle } from './traffic/traffic';
+import { Traffic, HARD_HIT, STOREY, type Agent, type Circle } from './traffic/traffic';
 import { TukTuk, Vehicle, isElectric } from './player/vehicle';
 import { Boat, Fleet, prepareHarbour, SEA } from './player/boat';
 import { Aircraft } from './player/aircraft';
@@ -80,11 +84,22 @@ function saveVisited(v: Set<string>) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...v])); } catch { /* storage unavailable */ }
 }
 
+const PLACE_KEY = 'seeColombo.place';
+interface Left { x: number; z: number; h: number; m: number; cars: { t: string; own: boolean; c: number; x: number; y?: number; z: number; h: number; f: number; k: number; e: boolean }[] }
+/** where he was, what time it was and which vehicles stood where, when the game was last open */
+function loadPlace(): Left | null {
+  try {
+    const p = JSON.parse(read(PLACE_KEY) ?? 'null') as Left | null;
+    return p && read('seeColombo.life') && [p.x, p.z, p.h, p.m].every(Number.isFinite) && Array.isArray(p.cars) ? p : null;
+  } catch { return null; }
+}
+
 async function main() {
   setLoading('Downloading Colombo map data…', 0.05);
   const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
   const city = (await res.json()) as CityData;
+  const decks = prepareDecks(city);
   prepareItcSite(city);
   prepareTowerSites(city);
   prepareAirfield(city);
@@ -115,6 +130,7 @@ async function main() {
   setLoading(`Raising ${city.buildings.length.toLocaleString()} buildings…`, 0.25);
   await nextFrame();
   const collision = new Collision();
+  collision.decks = decks;
   for (const b of city.buildings) if (!b.model && !b.open) collision.addPolygon(b.p, b.holes, b.h);
   scene.add(buildOpenRoofs(city, collision));
   const places = new Places(placeList, collision);
@@ -135,8 +151,9 @@ async function main() {
   const towers = buildTowers(collision);
   const townHall = buildTownHall(city, collision);
   const home = buildHome(city, collision);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, home.group);
-  const lamps = new StreetLights(city, mask, collision);
+  const kalyani = buildKalyani(city, decks, collision);
+  scene.add(landmarks.group, itc.group, towers.group, townHall.group, home.group, kalyani.group);
+  const lamps = new StreetLights(city, mask, collision, decks);
   scene.add(lamps.group);
   const contact = new ContactShadows();
   scene.add(contact.mesh);
@@ -199,9 +216,10 @@ async function main() {
   await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`)]);
   const graph = new RoadGraph(city);
   const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
-  const traffic = new Traffic(graph, new THREE.Vector3(city.home?.x ?? gf?.x ?? 0, 0, city.home?.z ?? gf?.z ?? 0));
+  const saved = loadPlace(), startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
+  const traffic = new Traffic(graph, startPos.clone());
   scene.add(traffic.group);
-  const peds = new Pedestrians(city, collision, new THREE.Vector3(city.home?.x ?? gf?.x ?? 0, 0, city.home?.z ?? gf?.z ?? 0), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : [], CAST);
+  const peds = new Pedestrians(city, collision, startPos.clone(), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : [], CAST);
   const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; };
   crowdDetail();
   scene.add(peds.group);
@@ -297,6 +315,21 @@ async function main() {
     bus.place(...at);
     parked.push(bus); scene.add(bus.group);
     stands.push({ bus, x: at[0], z: at[1], h: at[2], name: line.name });
+  }
+  // the vehicles as they were left: the ones that were always here in their order, then those he took
+  if (saved) {
+    const own = parked.slice();
+    let n = 0;
+    for (const c of saved.cars) {
+      const t = VEHICLE_TYPES.findIndex((q) => q.name === c.t);
+      const y = c.y ? decks.level(c.x, c.z, c.y, 1, 1) : 0;
+      if (t < 0 || y === null || (!y && !isLand(mask, c.x, c.z))) continue;
+      let v: Vehicle | undefined;
+      if (c.own) { v = own[n++]; if (!v || v.type.name !== c.t) continue; }
+      else { v = new Vehicle(t, c.c); v.taken = true; v.electric = c.e; scene.add(v.group); parked.push(v); }
+      v.place(c.x, c.z, c.h, y);
+      v.fuel = c.f; v.health = c.k;
+    }
   }
   const stations = new Stations(city, fuelList, graph, collision, parked.map((v) => v.pos).concat(gf ? [new THREE.Vector3(gf.x, 0, gf.z)] : []));
   const smoke = new Smoke();
@@ -469,10 +502,10 @@ async function main() {
     let placed = false;
     const off = v.h.r + 0.65;
     for (const side of [1, -1]) {
-      const x = v.pos.x + hz * off * side, z = v.pos.z - hx * off * side;
-      if (isLand(mask, x, z) && !collision.pointBlocked(x, 0.5, z)) { player.teleport(x, z); placed = true; break; }
+      const x = v.pos.x + hz * off * side, z = v.pos.z - hx * off * side, y = v.pos.y;
+      if ((y > 1 ? decks.level(x, z, y) !== null : isLand(mask, x, z)) && !collision.pointBlocked(x, y + 0.5, z)) { player.teleport(x, z, y); placed = true; break; }
     }
-    if (!placed) player.teleport(v.pos.x - hx * (v.h.half + v.h.r + 0.7), v.pos.z - hz * (v.h.half + v.h.r + 0.7));
+    if (!placed) player.teleport(v.pos.x - hx * (v.h.half + v.h.r + 0.7), v.pos.z - hz * (v.h.half + v.h.r + 0.7), v.pos.y);
     player.facing = v.heading;
     v.speed = 0;
     driving = null;
@@ -494,7 +527,7 @@ async function main() {
   /** a traffic vehicle becomes one that stays about */
   const adopt = (info: ReturnType<Traffic['take']>) => {
     const v = new Vehicle(info.type, info.color);
-    v.place(info.x, info.z, info.heading);
+    v.place(info.x, info.z, info.heading, info.y);
     v.electric = isElectric(v.type.name, info.inst);
     v.fuel = 0.3 + Math.random() * 0.65;
     v.taken = true;
@@ -508,7 +541,8 @@ async function main() {
     // the driver climbs out on the right (right-hand drive), riders hop off to the side
     const side = v.h.leans ? 0.8 : v.h.r + 0.6;
     const rx = -Math.cos(v.heading), rz = Math.sin(v.heading);
-    peds.dropAt(v.pos.x + rx * side, v.pos.z + rz * side, player.pos.x, player.pos.z);
+    // (up on a bridge there is no pavement to run off to)
+    if (v.pos.y < 1) peds.dropAt(v.pos.x + rx * side, v.pos.z + rz * side, player.pos.x, player.pos.z);
     const taken = parked.filter((p) => p.taken && p !== v);
     if (taken.length >= MAX_TAKEN) {
       const far = taken.sort((p, q) => q.pos.distanceTo(player.pos) - p.pos.distanceTo(player.pos))[0];
@@ -517,6 +551,7 @@ async function main() {
       parked.splice(parked.indexOf(far), 1);
     }
     getIn(v);
+    offence('theft', true);
   };
   const tidyParked = () => {
     const taken = parked.filter((p) => p.taken && p !== driving);
@@ -532,7 +567,7 @@ async function main() {
     v.hurt(closing, 0, 1);
     v.topple(vx * 0.8, vz * 0.8);
     tidyParked();
-    peds.throwAt(info.x + (vx / l) * 0.9, info.z + (vz / l) * 0.9, vx * 1.05, vz * 1.05, closing);
+    if (info.y < 1) peds.throwAt(info.x + (vx / l) * 0.9, info.z + (vz / l) * 0.9, vx * 1.05, vz * 1.05, closing);
   };
   // a car hit at speed: it slides to a stop with a dent in it, and its driver gets out
   traffic.collision = collision;
@@ -543,15 +578,15 @@ async function main() {
     tidyParked();
     // on the side away from the crash
     const s = side > 0 ? -1 : 1, off = v.h.r + 0.7;
-    peds.dropAt(info.x + Math.cos(info.heading) * off * s, info.z - Math.sin(info.heading) * off * s, player.pos.x, player.pos.z);
+    if (info.y < 1) peds.dropAt(info.x + Math.cos(info.heading) * off * s, info.z - Math.sin(info.heading) * off * s, player.pos.x, player.pos.z);
   };
   /** the player comes off a two-wheeler */
   const throwOff = (vx: number, vz: number, force: number) => {
     const v = driving;
     if (!v) return;
-    const x = v.pos.x, z = v.pos.z;
+    const x = v.pos.x, z = v.pos.z, y = v.pos.y;
     getOut();
-    player.teleport(x, z, 0.75);
+    player.teleport(x, z, y + 0.75);
     v.topple(vx * 0.55, vz * 0.55);
     tumble.start(vx * 0.8, vz * 0.8, 2.6 + Math.min(2.6, force * 0.13), force);
     sound.bump(force);
@@ -606,9 +641,15 @@ async function main() {
   };
 
   spawnAt();
+  if (saved && isLand(mask, saved.x, saved.z)) {
+    // where he was when the game was last open
+    player.teleport(saved.x, saved.z, 0);
+    player.facing = saved.h; follow.yaw = saved.h + Math.PI;
+  }
   // (the phone and the story are set up further down, once everything they need is there)
   // full-detail buildings around the start point before the first frame
   buildings.update(player.pos.x, player.pos.z, 99);
+  if (saved) collision.resolve(player.pos, 0.4, 0);
 
   const travel = (x: number, z: number) => {
     if (!isLand(mask, x, z)) return;
@@ -630,7 +671,7 @@ async function main() {
   // time of day: start late afternoon; a whole game day lasts 20 real minutes (T for 10x faster)
   const today = new Date();
   const dayOfYear = Math.floor((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(today.getFullYear(), 0, 0)) / 864e5);
-  let minutes = 16 * 60 + 30;
+  let minutes = saved ? saved.m : 16 * 60 + 30;
   const DAY_RATE = 1440 / 1200; // game minutes per real second
   let timeRate = DAY_RATE;
 
@@ -668,9 +709,24 @@ async function main() {
       document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     }
     started = true;
+    document.body.classList.add('playing');
     setPaused(false);
   };
   touch.onPause = () => setPaused(true);
+  const look = follow.sensitivity;
+  new SettingsPanel((s) => { sound.setVolume(s.volume); follow.sensitivity = look * s.look; document.documentElement.style.setProperty('--text', String(s.text)); });
+  // the graphics driver gave up (it happens on phones short of memory): start again where he was, on Low
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    keep();
+    saveQuality('low');
+    const words = $('fade'), before = Number(sessionStorage.getItem('graphicsLost') ?? 0);
+    sessionStorage.setItem('graphicsLost', String(Date.now()));
+    words.classList.add('show');
+    // twice in a minute: wait for the player instead of going round and round
+    if (Date.now() - before < 60000) { words.textContent = 'The graphics stopped again. Close other apps or tabs, then tap to restart.'; words.style.pointerEvents = 'auto'; words.addEventListener('click', () => location.reload()); window.addEventListener('keydown', () => location.reload()); }
+    else { words.textContent = 'The graphics stopped. Restarting…'; setTimeout(() => location.reload(), 1500); }
+  });
   $('map-close').addEventListener('click', () => input.tap('KeyM'));
   // switching to another app
   document.addEventListener('visibilitychange', () => { if (document.hidden && touch.active && started && !paused) setPaused(true); });
@@ -719,7 +775,7 @@ async function main() {
   const story = new Episode1({
     player, peds, collision, phone, wallet, camera, scene, lead,
     free: () => !driving && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !talk.open && !fishing.busy,
-    aboard: () => !!(driving || riding || flying || sailing), hasGoal: () => !!goal, unlead: () => arrived(),
+    aboard: () => !!(driving || riding || flying || sailing), hasGoal: () => !!goal, look: (h) => { player.facing = h; follow.yaw = h + Math.PI; }, unlead: () => arrived(),
     say: (who, name, line, done) => {
       const p = who.ped; menu.close(); player.vel.set(0, 0); facing = p; p.talk = true;
       talk.start(name, line, () => { p.talk = false; facing = null; done?.(); });
@@ -745,7 +801,7 @@ async function main() {
   phone.needs = () => life.needs();
   phone.funds = () => wallet.money;
   phone.goHome = () => { if (city.home) lead(HOME_DOOR.x, HOME_DOOR.z, 'Home'); };
-  phone.startOver = startOver;
+  phone.startOver = () => { forget = true; startOver(); };
   phone.special = async (digits) => {
     const what = await secretFor(digits);
     if (!what) return false;
@@ -757,6 +813,41 @@ async function main() {
     wallet.toast(v ? `Your ${v.type.label} is as good as new.` : 'Get in a vehicle, or stand next to one.');
     return true;
   };
+  // ---------------------------------------------------------------- the police, for theft and for hurting people
+  const trouble = new Trouble(wallet, {
+    fade: (words, then) => fade(words, then),
+    giveBack: () => {
+      const v = driving;
+      getOut();
+      if (!v?.taken) return false;
+      scene.remove(v.group); v.dispose(); parked.splice(parked.indexOf(v), 1);
+      return true;
+    },
+    wait: (hours) => { minutes += hours * 60; },
+    siren: (v) => sound.siren(v),
+    onCaught: () => phone.after(6, () => life.once('police', 'amma', 'The police telephoned the house. I told them they have the wrong Midan. Do they, putha?')),
+  });
+  /** not in the middle of an episode, where the police have other things to do */
+  const offence = (what: 'theft' | 'hurt', hard = false) => { if (story.step === 'off') trouble.report(what, player.pos.x, player.pos.z, hard); };
+
+  // ---------------------------------------------------------------- where he was, for next time
+  let forget = false, keepT = 0, last = { x: HOME_DOOR.x, z: HOME_DOOR.z, h: HOME_OUT };
+  const keep = () => {
+    if (forget || !started || card >= 0) return;
+    if (story.step === 'off' && blackout <= 0) {
+      if (interiors.inside === HOME_NAME) last = { x: HOME_DOOR.x, z: HOME_DOOR.z, h: HOME_OUT };
+      else if (driving && driving.pos.y < 1) {
+        // beside it, where he would get out
+        const v = driving, off = v.h.r + 0.65;
+        last = { x: v.pos.x + Math.cos(v.heading) * off, z: v.pos.z - Math.sin(v.heading) * off, h: v.heading };
+      } else if (!driving && !interiors.inside && !flying && !sailing && !riding && !player.swimming && player.pos.y < 1.2) last = { x: player.pos.x, z: player.pos.z, h: player.facing };
+    }
+    const r = (n: number) => Math.round(n * 100) / 100;
+    const cars = parked.map((v) => ({ t: v.type.name, own: !v.taken, c: (v.body.material as THREE.MeshStandardMaterial).color.getHex(), x: r(v.pos.x), y: r(v.pos.y), z: r(v.pos.z), h: r(v.heading), f: r(v.fuel), k: r(v.health), e: v.electric }));
+    store(PLACE_KEY, JSON.stringify({ x: r(last.x), z: r(last.z), h: r(last.h), m: Math.round(minutes), cars }));
+  };
+  window.addEventListener('pagehide', keep);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
   let greet = life.older;
   const greeting = () => wallet.toast('Midan has a new beginning. To play it, open Story on your phone and choose “Start his story over”.', 10);
   /** what is waiting on the phone the first morning */
@@ -769,6 +860,8 @@ async function main() {
 
   const nearWorship = (x: number, z: number) => worship.some((l) => Math.hypot(l.x - x, l.z - z) < 120);
   let punchCd = 0;
+  /** the episode has been taken up again where it was left */
+  let picked = false;
   document.addEventListener('pointerlockchange', () => {
     // the browser releases the pointer itself when Esc is pressed: treat that as pausing
     const locked = document.pointerLockElement === canvas;
@@ -804,7 +897,8 @@ async function main() {
     timer.update();
     // while paused the world stands still: no time passes and key presses are ignored
     if (paused || card >= 0) { input.clearFrame(); punchQueued = false; }
-    const dt = paused ? 0 : Math.min(timer.getDelta(), 0.05);
+    // (the counter needs the true time a frame took, however long)
+    const real = timer.getDelta(), dt = paused ? 0 : Math.min(real, 0.05);
     const t = timer.getElapsed();
     fitCanvas();
 
@@ -885,13 +979,16 @@ async function main() {
     const free = !driving && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !fishing.busy && !wasTalking && !talk.open;
     let nearAir: Aircraft | null = null;
     if (free) { let bd = 3; for (const a of fleet) { if (a.wreckT > 0) continue; const d = a.distanceTo(player.pos); if (d < bd) { bd = d; nearAir = a; } } }
-    if (free && !interiors.inside && player.pos.y < 1) {
+    // up on a raised road, or down on the street
+    const onDeck = player.pos.y > 0.5 && !interiors.inside && decks.level(player.pos.x, player.pos.z, player.pos.y) !== null;
+    if (free && !interiors.inside && (player.pos.y < 1 || onDeck)) {
       let bd = 1.8;
       for (const tk of parked) {
+        if (Math.abs(tk.pos.y - player.pos.y) > 1.5) continue;
         const d = tk.distanceTo(player.pos.x, player.pos.z);
         if (d < bd) { bd = d; nearTuk = tk; }
       }
-      if (!nearTuk && !nearWorship(player.pos.x, player.pos.z)) nearCar = traffic.nearest(player.pos.x, player.pos.z, 1.6);
+      if (!nearTuk && !nearWorship(player.pos.x, player.pos.z)) nearCar = traffic.nearest(player.pos.x, player.pos.z, 1.6, player.pos.y);
     }
     const nearBoat = free && !interiors.inside && player.pos.y < 1.5 && player.depth < 1 ? harbour.nearest(player.pos) : null;
     // looked for only when it could be used
@@ -962,6 +1059,8 @@ async function main() {
     story.circles(others);
     peds.postCircles(others);
     const people = peds.circles();
+    // whatever stands on the same storey as the player
+    const level = (list: Circle[]) => list.filter((c) => Math.abs((c.y ?? 0) - player.pos.y) < STOREY);
     collision.indoors = !driving && !flying; // rooms count only for people on foot
     interiors.exposure = renderer.toneMappingExposure;
     interiors.update(dt, player, camera);
@@ -976,24 +1075,24 @@ async function main() {
         if (Math.abs(sp) > 2 && !calm) {
           const reach = driving.h.half + driving.h.r * 0.5, rr = driving.h.r * 1.1;
           const fx = driving.pos.x + hx * Math.sign(sp) * reach, fz = driving.pos.z + hz * Math.sign(sp) * reach;
-          const ram = traffic.ram(fx, fz, rr, hx * sp, hz * sp, driving.mass + 0.08);
+          const ram = traffic.ram(fx, fz, rr, hx * sp, hz * sp, driving.mass + 0.08, driving.pos.y);
           if (ram.impact > 0) { driving.speed *= 1 - ram.loss * 0.8; hit = Math.max(hit, rammed = ram.impact); }
-          const n = knocks ? peds.hitAt(fx, fz, rr + 0.1, driving.pos.x, driving.pos.z, Math.abs(sp) * 0.9) : 0;
-          if (n) { driving.speed *= Math.pow(driving.mass > 1 ? 0.97 : driving.mass < 0.3 ? 0.6 : 0.88, n); hit = Math.max(hit, driving.h.leans ? Math.abs(sp) * 0.7 : 3); }
+          const n = knocks && driving.pos.y < STOREY ? peds.hitAt(fx, fz, rr + 0.1, driving.pos.x, driving.pos.z, Math.abs(sp) * 0.9) : 0;
+          if (n) { offence('hurt', Math.abs(sp) > 14); driving.speed *= Math.pow(driving.mass > 1 ? 0.97 : driving.mass < 0.3 ? 0.6 : 0.88, n); hit = Math.max(hit, driving.h.leans ? Math.abs(sp) * 0.7 : 3); }
         }
         // slow or near a place of worship: people and cars are solid as before
-        const solid = knocks && !calm ? others.slice() : others.concat(people);
-        for (const a of fleet) a.circles(solid, 0);
-        const impact = driving.drive(dt, input, collision, mask, traffic.circles(solid));
+        const solid = level(knocks && !calm ? others : others.concat(people));
+        for (const a of fleet) a.circles(solid, driving.pos.y);
+        const impact = driving.drive(dt, input, collision, mask, traffic.circles(solid, driving.pos.y));
         const knock = Math.max(impact, hit);
         // walls and other vehicles dent it, people don't
         if (rammed > impact) driving.hurt(rammed, 0, Math.sign(sp)); else driving.hurt(impact, driving.hit.x, driving.hit.z);
         if (knock > 3) { sound.bump(knock); taxi.bump(knock); busJob.bump(knock); }
         if (input.wasPressed('KeyQ')) sound.horn(driving.type.name);
-        player.pos.set(driving.pos.x, 0, driving.pos.z);
+        player.pos.copy(driving.pos);
         // on two wheels a hard crash throws you off; small bumps only stop you
         if (driving.h.leans) {
-          const by = traffic.striking(driving.pos.x, driving.pos.z, 0.4);
+          const by = traffic.striking(driving.pos.x, driving.pos.z, 0.4, driving.pos.y);
           if (by) throwOff(by.vx * 0.9 + hx * sp * 0.3, by.vz * 0.9 + hz * sp * 0.3, by.speed);
           else if (knock > HARD_HIT) throwOff(hx * sp, hz * sp, knock);
         }
@@ -1013,7 +1112,7 @@ async function main() {
       } else if (tumble.active) {
         tumble.update(dt);
         // not through whatever stands in the way
-        if (player.pos.y < 1.2) for (const c of traffic.circles(others.slice())) {
+        if (player.pos.y < 1.2 || onDeck) for (const c of traffic.circles(level(others), player.pos.y)) {
           const dx = player.pos.x - c.x, dz = player.pos.z - c.z, d = Math.hypot(dx, dz), m = c.r + 0.3;
           if (d < m && d > 1e-3 && !collision.pointBlocked(c.x + (dx / d) * m, 0.5, c.z + (dz / d) * m)) { player.pos.x = c.x + (dx / d) * m; player.pos.z = c.z + (dz / d) * m; }
         }
@@ -1029,12 +1128,12 @@ async function main() {
         player.vel.set(0, 0);
         if (facing) { const d = Math.atan2(facing.x - player.pos.x, facing.z - player.pos.z) - player.facing; player.facing += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 8); }
       } else if (!riding) {
-        const solid: Circle[] = player.pos.y < 1.6 && !interiors.inside ? traffic.circles(others.concat(people)) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
+        const solid: Circle[] = (player.pos.y < 1.6 || onDeck) && !interiors.inside ? traffic.circles(level(others.concat(people)), player.pos.y) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
         for (const a of fleet) a.circles(solid, player.pos.y);
         if (player.pos.y < 1.5) for (const b of harbour.boats) if (Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z) < b.spec.half + 12) b.circles(solid);
         player.update(dt, input, follow.yaw, solid);
         if (player.splash) { sound.splash(player.splash); player.splash = 0; }
-        const by = player.pos.y < 1 && !interiors.inside ? traffic.striking(player.pos.x, player.pos.z, 0.35) : null;
+        const by = (player.pos.y < 1 || onDeck) && !interiors.inside ? traffic.striking(player.pos.x, player.pos.z, 0.35, player.pos.y) : null;
         if (by) { sound.bump(by.speed); tumble.start(by.vx * 0.8, by.vz * 0.8, 2 + by.speed * 0.15, by.speed); }
         else if (player.landed > 15) { sound.bump(player.landed); tumble.start(player.vel.x, player.vel.y, 0.6, player.landed); }
         player.landed = 0;
@@ -1044,7 +1143,7 @@ async function main() {
           if (!nearWorship(player.pos.x, player.pos.z)) {
             const fx = Math.sin(player.facing), fz = Math.cos(player.facing);
             const n = peds.hitAt(player.pos.x + fx * 0.9, player.pos.z + fz * 0.9, 0.55, player.pos.x, player.pos.z, 3);
-            if (n) sound.bump(2.5);
+            if (n) { sound.bump(2.5); offence('hurt'); }
           }
         }
       }
@@ -1154,21 +1253,22 @@ async function main() {
     furniture.update(dt, env.night);
     traffic.update(dt, driving ? driving.pos : player.pos, myR, camFwd, others.concat(people, peds.crossers(), mine));
     peds.hour = minutes / 60;
-    peds.vehicles = traffic.boxes(parked.filter((v) => !v.fallen).map((v) => ({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2 })));
-    peds.update(dt, driving ? driving.pos : player.pos, myR, camFwd, driving && { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed }, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine), camera, traffic);
+    peds.vehicles = traffic.boxes(parked.filter((v) => !v.fallen && v.pos.y < STOREY).map((v) => ({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2 })));
+    peds.update(dt, driving ? driving.pos : player.pos, myR, camFwd, driving && driving.pos.y < STOREY ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine.filter((c) => (c.y ?? 0) < STOREY)), camera, traffic);
     // the trains watch for the player and cars on the line
-    const onLine: Circle[] = riding ? [] : driving ? driving.circles() : [{ x: player.pos.x, z: player.pos.z, r: 0.45 }];
+    const onLine: Circle[] = riding || player.pos.y > STOREY ? [] : driving ? driving.circles() : [{ x: player.pos.x, z: player.pos.z, r: 0.45 }];
     traffic.circles(onLine);
-    for (let i = trainCount; i < others.length; i++) onLine.push(others[i]);
+    for (let i = trainCount; i < others.length; i++) if ((others[i].y ?? 0) < STOREY) onLine.push(others[i]);
     if (!paused) trainJob.update(dt, input);
     if (trainJob.train && input.wasPressed('KeyQ')) trains.horn(trainJob.train);
     trains.update(dt, onLine);
 
     contact.begin();
-    for (const a of traffic.agents) if (a.edge >= 0) contact.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].width / 2, VEHICLE_TYPES[a.type].len / 2);
-    for (const tk of parked) contact.add(tk.pos.x, tk.pos.z, tk.heading, tk.type.width / 2, tk.type.len / 2);
+    for (const a of traffic.agents) if (a.edge >= 0) contact.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].width / 2, VEHICLE_TYPES[a.type].len / 2, 0.6, a.y);
+    for (const tk of parked) contact.add(tk.pos.x, tk.pos.z, tk.heading, tk.type.width / 2, tk.type.len / 2, 0.6, tk.pos.y);
     for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45);
     if (!driving && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2));
+    else if (onDeck && free) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5, player.pos.y);
     contact.end();
 
     env.update(minutes, dayOfYear, player.pos, camera.position);
@@ -1210,6 +1310,7 @@ async function main() {
     landmarks.update(t, env.night, camera.position);
     towers.update(env.night);
     townHall.update(env.night);
+    kalyani.update(t, env.night);
     home.update(env.night);
     places.update(env.night);
     itc.update(env.night, camera.position.x, camera.position.z);
@@ -1224,6 +1325,7 @@ async function main() {
 
     const wet = boat || (player.swimming && free) ? player.pos : null;
     hud.water = !wet || isLand(mask, wet.x, wet.z) ? '' : wet.x > 2900 ? 'Kelani River' : wet.x > 100 && wet.z < -450 && wet.z > -3000 ? 'Colombo Harbour' : wet.x > 480 && wet.z > 200 && wet.z < 2200 ? 'Beira Lake' : 'Indian Ocean';
+    hud.raised = !flying && player.pos.y > 1 && decks.level(player.pos.x, player.pos.z, player.pos.y) !== null;
     hud.update(dt, player.pos.x, player.pos.z, minutes);
     {
       const p = player.pos, sea = !isLand(mask, p.x, p.z);
@@ -1262,7 +1364,14 @@ async function main() {
     }
     if (!paused && !bigmap.open) {
       story.update(dt, t);
-      if (started && card < 0) { life.update(dt); if (greet) { greet = false; greeting(); } }
+      if (started && card < 0) {
+        life.update(dt);
+        if (greet) { greet = false; greeting(); }
+        if (!picked && fadeT <= 0) { picked = true; story.resume(); }
+        if ((keepT += dt) > 5) { keepT = 0; keep(); }
+        if (story.step !== 'off') trouble.drop();
+        trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding) || fadeT > 0 || talk.open);
+      }
       // the gang only calls once he has lived a little: ten minutes, and some money earned
       if (started && !story.done && story.step === 'off' && ringT > 0 && life.ready && !driving && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
       if (Math.floor(t / 9) !== Math.floor((t - dt) / 9)) phone.grow();
@@ -1290,16 +1399,17 @@ async function main() {
     input.endFrame();
     punchQueued = false;
 
-    fpsN++; fpsT += dt;
+    fpsN++; fpsT += real;
     if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; if (easePhone(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun); fpsN = 0; fpsT = 0; }
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {
   console.error(e);
   $('loading').classList.add('failed');
-  setLoading(`Something went wrong: ${e instanceof Error ? e.message : e}`);
+  setLoading(`Something went wrong: ${e instanceof Error ? e.message : e}. Tap or press a key to try again.`);
+  for (const k of ['click', 'keydown']) window.addEventListener(k, () => location.reload());
 });

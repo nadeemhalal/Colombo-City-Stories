@@ -56,7 +56,7 @@ function shoreMap(city: CityData, full: LandMask) {
   }
 
   // open to the ocean: nothing in the way to the west, south-west or north-west, as far as the map goes
-  const walls = buildLandMask(b, RES, city.coast, city.water, city.piers.filter((q) => !q.open).concat(city.roads).map((q) => ({ w: Math.max(12, q.w), p: q.p })), city.land).data;
+  const walls = buildLandMask(b, RES, city.coast, city.water, city.piers.filter((q) => !q.open).concat(city.roads.filter((r) => !r.up)).map((q) => ({ w: Math.max(12, q.w), p: q.p })), city.land).data;
   const ways = new Uint8Array(N), sweep = (dr: number) => {
     const f = new Uint8Array(N);
     for (let c = 0; c < w; c++) for (let r = 0; r < h; r++) {

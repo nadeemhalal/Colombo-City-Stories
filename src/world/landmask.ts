@@ -127,7 +127,7 @@ export function buildWalkMask(city: CityData, res: number): LandMask {
   const base = buildLandMask(city.bounds, res, city.coast, city.water, [], city.land);
   // a cell more on each side, so that every cell the edge touches counts
   const lines = (q: { w: number; p: Flat }[]) => q.map(({ w, p }) => ({ w: w + res * 2, p }));
-  const roads = city.roads.map((r) => ({ w: r.t === 7 || r.t === 6 ? r.w : r.w + PAVEMENTS, p: r.p }));
+  const roads = city.roads.filter((r) => !r.up).map((r) => ({ w: r.t === 7 || r.t === 6 ? r.w : r.w + PAVEMENTS, p: r.p }));
   const rails = [...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ w: 3.2, p }));
   const m: LandMask = { ...base, data: base.data.slice() };
   paintLines(m, lines([...city.piers, ...roads, ...rails]));

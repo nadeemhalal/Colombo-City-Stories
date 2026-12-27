@@ -183,8 +183,9 @@ export class Vehicle {
   /** knocked along by something: slides to a stop with nobody at the wheel */
   shove(vx: number, vz: number, spin: number) { this.sliding = true; this.slideX = vx; this.slideZ = vz; this.spin = spin; this.speed = 0; }
 
-  place(x: number, z: number, heading: number) {
-    this.pos.set(x, 0, z);
+  place(x: number, z: number, heading: number, y = 0) {
+    this.pos.set(x, y, z);
+    this.slope = 0;
     this.heading = heading;
     this.speed = 0;
     this.fallen = this.sliding = false;
@@ -210,12 +211,13 @@ export class Vehicle {
     if (!this.sliding && (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat))) return;
     if (this.fallen) this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
     const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt;
-    if (isLand(mask, x, z)) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
+    if (isLand(mask, x, z) || this.pos.y > 1) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
     const p = { x: this.pos.x, z: this.pos.z };
-    collision.resolve(p, this.h.r + 0.2, 0.2);
+    collision.resolve(p, this.h.r + 0.2, this.pos.y + 0.2);
     if (p.x !== this.pos.x || p.z !== this.pos.z) { this.slideX *= 0.3; this.slideZ *= 0.3; this.pos.x = p.x; this.pos.z = p.z; }
     const f = Math.exp(-2.6 * dt);
     this.slideX *= f; this.slideZ *= f; this.heading += this.spin * dt; this.spin *= f;
+    this.climb(dt, collision);
     this.sync();
   }
 
@@ -244,7 +246,7 @@ export class Vehicle {
     const n = Math.max(2, Math.ceil((half * 2) / (r * 1.6)) + 1);
     for (let i = 0; i < n; i++) {
       const t = -half + (2 * half * i) / (n - 1);
-      out.push({ x: this.pos.x + hx * t, z: this.pos.z + hz * t, r });
+      out.push({ x: this.pos.x + hx * t, z: this.pos.z + hz * t, r, y: this.pos.y });
     }
     return out;
   }
@@ -288,7 +290,7 @@ export class Vehicle {
     const nz = this.pos.z + hz * this.speed * dt;
     const lead = Math.sign(this.speed || 1) * (HALF + R);
     let impact = 0;
-    if (!isLand(mask, nx + hx * lead, nz + hz * lead)) {
+    if (!isLand(mask, nx + hx * lead, nz + hz * lead) && this.pos.y < 1) {
       impact = Math.abs(this.speed);
       this.hit = { x: 0, z: Math.sign(this.speed || 1) };
       this.speed = 0;
@@ -301,8 +303,9 @@ export class Vehicle {
     const front = { x: this.pos.x + hx * HALF, z: this.pos.z + hz * HALF };
     const rear = { x: this.pos.x - hx * HALF, z: this.pos.z - hz * HALF };
     const f0x = front.x, f0z = front.z, r0x = rear.x, r0z = rear.z;
-    collision.resolve(front, R, 0.2);
-    collision.resolve(rear, R, 0.2);
+    const feet = this.pos.y + 0.2;
+    collision.resolve(front, R, feet);
+    collision.resolve(rear, R, feet);
     for (const c of [front, rear]) {
       for (const o of obstacles) {
         const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz), min = R + o.r;
@@ -313,7 +316,7 @@ export class Vehicle {
       // long vehicles: a wall hitting the middle pushes the whole body
       const mid = { x: (front.x + rear.x) / 2, z: (front.z + rear.z) / 2 };
       const m0x = mid.x, m0z = mid.z;
-      collision.resolve(mid, R, 0.2);
+      collision.resolve(mid, R, feet);
       front.x += mid.x - m0x; front.z += mid.z - m0z;
       rear.x += mid.x - m0x; rear.z += mid.z - m0z;
     }
@@ -331,6 +334,8 @@ export class Vehicle {
       this.heading = Math.atan2(front.x - rear.x, front.z - rear.z);
     }
 
+    this.climb(dt, collision);
+
     // body roll in corners (two-wheelers lean in), pitch under braking, for feel
     const lateral = yawRate * this.speed;
     const rollT = this.h.leans
@@ -343,9 +348,18 @@ export class Vehicle {
     return impact;
   }
 
+  /** up and down the raised roads: everywhere else the ground is flat */
+  private climb(dt: number, collision: Collision) {
+    const d = collision.decks, y = d?.level(this.pos.x, this.pos.z, this.pos.y, 1, 1.5) ?? 0, hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+    const want = y > 0 ? d!.slope(this.pos.x, this.pos.z, y, hx, hz, Math.max(0.8, this.h.half)) : 0;
+    this.pos.y = y;
+    this.slope += (want - this.slope) * (1 - Math.exp(-10 * dt));
+  }
+  private slope = 0;
+
   sync() {
-    this.group.position.set(this.pos.x, ROAD_Y + (this.fallen ? 0.2 * Math.min(1, Math.abs(this.roll)) : 0), this.pos.z);
-    this.group.rotation.set(0, this.heading, 0);
+    this.group.position.set(this.pos.x, this.pos.y + ROAD_Y + (this.fallen ? 0.2 * Math.min(1, Math.abs(this.roll)) : 0), this.pos.z);
+    this.group.rotation.set(-Math.atan(this.slope), this.heading, 0, 'YXZ');
     this.body.rotation.set(this.pitch, 0, this.roll);
   }
 }

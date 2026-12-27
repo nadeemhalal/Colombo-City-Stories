@@ -88,6 +88,9 @@ export class Life {
     return { say: hello, replies: [...asks(), bye] };
   }
 
+  /** a message he only ever gets once */
+  once(key: string, who: string, text: string) { if (!this.s.told.includes(key)) { this.s.told.push(key); this.save(); this.phone.message(who, text); } }
+
   /** things people send him while he is finding his feet */
   update(dt: number) {
     this.s.played += dt;
@@ -103,6 +106,6 @@ export class Life {
 
 /** back to the first morning. Landmarks, photos, outfit and Colombo's stories stay. */
 export function startOver() {
-  for (const k of ['rupees', 'life', 'phone', 'story', 'fishPermit', 'fishOwed', 'catch']) try { localStorage.removeItem(`seeColombo.${k}`); } catch { /* storage blocked */ }
+  for (const k of ['rupees', 'life', 'phone', 'story', 'fishPermit', 'fishOwed', 'catch', 'place', 'episode']) try { localStorage.removeItem(`seeColombo.${k}`); } catch { /* storage blocked */ }
   location.reload();
 }

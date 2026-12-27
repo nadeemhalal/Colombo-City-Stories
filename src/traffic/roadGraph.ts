@@ -11,6 +11,9 @@ export interface GEdge {
   oneway: boolean;
   /** 0 motorway .. 5 residential */
   cls: number;
+  /** on a raised road: its heights, and how far along it this edge starts */
+  up?: { s: number[]; y: number[] };
+  s0: number;
 }
 
 // typical Colombo traffic speeds (m/s)
@@ -48,14 +51,16 @@ export class RoadGraph {
       if (!allowed.has(cls)) continue;
       const o = opts.ignoreOneway ? 0 : r.o;
       const p = r.p;
+      let along = 0;
       for (let i = 0; i < p.length / 2 - 1; i++) {
         const a = node(p[i * 2], p[i * 2 + 1]);
         const b = node(p[i * 2 + 2], p[i * 2 + 3]);
         if (a === b) continue;
         const dx = this.nodes[b].x - this.nodes[a].x, dz = this.nodes[b].z - this.nodes[a].z;
-        const len = Math.hypot(dx, dz);
+        const len = Math.hypot(dx, dz), s0 = along;
+        along += len;
         if (len < 0.3) continue;
-        const base = { len, speed: CLASS_SPEED[r.t] ?? 6.5, w: r.w, oneway: !!r.o, cls: r.t };
+        const base = { len, speed: CLASS_SPEED[r.t] ?? 6.5, w: r.w, oneway: !!r.o, cls: r.t, up: r.up, s0 };
         if (o !== -1) this.addEdge({ ...base, a, b, dx: dx / len, dz: dz / len });
         if (o !== 1) this.addEdge({ ...base, a: b, b: a, dx: -dx / len, dz: -dz / len });
       }

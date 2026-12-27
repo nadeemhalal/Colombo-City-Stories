@@ -5,21 +5,21 @@ import { isLand } from '../world/landmask';
 import type { Place } from './places';
 import { read, rs, store, type Menu, type Wallet } from './wallet';
 
-/** kilos and rupees a kilo; the prices are rounded guesses around 2026 Colombo market reports */
+/** kilos and rupees a kilo; the prices are what a shop pays the fisherman, well under a rounded guess at the market price */
 interface Species { name: string; en: string; kg: [number, number]; price: number; /** how hard it pulls, 0 to 1 */ pull: number; odds: { shore?: number; sea?: number; lake?: number }; color: number }
 const FISH: Species[] = [
-  { name: 'Salaya', en: 'sardines', kg: [0.6, 2], price: 550, pull: 0.12, odds: { shore: 34, sea: 6 }, color: 0x9fb2c0 },
-  { name: 'Hurulla', en: 'herring', kg: [0.6, 1.8], price: 900, pull: 0.18, odds: { shore: 24, sea: 6 }, color: 0xa9bcc6 },
-  { name: 'Linna', en: 'scad', kg: [0.5, 2], price: 640, pull: 0.22, odds: { shore: 22, sea: 10 }, color: 0x8fa69b },
-  { name: 'Paraw', en: 'trevally', kg: [1.5, 7], price: 1600, pull: 0.45, odds: { shore: 13, sea: 20 }, color: 0xb8c4c0 },
-  { name: 'Thora', en: 'seer fish', kg: [2, 8], price: 2600, pull: 0.62, odds: { shore: 3, sea: 14 }, color: 0x7f97a8 },
-  { name: 'Balaya', en: 'skipjack tuna', kg: [2, 6], price: 1100, pull: 0.5, odds: { sea: 26 }, color: 0x4f6480 },
-  { name: 'Kelawalla', en: 'yellowfin tuna', kg: [4, 16], price: 1900, pull: 0.78, odds: { sea: 10 }, color: 0x3d5270 },
-  { name: 'Thalapath', en: 'sailfish', kg: [6, 20], price: 2100, pull: 0.88, odds: { sea: 4 }, color: 0x2f4468 },
-  { name: 'Thilapiya', en: 'tilapia', kg: [0.4, 1.6], price: 700, pull: 0.2, odds: { lake: 80 }, color: 0x8a8f7c },
-  { name: 'Lula', en: 'snakehead', kg: [0.6, 2.4], price: 1200, pull: 0.4, odds: { lake: 20 }, color: 0x5d5a40 },
+  { name: 'Salaya', en: 'sardines', kg: [0.6, 2], price: 220, pull: 0.12, odds: { shore: 34, sea: 6 }, color: 0x9fb2c0 },
+  { name: 'Hurulla', en: 'herring', kg: [0.6, 1.8], price: 360, pull: 0.18, odds: { shore: 24, sea: 6 }, color: 0xa9bcc6 },
+  { name: 'Linna', en: 'scad', kg: [0.5, 2], price: 260, pull: 0.22, odds: { shore: 22, sea: 10 }, color: 0x8fa69b },
+  { name: 'Paraw', en: 'trevally', kg: [1, 4], price: 640, pull: 0.45, odds: { shore: 13, sea: 20 }, color: 0xb8c4c0 },
+  { name: 'Thora', en: 'seer fish', kg: [1.5, 4.5], price: 1040, pull: 0.62, odds: { shore: 3, sea: 14 }, color: 0x7f97a8 },
+  { name: 'Balaya', en: 'skipjack tuna', kg: [1.5, 4], price: 440, pull: 0.5, odds: { sea: 26 }, color: 0x4f6480 },
+  { name: 'Kelawalla', en: 'yellowfin tuna', kg: [3, 8], price: 760, pull: 0.78, odds: { sea: 10 }, color: 0x3d5270 },
+  { name: 'Thalapath', en: 'sailfish', kg: [4, 9], price: 840, pull: 0.88, odds: { sea: 4 }, color: 0x2f4468 },
+  { name: 'Thilapiya', en: 'tilapia', kg: [0.4, 1.6], price: 280, pull: 0.2, odds: { lake: 80 }, color: 0x8a8f7c },
+  { name: 'Lula', en: 'snakehead', kg: [0.6, 2.4], price: 480, pull: 0.4, odds: { lake: 20 }, color: 0x5d5a40 },
 ];
-const FEE = 500, BOX = 120, PERMIT = 'seeColombo.fishPermit', OWED = 'seeColombo.fishOwed', CATCH = 'seeColombo.catch';
+const FEE = 500, BOX = 10, PERMIT = 'seeColombo.fishPermit', OWED = 'seeColombo.fishOwed', CATCH = 'seeColombo.catch';
 
 export interface Spot { x: number; z: number; water: 'shore' | 'sea' | 'lake' }
 type State =

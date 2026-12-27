@@ -67,7 +67,7 @@ export class TouchControls {
     call.type = 'button'; call.className = 'phone'; call.setAttribute('aria-label', 'Phone'); call.textContent = '📱';
     call.addEventListener('click', key('KeyP'));
     root.append(call);
-    item('Map', key('KeyM')); item('Pause', () => this.onPause()); item('Back to Galle Face', key('KeyR'));
+    item('Map', key('KeyM')); item('Pause and settings', () => this.onPause()); item('Back home', key('KeyR'));
     item('An hour later', key('BracketRight')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG'));
     item('Jobs', key('KeyK')); item('Stories', key('KeyL')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));

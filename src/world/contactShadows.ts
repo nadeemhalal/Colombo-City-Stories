@@ -56,11 +56,11 @@ export class ContactShadows {
   begin() { this.n = 0; }
 
   /** halfW, halfL: half the footprint in metres (the patch spreads a little past it) */
-  add(x: number, z: number, heading: number, halfW: number, halfL: number, strength = 0.6) {
+  add(x: number, z: number, heading: number, halfW: number, halfL: number, strength = 0.6, y = 0) {
     if (this.n >= MAX) return;
     const c = Math.cos(heading), s = Math.sin(heading);
     const w = halfW * 1.3, l = halfL + halfW * 0.3;
-    this.m4.set(c * w, 0, s * l, x, 0, 1, 0, Y, -s * w, 0, c * l, z, 0, 0, 0, 1);
+    this.m4.set(c * w, 0, s * l, x, 0, 1, 0, Y + y, -s * w, 0, c * l, z, 0, 0, 0, 1);
     this.mesh.setMatrixAt(this.n, this.m4);
     this.strength.setX(this.n, strength);
     this.n++;

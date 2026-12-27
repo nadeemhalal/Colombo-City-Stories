@@ -18,6 +18,8 @@ export interface Stage {
   free(): boolean;
   /** in a vehicle of any kind */
   aboard(): boolean;
+  /** turn him, and the camera behind him, this way */
+  look(heading: number): void;
   hasGoal(): boolean;
   lead(x: number, z: number, label: string): void;
   unlead(): void;
@@ -34,6 +36,9 @@ export interface Stage {
 
 type Step = 'off' | 'go' | 'meet' | 'leave' | 'photo' | 'hold' | 'after';
 export const STORY_KEY = 'seeColombo.story';
+/** how far into the episode he was, for when the game is closed in the middle of it */
+const POINT_KEY = 'seeColombo.episode';
+type Point = '' | 'go' | 'leave' | 'photo';
 const TITLE = 'Episode 1 · No Business';
 /** the lane in Pettah: a spot on the road, the way it runs, and the pavement on its west side, by closed shutters */
 const LANE = { x: 879, z: -262, h: 0.13 }, dx = Math.sin(LANE.h), dz = Math.cos(LANE.h);
@@ -56,12 +61,39 @@ export class Episode1 {
   private sirenT = 0;
   private busy = false;
   private quiet = 0;
+  private point = (read(POINT_KEY) ?? '') as Point;
+  private waiting = this.point !== '';
 
   constructor(private s: Stage) {}
 
   get done() { return Number(read(STORY_KEY) ?? 0) >= 1; }
   private actor(id: string) { return this.s.peds.cast.get(id)!; }
   private far(a: { x: number; z: number }) { return Math.hypot(a.x - this.s.player.pos.x, a.z - this.s.player.pos.z); }
+
+  /** the game was closed in the middle of the episode: carry on from there. False when there is nothing to carry on */
+  resume(): boolean {
+    if (!this.waiting) return false;
+    this.waiting = false;
+    const at = this.point;
+    if (at === 'go') { this.begin(); return true; }
+    if (at !== 'leave' && at !== 'photo') { this.point = ''; store(POINT_KEY, ''); return false; }
+    this.begin();
+    this.busy = true;
+    this.s.fade(at === 'photo' ? 'Pettah. The police are on their way.' : 'Pettah. He has just walked away from them.', () => {
+      const p = spot(-52, 3.6);
+      this.s.player.teleport(p.x, p.z);
+      this.s.look(LANE.h);
+      this.s.hour(18.25);
+      this.gang(); this.busy = false;
+      this.called = at === 'photo';
+      if (this.called) { this.step = 'photo'; this.want(); } else this.step = 'leave';
+    });
+    return true;
+  }
+  private mark() {
+    const at: Point = this.step === 'off' ? '' : this.step === 'go' || this.step === 'meet' ? 'go' : this.called || this.step === 'after' ? 'photo' : 'leave';
+    if (at !== this.point) { this.point = at; store(POINT_KEY, at); }
+  }
 
   // ---------------------------------------------------------------- the first call
   ring() {
@@ -216,6 +248,7 @@ export class Episode1 {
     this.s.fade('They left you in the gutter. Gamini’s boys were laughing.\n\nTry again.', () => {
       const p = spot(-52, 3.6);
       this.s.player.teleport(p.x, p.z);
+      this.s.look(LANE.h);
       if (this.car) this.car.group.visible = false;
       this.gang(); this.hurt = 0; this.busy = false;
       if (this.called) { this.step = 'photo'; this.want(); } else this.step = 'leave';
@@ -270,6 +303,7 @@ export class Episode1 {
   }
 
   update(dt: number, t: number) {
+    if (!this.waiting && !this.busy) this.mark();
     const { player, wallet } = this.s, at = Math.hypot(player.pos.x - LANE.x, player.pos.z - LANE.z), on = this.s.phone.open;
     if (this.car?.group.visible) {
       const k = Math.floor(t * 5) % 2;

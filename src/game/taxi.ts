@@ -6,10 +6,10 @@ import { read, store, type Wallet } from './wallet';
 
 const JOBS_KEY = 'seeColombo.taxiJobs';
 
-/** metered fare, roughly what a Colombo tuk-tuk charges: Rs 100 for the first km, then Rs 85 a km */
+/** fare: Rs 400 for the first km, then Rs 450 a km. More than a real meter, so that a ride is worth about as much of the player's time as the other jobs */
 export function fareFor(metres: number) {
   const km = metres / 1000;
-  return Math.round((100 + Math.max(0, km - 1) * 85) / 10) * 10;
+  return Math.round((400 + Math.max(0, km - 1) * 450) / 10) * 10;
 }
 
 type State =
