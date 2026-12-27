@@ -35,28 +35,24 @@ export class Growth {
     const B = city.bounds;
     this.minX = B.minX; this.minZ = B.minZ;
     const w = (this.w = Math.ceil((B.maxX - B.minX) / PX)), h = (this.h = Math.ceil((B.maxZ - B.minZ) / PX));
-    const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    const g = cv.getContext('2d', { willReadFrequently: true })!;
-    g.fillStyle = 'rgb(128,0,0)'; g.fillRect(0, 0, w, h);
-    const blob = (r: number, c: string, a: number) => {
-      const s = document.createElement('canvas');
-      s.width = s.height = r * 2;
-      const x = s.getContext('2d')!, f = x.createRadialGradient(r, r, 0, r, r, r);
-      f.addColorStop(0, `rgba(${c},${a})`); f.addColorStop(0.5, `rgba(${c},${a * 0.6})`); f.addColorStop(1, `rgba(${c},0)`);
-      x.fillStyle = f; x.fillRect(0, 0, r * 2, r * 2);
-      return s;
+    const px = new Float32Array(w * h).fill(128);
+    // soft round dabs of `to`, `a` strong in the middle: a canvas is slow at a hundred thousand small pictures
+    const small = [4, 0, 0.16], big = [8, 0, 0.42], tree = [4, 255, 0.3];
+    const put = ([R, to, a]: number[], x: number, z: number) => {
+      const u = (x - B.minX) / PX, v = (z - B.minZ) / PX;
+      for (let j = Math.max(0, Math.floor(v - R)); j < Math.min(h, v + R); j++) for (let i = Math.max(0, Math.floor(u - R)); i < Math.min(w, u + R); i++) {
+        const f = Math.sqrt((i + 0.5 - u) ** 2 + (j + 0.5 - v) ** 2) / R;
+        if (f < 1) px[j * w + i] += (to - px[j * w + i]) * a * (f < 0.5 ? 1 - 0.8 * f : 1.2 * (1 - f));
+      }
     };
-    const small = blob(4, '0,0,0', 0.16), big = blob(8, '0,0,0', 0.42), tree = blob(4, '255,0,0', 0.3);
-    const put = (s: HTMLCanvasElement, x: number, z: number) => g.drawImage(s, (x - B.minX) / PX - s.width / 2, (z - B.minZ) / PX - s.height / 2);
     for (const b of city.buildings) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); }
       put((x1 - x0) * (z1 - z0) > 420 || b.h > 13 ? big : small, (x0 + x1) / 2, (z0 + z1) / 2);
     }
     for (let i = 0; i < city.trees.length; i += 4) put(tree, city.trees[i], city.trees[i + 1]);
-    const px = g.getImageData(0, 0, w, h).data, d = (this.d = new Uint8Array(w * h));
-    for (let i = 0; i < d.length; i++) d[i] = px[i * 4];
+    const d = (this.d = new Uint8Array(w * h));
+    for (let i = 0; i < d.length; i++) d[i] = Math.round(px[i]);
     const t = new THREE.DataTexture(d, w, h, THREE.RedFormat);
     t.unpackAlignment = 1; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
     greenUniforms.uGreen.value = t;

@@ -5,6 +5,7 @@ import type { Collision } from './collision';
 import { type DeckLine, type Decks, SLAB, WALLED, deckHeight } from './decks';
 import { MeshBuilder } from './geom';
 import { surfaceMaterial } from './ground';
+import { RoadIndex } from './roads';
 import { addLampLight } from './lamplight';
 
 // The Golden Gate Kalyani: a cable-stayed road bridge over the Kelani, opened in 2021. Two pairs of white
@@ -87,6 +88,10 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
     const on = roads.filter((l) => /Expressway/.test(l.road!.n ?? ''));
     if (on.length === 2) median(on[0], on[1]);
   }
+  // and between the two halves of a flyover
+  for (const a of roads) for (const b of roads) if (a.road!.t && a.road!.o && a.road!.n && a !== b && a.road!.n === b.road!.n && a.x[0] < b.x[0]) median(a, b);
+  /** where a ramp is still on the ground, its paint stops on the asphalt of the streets */
+  const streets = new RoadIndex(city.roads, (r) => !r.up && r.t <= 5);
 
   // ---------------------------------------------------------------- decks
   for (const l of decks.lines) {
@@ -124,10 +129,18 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
       }
       for (const k of [1, -1]) {
         const m = W * k - 0.25 * k, open = joins(i, (H + 0.35) * k) || joins(j, (H + 0.35) * k);
-        if (!open || !(beside(i, (H + 0.1) * k) || beside(j, (H + 0.1) * k))) quad(marks, P(i, m - 0.07, TOP + 0.02), P(i, m + 0.07, TOP + 0.02), P(j, m + 0.07, TOP + 0.02), P(j, m - 0.07, TOP + 0.02), 0, 1, 0);
+        const flat = l.y[i] < 0.3 && [m, m + 0.5 * k].some((u) => [i, j].some((q) => { const p = P(q, u, 0); return streets.on(p[0], p[2], -0.1); }));
+        if (!flat && (!open || !(beside(i, (H + 0.1) * k) || beside(j, (H + 0.1) * k)))) quad(marks, P(i, m - 0.07, TOP + 0.02), P(i, m + 0.07, TOP + 0.02), P(j, m + 0.07, TOP + 0.02), P(j, m - 0.07, TOP + 0.02), 0, 1, 0);
         if (open || y < 0.45) continue;
         // concrete parapet with a steel rail along the top
         const a = H * k, b = (H - 0.28) * k;
+        // closed off where it begins or ends
+        for (const [q, o, was] of [[i, j, i - 1], [j, i, j + 1]] as const) {
+          const gone = was < 0 || was >= n || (l.y[was] + l.y[q]) / 2 < 0.45 || joins(was, (H + 0.35) * k);
+          if (!gone) continue;
+          const dx = l.x[q] - l.x[o], dz = l.z[q] - l.z[o], d = Math.hypot(dx, dz) || 1;
+          quad(body, P(q, a, 0.72), P(q, b, 0.72), P(q, b, 0), P(q, a, 0), dx / d, 0, dz / d, PALE);
+        }
         quad(body, P(i, a, 0.72), P(j, a, 0.72), P(j, a, 0), P(i, a, 0), S[i].x * k, 0, S[i].z * k, PALE);
         quad(body, P(i, b, 0.72), P(j, b, 0.72), P(j, b, 0), P(i, b, 0), -S[i].x * k, 0, -S[i].z * k, PALE);
         quad(body, P(i, a, 0.72), P(j, a, 0.72), P(j, b, 0.72), P(i, b, 0.72), 0, 1, 0, PALE);
@@ -137,12 +150,14 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
       }
     }
     // dashes between the two lanes
-    if (l.road.w > 8) for (let s = 2; s + 3 < l.s[n - 1]; s += 8) {
+    if (l.road.w > 8 || !l.road.o) for (let s = 2; s + 3 < l.s[n - 1]; s += 8) {
       const at = (d: number, u: number): V3 => {
         let i = 0; while (i + 2 < n && l.s[i + 1] < d) i++;
         const t = (d - l.s[i]) / (l.s[i + 1] - l.s[i] || 1), a = P(i, u, TOP + 0.02), b = P(i + 1, u, TOP + 0.02);
         return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
       };
+      const e = at(s + 1.5, 0);
+      if (e[1] < 0.4 && streets.on(e[0], e[2], -0.3)) continue;
       quad(marks, at(s, -0.07), at(s, 0.07), at(s + 3, 0.07), at(s + 3, -0.07), 0, 1, 0);
     }
   }
@@ -235,9 +250,10 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
   }
 
   // ---------------------------------------------------------------- piers
-  const streets = city.roads.filter((r) => !r.up).map((r) => ({ p: r.p, w: r.w / 2 + (r.t < 6 ? 1.9 : 0.4) })).concat(city.rails.map((p) => ({ p, w: 2.6 }))).filter(({ p }) => p[0] > 2500 && p[1] > -4000 && p[1] < 0);
+  const boxes = roads.map((l) => [Math.min(...l.x) - 60, Math.max(...l.x) + 60, Math.min(...l.z) - 60, Math.max(...l.z) + 60]);
+  const below = city.roads.filter((r) => !r.up).map((r) => ({ p: r.p, w: r.w / 2 + (r.t < 6 ? 1.9 : 0.4) })).concat(city.rails.map((p) => ({ p, w: 2.6 }))).filter(({ p }) => boxes.some((b) => { for (let i = 0; i < p.length; i += 2) if (p[i] > b[0] && p[i] < b[1] && p[i + 1] > b[2] && p[i + 1] < b[3]) return true; return false; }));
   const clear = (x: number, z: number, r: number) => {
-    for (const { p, w } of streets) for (let i = 0; i + 3 < p.length; i += 2) {
+    for (const { p, w } of below) for (let i = 0; i + 3 < p.length; i += 2) {
       const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
       if (Math.min(p[i], p[i + 2]) > x + 12 || Math.max(p[i], p[i + 2]) < x - 12 || Math.min(p[i + 1], p[i + 3]) > z + 12 || Math.max(p[i + 1], p[i + 3]) < z - 12) continue;
       const t = THREE.MathUtils.clamp(((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
@@ -281,9 +297,11 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
     mesh.castShadow = cast; mesh.receiveShadow = true; mesh.name = name;
     group.add(mesh);
   };
-  add(road.build(), addLampLight(surfaceMaterial('asphalt', { color: 0x545250, roughness: 0.88 })), 'kalyani-road');
-  add(marks.build(), addLampLight(new THREE.MeshStandardMaterial({ color: 0xe6e4da, roughness: 0.7 })), 'kalyani-lines', false);
-  add(body.build(), addLampLight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })), 'kalyani-deck');
+  // (in squares, as the flyovers are far apart)
+  const part = (mb: MeshBuilder, m: THREE.Material, name: string, cast = true) => { for (const g of mb.tiles(700)) add(g, m, name, cast); };
+  part(road, addLampLight(surfaceMaterial('asphalt', { color: 0x545250, roughness: 0.88 })), 'kalyani-road');
+  part(marks, addLampLight(new THREE.MeshStandardMaterial({ color: 0xe6e4da, roughness: 0.7 })), 'kalyani-lines', false);
+  part(body, addLampLight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })), 'kalyani-deck');
   if (white.length) {
     const mast = new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.75 });
     // floodlit after dark: pink at the top through purple to blue at the foot, drifting slowly

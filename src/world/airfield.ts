@@ -53,13 +53,13 @@ export class Airfield {
     const open = (x: number, z: number, from: number) => {
       for (let d = from; d < 140; d += 4) for (let k = 0; k < 24; k++) {
         const a = (k / 24) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
-        let ok = true;
+        let ok = true, roads: [number, number, number][] | null = null;
         for (let i = 0; ok && i < 25; i++) {
           const r = i ? (i < 9 ? 4 : 8.5) : 0, b = i * 0.785, q = { x: px + Math.cos(b) * r, z: pz + Math.sin(b) * r }, sx = q.x, sz = q.z;
           if (!isLand(mask, q.x, q.z)) { ok = false; break; }
           collision.resolve(q, 1.6, 0.2);
           if (q.x !== sx || q.z !== sz) ok = false;
-          for (const r2 of this.nearRoads(city, px, pz)) if (Math.hypot(r2[0] - sx, r2[1] - sz) < r2[2] / 2 + 1) ok = false;
+          if (ok) for (const r2 of (roads ??= this.nearRoads(city, px, pz))) if (Math.hypot(r2[0] - sx, r2[1] - sz) < r2[2] / 2 + 1) ok = false;
         }
         if (ok) return { x: px, z: pz };
       }

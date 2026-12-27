@@ -268,5 +268,19 @@ export class Post {
     u.uGlow.value.setRGB(0, 0, 0);
   }
 
+  /**
+   * Has the graphics driver work out the shaders of all that is in the scene, many at a time and beside the game's
+   * own work. Left to the first picture they are done one by one, and the game stands still until the last.
+   * `wait`: until they are done, or `wait` milliseconds have passed.
+   */
+  async warmUp(scene: THREE.Scene, wait = 0) {
+    const old = this.renderer.getRenderTarget();
+    // they depend on what they draw to
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const done = wait ? this.renderer.compileAsync(scene, this.camera) : this.renderer.compile(scene, this.camera);
+    this.renderer.setRenderTarget(old);
+    if (wait) await Promise.race([done, new Promise((r) => setTimeout(r, wait))]);
+  }
+
   render() { this.composer.render(); }
 }

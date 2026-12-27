@@ -76,7 +76,8 @@ export class StreetLights {
             const u = s + along, k = side * way;
             if (u < 0 || u > len) continue;
             x = ax + dx * u + dz * off * k; z = az + dz * u - dx * off * k;
-            if (good(x, z)) { sd = k; break; }
+            // (nor on the strip between two carriageways, where the lamps of both would crowd together)
+            if (good(x, z) && !tarmac.on(x + dz * 1.6 * k, z - dx * 1.6 * k, 1)) { sd = k; break; }
           }
           if (!sd) continue;
           // the arm reaches out over the road

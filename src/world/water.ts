@@ -27,16 +27,18 @@ function shoreMap(city: CityData, full: LandMask) {
       const i = r * w + c;
       let v = d[i];
       if (!v) continue;
-      if (c) v = Math.min(v, d[i - 1] + RES);
-      if (r) { v = Math.min(v, d[i - w] + RES); if (c) v = Math.min(v, d[i - w - 1] + D); if (c < w - 1) v = Math.min(v, d[i - w + 1] + D); }
+      let q: number;
+      if (c && (q = d[i - 1] + RES) < v) v = q;
+      if (r) { if ((q = d[i - w] + RES) < v) v = q; if (c && (q = d[i - w - 1] + D) < v) v = q; if (c < w - 1 && (q = d[i - w + 1] + D) < v) v = q; }
       d[i] = v;
     }
     for (let r = h - 1; r >= 0; r--) for (let c = w - 1; c >= 0; c--) {
       const i = r * w + c;
       let v = d[i];
       if (!v) continue;
-      if (c < w - 1) v = Math.min(v, d[i + 1] + RES);
-      if (r < h - 1) { v = Math.min(v, d[i + w] + RES); if (c < w - 1) v = Math.min(v, d[i + w + 1] + D); if (c) v = Math.min(v, d[i + w - 1] + D); }
+      let q: number;
+      if (c < w - 1 && (q = d[i + 1] + RES) < v) v = q;
+      if (r < h - 1) { if ((q = d[i + w] + RES) < v) v = q; if (c < w - 1 && (q = d[i + w + 1] + D) < v) v = q; if (c && (q = d[i + w - 1] + D) < v) v = q; }
       d[i] = v;
     }
     return d;
@@ -44,11 +46,14 @@ function shoreMap(city: CityData, full: LandMask) {
   const toLand = dist(true), toWater = dist(false);
   let sd = new Float32Array(N);
   for (let i = 0; i < N; i++) sd[i] = toLand[i] ? toLand[i] - RES / 2 : -(toWater[i] - RES / 2);
+  // only the cells near a shore are worked on below: further inland nothing can reach, further out nothing is kept
+  const some: number[] = [];
+  for (let r = 1; r < h - 1; r++) for (let c = 1; c < w - 1; c++) { const v = sd[r * w + c]; if (v <= REACH + 10 && v >= -INLAND - 45) some.push(r * w + c); }
+  const strip = Int32Array.from(some);
   // round off the steps of the cells
   for (let pass = 0; pass < 2; pass++) {
     const o = sd.slice();
-    for (let r = 1; r < h - 1; r++) for (let c = 1; c < w - 1; c++) {
-      const i = r * w + c;
+    for (const i of strip) {
       if (sd[i] > REACH + 10 || sd[i] < -INLAND - 10) continue;
       o[i] = (sd[i] * 4 + (sd[i - 1] + sd[i + 1] + sd[i - w] + sd[i + w]) * 2 + sd[i - w - 1] + sd[i - w + 1] + sd[i + w - 1] + sd[i + w + 1]) / 16;
     }
@@ -71,8 +76,7 @@ function shoreMap(city: CityData, full: LandMask) {
   // carry it a few steps inland and no further (lake banks stay quiet), for the wash up the beach, and soften it
   for (let pass = 0; pass < 5; pass++) {
     const o = ex.slice();
-    for (let r = 1; r < h - 1; r++) for (let c = 1; c < w - 1; c++) {
-      const i = r * w + c;
+    for (const i of strip) {
       if (sd[i] > REACH) continue;
       o[i] = m.data[i] > 127 || solid[i] ? Math.max(ex[i], ex[i - 1], ex[i + 1], ex[i - w], ex[i + w]) : (ex[i] * 2 + ex[i - 1] + ex[i + 1] + ex[i - w] + ex[i + w]) / 6;
     }

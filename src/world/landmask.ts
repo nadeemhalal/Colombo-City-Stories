@@ -72,12 +72,17 @@ export function buildLandMask(
     // If there is no coastline crossing in this row at all, the row is entirely land
     // (only happens if the map does not touch the sea on that row).
     if (cr.length === 0) land = true;
-    for (let c = 0; c < w; c++) {
+    // from one crossing to the next in one go
+    for (let c = 0; c < w;) {
       const xc = b.minX + (c + 0.5) * res;
       while (ci < cr.length && cr[ci] < xc) { land = !land; ci++; }
       while (wi < wr.length && wr[wi] < xc) { inWater = !inWater; wi++; }
       while (li < lr.length && lr[li] < xc) { forced = !forced; li++; }
-      data[r * w + c] = forced || (land && !inWater) ? 255 : 0;
+      const next = Math.min(cr[ci] ?? Infinity, wr[wi] ?? Infinity, lr[li] ?? Infinity);
+      let e = next === Infinity ? w : Math.min(w, Math.max(c + 1, Math.floor((next - b.minX) / res - 0.5)));
+      while (e < w && !(next < b.minX + (e + 0.5) * res)) e++;
+      if (forced || (land && !inWater)) data.fill(255, r * w + c, r * w + e);
+      c = e;
     }
   }
 
@@ -90,7 +95,7 @@ export function buildLandMask(
 function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: number; p: Flat }[]) {
   // blocks of 16 x 16 cells with water in or beside them: most roads are nowhere near any
   const bw = (w >> 4) + 3, near = new Uint8Array(bw * ((h >> 4) + 3));
-  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) if (!data[r * w + c]) {
+  for (let r = 0; r < h; r++) for (let row = data.subarray(r * w, (r + 1) * w), c = row.indexOf(0); c >= 0; c = row.indexOf(0, ((c >> 4) + 1) << 4)) {
     const k = ((r >> 4) + 1) * bw + (c >> 4) + 1;
     if (near[k] !== 2) { for (const q of [-bw, 0, bw]) for (const e of [-1, 0, 1]) near[k + q + e] ||= 1; near[k] = 2; }
   }

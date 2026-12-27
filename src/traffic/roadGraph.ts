@@ -142,10 +142,15 @@ export class RoadGraph {
     return outs[outs.length - 1];
   }
 
+  /** more than one lane going this way */
+  lanes(edge: number): boolean { const e = this.edges[edge]; return e.w >= (e.oneway ? 8 : 11); }
+
   /** Lateral offset from the centre line for left-hand traffic. */
   laneOffset(edge: number, laneIdx = 0): number {
     const e = this.edges[edge];
     if (e.oneway) return e.w >= 8 ? (laneIdx ? -e.w / 4 : e.w / 4) : 0;
+    // two lanes each way on the widest streets, 0 the outer one
+    if (e.w >= 11) return laneIdx ? e.w / 8 : (e.w * 3) / 8;
     return Math.max(1.4, e.w / 4);
   }
 }

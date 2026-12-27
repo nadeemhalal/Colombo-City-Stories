@@ -478,9 +478,9 @@ export class Traffic {
         break;
       }
       const f = g.edges[nxt];
-      const wide = f.oneway && f.w >= 8;
+      const wide = g.lanes(nxt);
       if (!wide) a.lane = 0;
-      else if (!(e.oneway && e.w >= 8) && this.ringOf[nxt] < 0) a.lane = rand() < 0.4 ? 1 : 0;
+      else if (!g.lanes(from) && this.ringOf[nxt] < 0) a.lane = rand() < 0.4 ? 1 : 0;
       const o2 = g.laneOffset(nxt, a.lane);
       const ax = N.x + e.dz * o1, az = N.z - e.dx * o1, bx = N.x + f.dz * o2, bz = N.z - f.dx * o2;
       const cross = e.dx * f.dz - e.dz * f.dx, dot = e.dx * f.dx + e.dz * f.dz, angle = Math.atan2(cross, dot);

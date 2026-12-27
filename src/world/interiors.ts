@@ -334,7 +334,9 @@ function frontDoor(p: Flat, w: number, deep: number, roads: Flat[], collision: C
       if (!ok) continue;
       let q = 1e9;
       const x = X(0, -5), z = Z(0, -5);
-      for (const r of roads) for (let k = 0; k + 3 < r.length; k += 2) {
+      if (!want) for (const r of roads) for (let k = 0; k + 3 < r.length; k += 2) {
+        // too far off to be the nearest
+        if (Math.min(r[k], r[k + 2]) - x > q || x - Math.max(r[k], r[k + 2]) > q || Math.min(r[k + 1], r[k + 3]) - z > q || z - Math.max(r[k + 1], r[k + 3]) > q) continue;
         const vx = r[k + 2] - r[k], vz = r[k + 3] - r[k + 1], m = Math.max(0, Math.min(1, ((x - r[k]) * vx + (z - r[k + 1]) * vz) / (vx * vx + vz * vz || 1)));
         q = Math.min(q, Math.hypot(x - r[k] - vx * m, z - r[k + 1] - vz * m));
       }

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { addLampLight } from './lamplight';
 import type { CityData } from '../types';
-import { MeshBuilder, disc, ribbon, dashes, flatPolygon } from './geom';
-import { PAVEMENTS, type LandMask } from './landmask';
+import { MeshBuilder, ribbon, flatPolygon } from './geom';
+import { layStreets } from './carriageways';
+import type { Decks } from './decks';
+import type { LandMask } from './landmask';
 import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
@@ -101,8 +103,8 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           ${KIND === 0 ? `
           // asphalt: patched and faded, with darker oil and tar seams
           diffuseColor.rgb *= 0.82 + 0.3 * big;
-          float patchy = smoothstep(0.62, 0.66, sn(w * 0.09 + 4.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, patchy * 0.6);
+          float patchy = smoothstep(0.56, 0.72, fbm(w * 0.12 + 4.0 + 0.6 * vec2(mid, big)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, patchy * 0.45);
           float seam = 1.0 - smoothstep(0.0, 0.04, abs(sn(w * 0.05) - 0.5));
           diffuseColor.rgb *= 1.0 - 0.18 * seam;` : ''}
           ${KIND === 1 ? `
@@ -129,7 +131,7 @@ const AREA_COLORS: Record<string, number> = {
 };
 
 /** Parks, grass, sand, plazas, roads, pavements, lane markings, rail lines, canals, piers. */
-export function buildSurfaces(city: CityData): THREE.Group {
+export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE.Group {
   const g = new THREE.Group();
   g.name = 'surfaces';
   const details = new THREE.Group();
@@ -159,30 +161,8 @@ export function buildSurfaces(city: CityData): THREE.Group {
   const foot = new MeshBuilder();
   const marks = new MeshBuilder();
   const kerbs = new MeshBuilder();
-  for (const r of city.roads) {
-    if (r.up) continue; // drawn with their bridge (see kalyani.ts)
-    const cls = ROAD_TYPES[r.t];
-    if (cls === 'footway') { ribbon(foot, r.p, r.w, 0.045); continue; }
-    if (cls !== 'service' && cls !== 'motorway') ribbon(pave, r.p, r.w + PAVEMENTS, 0.04);
-    ribbon(asphalt, r.p, r.w, 0.07);
-    if (cls === 'trunk' || cls === 'primary' || cls === 'secondary') dashes(marks, r.p, 0.15, 0.085, 3, 5);
-    // solid white edge lines on the main roads, and a raised kerb along every road with a pavement
-    if ((cls === 'trunk' || cls === 'primary') && r.w >= 7) {
-      ribbon(marks, r.p, 0.14, 0.085, false, r.w / 2 - 0.45);
-      ribbon(marks, r.p, 0.14, 0.085, false, -(r.w / 2 - 0.45));
-    }
-    if (cls !== 'service' && cls !== 'motorway') {
-      ribbon(kerbs, r.p, 0.22, 0.13, false, r.w / 2 + 0.11);
-      ribbon(kerbs, r.p, 0.22, 0.13, false, -(r.w / 2 + 0.11));
-    }
-  }
-
-  // lanes that end get a round turning place, so that they look finished
-  const ends = city.ends ?? [];
-  for (let i = 0; i < ends.length; i += 3) {
-    const r = ends[i + 2] / 2 + 0.9;
-    disc(pave, ends[i], ends[i + 1], r + 1.3, 0.04, 20); disc(asphalt, ends[i], ends[i + 1], r, 0.0705, 20);
-  }
+  for (const r of city.roads) if (ROAD_TYPES[r.t] === 'footway') ribbon(foot, r.p, r.w, 0.045);
+  layStreets(city, decks, { pave, asphalt, kerbs, marks });
 
   const ballast = new MeshBuilder();
   const steel = new MeshBuilder();
@@ -214,7 +194,7 @@ export function buildSurfaces(city: CityData): THREE.Group {
   const add = (mb: MeshBuilder, mat: THREE.Material, name: string) => {
     if (!mb.count) return;
     // lamp light on everything you walk or drive on
-    if (mat instanceof THREE.MeshStandardMaterial && name !== 'canals' && name !== 'rails') addLampLight(mat, 1, name === 'roads' ? 1 : name === 'pavements' ? 0.35 : 0);
+    if (mat instanceof THREE.MeshStandardMaterial && name !== 'canals' && name !== 'rails') addLampLight(mat);
     // kerbs, paint and rails are too fine to see from far off
     const fine = /kerbs|markings|rails|footways|ballast|piers/.test(name);
     for (const geo of mb.tiles(fine ? 600 : 1000)) {

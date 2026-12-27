@@ -9,6 +9,11 @@
     <meta name="theme-color" content="#160e1e" />
     <meta name="description" content="Walk, drive and fly around a 3D Colombo built from real map data." />
     <title>Colombo City Stories</title>
+    <!-- the big downloads start at once, while the game's code is still on its way -->
+    <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%data/city.json" />
+    <link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="low" href="%BASE_URL%models/trees.glb" />
+    <link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="low" href="%BASE_URL%models/player.glb" />
+    <link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="low" href="%BASE_URL%models/people.bin" />
   </head>
   <body>
     <canvas id="game"></canvas>

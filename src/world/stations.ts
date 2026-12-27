@@ -120,12 +120,16 @@ export class Stations {
   stats = { platforms: 0, halls: 0, bridges: 0, stands: 0, buses: 0 };
   private regions = new Map<number, Part[]>();
   private lines: Flat[];
-  private boxes: { p: Flat; x0: number; x1: number; z0: number; z1: number }[] = [];
+  /** the pieces of track in or beside each square of 32 m */
+  private boxes = new Map<number, { p: Flat; x0: number; x1: number; z0: number; z1: number }[]>();
 
   constructor(private city: CityData, private collision: Collision, private tarmac: RoadIndex, private mask: LandMask) {
     this.group.name = 'stations';
     this.lines = [...city.rails, ...(city.trains?.routes ?? [])];
-    for (const p of this.lines) for (let i = 0; i + 3 < p.length; i += 2) this.boxes.push({ p: p.slice(i, i + 4), x0: Math.min(p[i], p[i + 2]) - 4, x1: Math.max(p[i], p[i + 2]) + 4, z0: Math.min(p[i + 1], p[i + 3]) - 4, z1: Math.max(p[i + 1], p[i + 3]) + 4 });
+    for (const p of this.lines) for (let i = 0; i + 3 < p.length; i += 2) {
+      const b = { p: p.slice(i, i + 4), x0: Math.min(p[i], p[i + 2]) - 4, x1: Math.max(p[i], p[i + 2]) + 4, z0: Math.min(p[i + 1], p[i + 3]) - 4, z1: Math.max(p[i + 1], p[i + 3]) + 4 };
+      for (let x = b.x0 >> 5; x <= b.x1 >> 5; x++) for (let z = b.z0 >> 5; z <= b.z1 >> 5; z++) { const k = x * 100000 + z, l = this.boxes.get(k); if (l) l.push(b); else this.boxes.set(k, [b]); }
+    }
     for (const st of city.trains?.stations ?? []) this.railway(st);
     const buses: { m: THREE.Matrix4; c: number }[] = [];
     // the Central Bus Station is on the map as buildings only
@@ -153,7 +157,7 @@ export class Stations {
   }
   /** would a train passing here brush this spot? */
   private onTrack(x: number, z: number) {
-    for (const { p, x0, x1, z0, z1 } of this.boxes) {
+    for (const { p, x0, x1, z0, z1 } of this.boxes.get((x >> 5) * 100000 + (z >> 5)) ?? []) {
       if (x < x0 || x > x1 || z < z0 || z > z1) continue;
       const dx = p[2] - p[0], dz = p[3] - p[1], t = THREE.MathUtils.clamp(((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
       if (Math.hypot(x - p[0] - dx * t, z - p[1] - dz * t) < TRAIN_CAR_W / 2 + 0.12) return true;

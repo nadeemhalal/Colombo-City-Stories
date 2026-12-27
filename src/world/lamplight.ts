@@ -25,7 +25,8 @@ export function buildLampMap(bounds: { minX: number; maxX: number; minZ: number;
   const g = c.getContext('2d')!;
   g.fillStyle = '#000';
   g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'lighter';
+  // where two pools meet the brighter one counts: added up, they burn white patches into the road
+  g.globalCompositeOperation = 'lighten';
   // one soft pool sprite, stamped at every lamp
   const r = Math.ceil(POOL_R / (sx / w));
   // red for the lamps in the streets, green for the ones up on the raised roads
@@ -59,9 +60,9 @@ const baseKey = THREE.Material.prototype.customProgramCacheKey;
 
 /**
  * Make a standard material pick up lamp light. Keeps any onBeforeCompile the material already has.
- * strength scales the effect (e.g. lower for tree leaves); gloss adds the lamps' reflections, drawn out towards you.
+ * strength scales the effect (e.g. lower for tree leaves).
  */
-export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, strength = 1, gloss = 0): T {
+export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, strength = 1): T {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey !== baseKey ? mat.customProgramCacheKey.bind(mat) : null;
   const prevSrc = prev.toString();
@@ -102,16 +103,9 @@ export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, stren
           // dark asphalt needs the full boost to read; pale walls and white vehicles get less so they don't glare
           float albedo = dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722));
           reflectedLight.directDiffuse += material.diffuseColor * lampCol * lamp * uLampOn * ${(4.3 * strength).toFixed(2)} * (1.0 - 0.65 * smoothstep(0.08, 0.7, albedo));
-          ${gloss ? `{
-          vec3 vw = normalize(vLampW - cameraPosition), nw = normalize(mix(vec3(0.0, 1.0, 0.0), (vec4(normal, 0.0) * viewMatrix).xyz, 0.4)), rw = reflect(vw, nw);
-          vec2 hit = vLampW.xz + rw.xz * min(7.0 / max(rw.y, 0.02), 90.0);
-          float shine = texture2D(uLampMap, (hit - uLampBounds.xy) / uLampBounds.zw).r * 1.18;
-          shine *= shine; shine *= shine * shine;
-          reflectedLight.directSpecular += uLampColor * shine * uLampOn * (0.05 + 0.95 * pow(1.0 - max(dot(-vw, nw), 0.0), 4.0)) * ${(3.2 * gloss).toFixed(2)};
-          }` : ''}
         }`);
   };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey() : prevSrc) + '|lamp' + gloss;
+  mat.customProgramCacheKey = () => (prevKey ? prevKey() : prevSrc) + '|lamp';
   mat.needsUpdate = true;
   return mat;
 }

@@ -1,4 +1,5 @@
 import type { CityData, Flat, Road } from '../types';
+import { joinCrossings } from './roadworks';
 
 // The carriageways as one searchable surface, and a tidy-up of the mapped streets: ones that stop just short of
 // another are joined up, short stubs that lead nowhere are taken away, and the rest of the dead ends are noted
@@ -58,7 +59,7 @@ const long = (p: Flat) => { let l = 0; for (let i = 0; i + 3 < p.length; i += 2)
 
 /** Call once every site has been claimed, before the ground is made. */
 export function mendRoads(city: CityData) {
-  const key = (p: Flat, i: number) => `${p[i]},${p[i + 1]}`, b = city.bounds, stats = { joined: 0, removed: 0, ends: 0 };
+  const key = (p: Flat, i: number) => `${p[i]},${p[i + 1]}`, b = city.bounds, stats = { joined: 0, removed: 0, ends: 0, crossed: joinCrossings(city) };
   const outside = (x: number, z: number) => x < b.minX + 25 || x > b.maxX - 25 || z < b.minZ + 25 || z > b.maxZ - 25;
   /** how many road ends and middles meet at each point (ok: which roads count) */
   const meet = (ok: (r: Road) => boolean) => {
@@ -72,13 +73,25 @@ export function mendRoads(city: CityData) {
     for (let i = 0; i < q.p.length; i += 2) { x0 = Math.min(x0, q.p[i]); x1 = Math.max(x1, q.p[i]); z0 = Math.min(z0, q.p[i + 1]); z1 = Math.max(z1, q.p[i + 1]); }
     return { p: q.p, x0, x1, z0, z1 };
   });
+  // by squares of 64 m, and the lines with the ground they cover: this is asked thousands of times
+  const cells = new Map<number, typeof boxes>();
+  for (const q of boxes) for (let i = q.x0 >> 6; i <= q.x1 >> 6; i++) for (let j = q.z0 >> 6; j <= q.z1 >> 6; j++) { const k = i * 100000 + j, l = cells.get(k); if (l) l.push(q); else cells.set(k, [q]); }
+  const lines: { p: Flat; closed: boolean; x0: number; x1: number; z0: number; z1: number }[] = [];
+  const line = (p: Flat, closed: boolean) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+    lines.push({ p, closed, x0, x1, z0, z1 });
+  };
+  for (const p of city.rails) line(p, false);
+  for (const p of city.coast) line(p, false);
+  for (const q of city.waterways) line(q.p, false);
+  for (const p of city.water) line(p, true);
   /** nothing built, no water and no railway on the way, for a street w wide */
   const free = (ax: number, az: number, bx: number, bz: number, w: number) => {
     const l = Math.hypot(bx - ax, bz - az) || 1, sx = ((bz - az) / l) * (w / 2 + 0.3), sz = (-(bx - ax) / l) * (w / 2 + 0.3);
     const x0 = Math.min(ax, bx) - w, x1 = Math.max(ax, bx) + w, z0 = Math.min(az, bz) - w, z1 = Math.max(az, bz) + w;
-    for (const q of boxes) if (q.x1 > x0 && q.x0 < x1 && q.z1 > z0 && q.z0 < z1) for (const k of [-1, 0, 1]) if (crosses(ax + sx * k, az + sz * k, bx + sx * k, bz + sz * k, q.p, true)) return false;
-    for (const p of [...city.rails, ...city.coast, ...city.waterways.map((q) => q.p)]) if (crosses(ax, az, bx, bz, p, false)) return false;
-    for (const p of city.water) if (crosses(ax, az, bx, bz, p, true)) return false;
+    for (let i = x0 >> 6; i <= x1 >> 6; i++) for (let j = z0 >> 6; j <= z1 >> 6; j++) for (const q of cells.get(i * 100000 + j) ?? []) if (q.x1 > x0 && q.x0 < x1 && q.z1 > z0 && q.z0 < z1) for (const k of [-1, 0, 1]) if (crosses(ax + sx * k, az + sz * k, bx + sx * k, bz + sz * k, q.p, true)) return false;
+    for (const q of lines) if (q.x1 > x0 && q.x0 < x1 && q.z1 > z0 && q.z0 < z1 && crosses(ax, az, bx, bz, q.p, q.closed)) return false;
     return true;
   };
 

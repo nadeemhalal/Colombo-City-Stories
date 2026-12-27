@@ -51,20 +51,16 @@ const inside = (x: number, z: number, p: Flat) => {
 export function preparePlaces(city: CityData): Place[] {
   const out: Place[] = [], taken = new Set<Building>();
   const boxes = city.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); } return { b, x0, x1, z0, z1 }; });
+  // every piece of street: from, to, half its width, kind
+  const all: [number, number, number, number, number, number][] = [];
+  for (const r of city.roads) if (r.t <= 6) for (let i = 0; i + 3 < r.p.length; i += 2) all.push([r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], r.w / 2, r.t]);
   for (const key of KEYS) BRANDS[key].at.forEach(([lat, lon], n) => {
     const B = BRANDS[key], [px, pz] = placeXZ(city, lat, lon);
     let best: (Place & { b: Building }) | null = null;
     // the nearest building that will do; further off if there is none close by
     for (let R = 90; R <= 270 && !best; R += 90) {
     const near = boxes.filter((q) => q.x0 < px + R && q.x1 > px - R && q.z0 < pz + R && q.z1 > pz - R);
-    const roads: [number, number, number, number, number, number][] = [];
-    for (const r of city.roads) {
-      if (r.t > 6) continue;
-      for (let i = 0; i + 3 < r.p.length; i += 2) {
-        const [ax, az, bx, bz] = [r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3]];
-        if (Math.max(ax, bx) > px - R - 40 && Math.min(ax, bx) < px + R + 40 && Math.max(az, bz) > pz - R - 40 && Math.min(az, bz) < pz + R + 40) roads.push([ax, az, bx, bz, r.w / 2, r.t]);
-      }
-    }
+    const roads = all.filter((q) => Math.max(q[0], q[2]) > px - R - 40 && Math.min(q[0], q[2]) < px + R + 40 && Math.max(q[1], q[3]) > pz - R - 40 && Math.min(q[1], q[3]) < pz + R + 40);
     const gap = (x: number, z: number) => {
       let d = Infinity;
       for (const [ax, az, bx, bz, w, t] of roads) {

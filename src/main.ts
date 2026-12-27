@@ -153,7 +153,7 @@ async function main() {
   const growth = new Growth(city);
   const ground = buildGround(city, mask);
   const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
-  const surfaces = buildSurfaces(city), fine = surfaces.getObjectByName('surface-details')!;
+  const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
   scene.add(water.mesh, ground, surfaces);
   const buildings = buildBuildings(city);
   scene.add(buildings.group);
@@ -185,6 +185,9 @@ async function main() {
   // always in the scene, dark until you drive: adding a light later makes every material rebuild its shader,
   // which froze the game for seconds on getting in
   scene.add(headlight, headlight.target);
+  // the shaders of what stands there so far, while the rest is being built. They depend on the sky's light being there
+  env.update(16.5 * 60, 1, new THREE.Vector3());
+  void post.warmUp(scene);
 
   setLoading('Drawing the map…', 0.65);
   await nextFrame();
@@ -747,8 +750,11 @@ async function main() {
   // overlays
   const start = $('start');
   const loading = $('loading');
-  setLoading(touch.active ? 'Tap to play' : 'Press any key to start', 1);
-  loading.classList.add('ready');
+  setLoading('Turning on the lights…', 0.95);
+  await nextFrame();
+  await post.warmUp(scene, 30000);
+  // (said once the first picture is there: that one takes a few seconds)
+  let drawn = false;
   // pause: Esc pauses and Esc resumes; any key (or a click) starts the game, so no clicking is needed
   let started = false;
   let paused = true;
@@ -1522,6 +1528,11 @@ async function main() {
 
     if (warm > 0 && --warm === 0) for (const o of warmMeshes) o.frustumCulled = true;
     post.render();
+    if (!drawn) {
+      drawn = true;
+      setLoading(touch.active ? 'Tap to play' : 'Press any key to start', 1);
+      loading.classList.add('ready');
+    }
     if (shootNow) {
       shootNow = false;
       // copied at once, before the browser clears the picture
