@@ -10,7 +10,9 @@ export const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `$
 
 /** The player's money, and the job panel and messages that every job shares. */
 export class Wallet {
-  money = Number(read(MONEY_KEY) ?? 0) || 0;
+  /** a new game starts with the one note they missed */
+  money = Number(read(MONEY_KEY) ?? 500) || 0;
+  onEarn: (n: number) => void = () => {};
   private toastT = 0;
   private claimed = false;
 
@@ -19,7 +21,7 @@ export class Wallet {
 
   constructor(private onPaid: () => void = () => {}) { this.show(); }
 
-  earn(n: number) { this.set(this.money + n); this.onPaid(); }
+  earn(n: number) { this.set(this.money + n); this.onEarn(n); this.onPaid(); }
   /** false when there isn't enough */
   spend(n: number) { if (this.money < n) return false; this.set(this.money - n); return true; }
   private set(n: number) { this.money = Math.max(0, Math.round(n)); store(MONEY_KEY, String(this.money)); this.show(true); }

@@ -110,6 +110,17 @@ export class Minimap {
 
     // job markers, upright; ones beyond the rim sit on it pointing the way
     const cs = Math.cos(camYaw), sn = Math.sin(camYaw);
+    if (this.city.home) {
+      // home: a little white house, on the rim when it is off the map
+      const dx = ((this.city.home.x - px) / MAP_MPP) * zm, dz = ((this.city.home.z - pz) / MAP_MPP) * zm;
+      let sx = dx * cs - dz * sn, sy = dx * sn + dz * cs;
+      const d = Math.hypot(sx, sy), lim = R - 10;
+      if (d > lim) { sx *= lim / d; sy *= lim / d; }
+      ctx.save(); ctx.translate(R + sx, R + sy);
+      ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(7, -0.5); ctx.lineTo(4.5, -0.5); ctx.lineTo(4.5, 6); ctx.lineTo(-4.5, 6); ctx.lineTo(-4.5, -0.5); ctx.lineTo(-7, -0.5); ctx.closePath();
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2463a8'; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
     for (const mk of this.markers) {
       const dx = ((mk.x - px) / MAP_MPP) * zm, dz = ((mk.z - pz) / MAP_MPP) * zm;
       let sx = dx * cs - dz * sn, sy = dx * sn + dz * cs;

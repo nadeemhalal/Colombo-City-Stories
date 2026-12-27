@@ -39,6 +39,10 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - A living sea (`src/world/water.ts`): swells rise towards the open shore, break into foam and wash up the beach, over paler shallows; the harbour, lakes and river stay calm
 - Conversations: walk up to almost anybody and talk (`src/talk/`): small talk that suits who they are, a story about Colombo, somewhere to see nearby (marked with the yellow beam) or work. The lines are written in advance, not generated. Manoj is at Galle Face Green filming with a selfie stick, and Mayor Vraîe is inside the Town Hall on F. R. Senanayake Mawatha, which you can walk into. Their lines were written for the game. Manoj is a stylised figure based on how he looks (hair, beard, build, white collarless shirt and watch) with five outfits: ask him for another one and the game remembers it. Mayor Vraîe is a stylised figure too (centre-parted hair in a low bun, a plum blouse and magenta saree, a smile) with four sarees: compliment the one she is wearing
 - 16 stories of Colombo, kept in a list once heard (L). Facts were checked against published sources; accounts of the city's name, the Red Mosque sailors and the Slave Island crocodiles are tradition and told that way. The renaming of Victoria Park and its legend were not checked
+- Midan's smartphone (P, or 📱 on a touch screen): contacts, calls, messages with ready replies, a camera with zoom and selfie, a photo gallery, Facebook and TikTok. The two feeds are made up and live inside the game: nothing is loaded from or sent to the real services. Photos and messages are kept in the browser only (`src/ui/phone.ts`)
+- Midan's life (`src/story/life.ts`): deported, beaten and robbed, he starts with Rs 500 at his mother's house. Two things to save for: her operation (Rs 40,000) and the way back to his wife Grace in the US (Rs 150,000), paid in parts to Amma or from Story on the phone. "Start his story over" there begins again
+- Home (`src/world/home.ts`): a walk-in house on a real plot on 2nd Maligakanda Mawatha, Maradana, with a white house on both maps. Talk to Amma, give her money, sleep until morning. Nilu's red tuk-tuk waits outside
+- Story, Episode 1 "No Business": a gang in Pettah offers Midan his dead brother's job. They call after ten minutes of play and Rs 3,000 earned, or when started from the phone. He always refuses, calls 119, photographs them, and holds out until the police come (`src/story/`). The full outline, episodes 2 to 10 not built, is in [STORY.md](STORY.md)
 - Swimming: walk into the sea, a lake or the river, or step off a boat, and you swim (front crawl, or treading water when still) and ride the waves (`src/player/controller.ts`)
 - Diving (`src/world/underwater.ts`): while swimming hold C to go down and Space to come up, with about 45 seconds of air; out of air you float up by yourself. Below are sand, rocks, corals, weed and fish, clear in the open sea and murky in the lakes and river. The map has no water depths, so the sea floor and everything on it is made up
 - Jobs that pay (K lists them, and a yellow beam leads to each one):
@@ -159,12 +163,13 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | 1 to 9 | In a lift: go to that floor |
 | J | Tap: skip the current taxi fare. Hold: taxi jobs on or off. In a bus: choose a route or end the shift |
 | Enter | Talk to the person in front of you. 1 to 9 or a click picks an answer; walking off ends it |
+| P | Midan's phone. In the camera: click or Enter takes the photo, wheel zooms, X flips |
 | L | Stories you have heard |
 | K | List of jobs |
 | B | Driving: at a station, fill up, charge or repair; elsewhere, find the nearest one or call roadside help |
 | B | Start fishing or pack up. Space strikes when the float dips; hold it to reel, let go when the line is about to snap |
 | N | Mute sound |
-| R | Back to Galle Face Green |
+| R | Back home, to Amma's door in Maradana |
 | O | Change outfit |
 | G | Graphics quality: High or Low (Low is picked automatically on integrated graphics) |
 | H | Show controls |

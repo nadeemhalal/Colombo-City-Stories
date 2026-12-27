@@ -183,7 +183,32 @@ export class Sound {
     }
   }
 
-  /** two bright notes when a fare is paid */
+  /** the mobile phone: a ring (two bursts of a little tune), the tone while ringing someone, a message, the camera, a key */
+  phone(kind: 'ring' | 'dial' | 'msg' | 'shutter' | 'tap') {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime, note = (hz: number, at: number, len: number, vol: number, type: OscillatorType = 'triangle') => {
+      const o = this.ctx!.createOscillator(), g = this.ctx!.createGain();
+      o.type = type; o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(vol, t + at + 0.012); g.gain.setValueAtTime(vol, t + at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+      o.connect(g).connect(this.master!); o.start(t + at); o.stop(t + at + len + 0.02);
+    };
+    if (kind === 'ring') [0, 0.75].forEach((b) => [659, 784, 988, 784].forEach((hz, i) => note(hz, b + i * 0.13, 0.16, 0.09)));
+    else if (kind === 'dial') note(425, 0, 0.9, 0.035, 'sine');
+    else if (kind === 'msg') { note(1175, 0, 0.12, 0.08); note(1568, 0.11, 0.22, 0.08); }
+    else if (kind === 'shutter') { note(1900, 0, 0.03, 0.06, 'square'); note(900, 0.06, 0.04, 0.05, 'square'); }
+    else note(1250, 0, 0.03, 0.02, 'sine');
+  }
+
+  /** one wail of a police siren */
+  siren(volume = 1) {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
+    o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 1500;
+    o.frequency.setValueAtTime(620, t); o.frequency.linearRampToValueAtTime(1150, t + 0.5); o.frequency.linearRampToValueAtTime(620, t + 1.1);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07 * volume, t + 0.05); g.gain.setValueAtTime(0.07 * volume, t + 1.02); g.gain.linearRampToValueAtTime(0.0001, t + 1.12);
+    o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + 1.14);
+  }
+
   splash(strength = 1) {
     if (!this.ctx || !this.master) return;
     const ctx = this.ctx, t = ctx.currentTime, len = 0.5 + Math.min(0.7, strength * 0.05), n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
@@ -193,6 +218,7 @@ export class Sound {
     g.gain.value = Math.min(0.4, 0.07 + strength * 0.03);
     s.connect(f).connect(g).connect(this.master); s.start(t);
   }
+  /** two bright notes when a fare is paid */
   cash() {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime;

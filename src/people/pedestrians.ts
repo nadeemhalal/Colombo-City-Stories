@@ -54,6 +54,22 @@ interface Ped {
   talk: boolean;
   /** somebody who is always in the same place, filming themselves */
   post: Post | null;
+  /** a part in the story: goes where the story says */
+  actor: Actor | null;
+}
+
+/** somebody in the story. Only out while `on`. */
+export interface Actor {
+  id: string; look: Look; on: boolean;
+  /** where to stand and which way to look once there; how fast to get there (m/s) */
+  tx: number; tz: number; heading: number; speed: number;
+  /** face the player instead */
+  watch: boolean;
+  /** cannot be knocked over */
+  safe: boolean;
+  /** hands held behind, head down */
+  held: boolean;
+  ped: Ped;
 }
 
 /** a named person with a place of their own; nobody can knock them over */
@@ -118,6 +134,8 @@ const MEDIAN = 12;
 export class Pedestrians {
   group = new THREE.Group();
   peds: Ped[] = [];
+  /** the people in the story, by name */
+  cast = new Map<string, Actor>();
   /** traffic lights and zebra crossings (set by main once built) */
   furniture: StreetFurniture | null = null;
   graph: RoadGraph;
@@ -142,7 +160,7 @@ export class Pedestrians {
   /** change somebody's clothes, to one of the looks known from the start */
   redress: (p: Ped, l: Look) => void = () => {};
 
-  constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = []) {
+  constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = [], cast: { id: string; look: Look }[] = []) {
     this.group.name = 'pedestrians';
     this.graph = new RoadGraph(city, { classes: WALK_CLASSES, ignoreOneway: true });
     // ---- who is out: families, tourist couples, groups of friends, school children, older couples,
@@ -199,7 +217,7 @@ export class Pedestrians {
         const ped: Ped = { way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
           phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
-          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school), kind: m.look.kind, fem: m.look.fem > 0, talk: false, post: null };
+          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school), kind: m.look.kind, fem: m.look.fem > 0, talk: false, post: null, actor: null };
         if (j > 0) this.peds[leaderIdx].followers.push(this.peds.length);
         this.peds.push(ped);
         perMesh[mesh].push({ look: m.look, ped });
@@ -211,6 +229,14 @@ export class Pedestrians {
       this.peds.push(p);
       perMesh[0].push({ look: post.look, ped: p });
       this.group.add(selfieStick(p));
+    });
+    cast.forEach(({ id, look }, k) => {
+      const p: Ped = { ...this.peds[0], way: [], followers: [], mesh: 0, inst: perMesh[0].length, edge: -1, leader: -1, gid: 20000 + k, kid: false, school: false, fare: 0,
+        scale: look.height / 1.73, girth: look.girth, kind: look.kind, fem: look.fem > 0, post: null };
+      p.actor = { id, look, on: false, tx: 0, tz: 0, heading: 0, speed: 1.4, watch: false, safe: false, held: false, ped: p };
+      this.cast.set(id, p.actor);
+      this.peds.push(p);
+      perMesh[0].push({ look, ped: p });
     });
     // (and whatever the people with a place of their own can change into)
     const spare = posts.flatMap((p) => p.wardrobe ?? []);
@@ -262,7 +288,7 @@ export class Pedestrians {
       }
       this.layers.push(layers);
     });
-    for (const p of this.peds) if (p.leader < 0 && !p.post) this.spawn(p, start, 4, SPAWN_MAX);
+    for (const p of this.peds) if (p.leader < 0 && !p.post && !p.actor) this.spawn(p, start, 4, SPAWN_MAX);
   }
 
   private forget(p: Ped) { p.way.length = 0; p.then = null; p.crossing = false; p.kerbT = 0; }
@@ -450,6 +476,36 @@ export class Pedestrians {
   private face(p: Ped, h: number, k: number) {
     const dh = Math.atan2(Math.sin(h - p.heading), Math.cos(h - p.heading));
     p.heading += dh * Math.min(1, k);
+  }
+
+  /** knocked down: slide to a stop, lie there, get up */
+  private lie(p: Ped, dt: number) {
+    const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
+    if (!this.collision.pointBlocked(nx, 0.5, nz)) { p.x = nx; p.z = nz; } else { p.vx *= -0.3; p.vz *= -0.3; }
+    this.roundVehicles(p, dt);
+    const f = Math.exp(-5 * dt);
+    p.vx *= f; p.vz *= f;
+    p.downT -= dt;
+    // lie there, sit up (hands to knees), then rise onto the feet with the body kept upright and
+    // leaning forward to push off, instead of swinging up stiff from the heels
+    const A = Math.PI / 2 - 0.08, SIT = 1.7, RISE = 0.85;
+    const sm = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+    if (p.downT > SIT) {
+      p.fall = Math.min(1, p.fall + dt * 4);
+      p.bend = 0;
+      p.reach = 0.5 * p.fall;
+    } else if (p.downT > RISE) {
+      const k = sm((SIT - p.downT) / (SIT - RISE));
+      p.fall = 1;
+      p.bend = k * (A + 0.35);
+      p.reach = 0.5 + 0.7 * k;
+    } else {
+      const k = sm(1 - p.downT / RISE);
+      p.fall = 1 - k;
+      const e = p.fall * p.fall * (3 - 2 * p.fall);
+      p.bend = e * A + 0.35 * (1 - k) + 0.25 * Math.sin(Math.PI * k);
+      p.reach = 1.2 * (1 - k);
+    }
   }
 
   /** people on the road, as something for the traffic to brake for: where they'll be in a moment */
@@ -801,7 +857,7 @@ export class Pedestrians {
   nearTalk(x: number, z: number, facing: number): number {
     let best = -1, bs = Infinity;
     this.peds.forEach((p, i) => {
-      if (p.edge < 0 || p.mesh !== 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.crossing || (p.leader >= 0 && this.peds[p.leader].crossing)) return;
+      if (p.edge < 0 || p.actor || p.mesh !== 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.crossing || (p.leader >= 0 && this.peds[p.leader].crossing)) return;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
       if (d > (p.post ? 3 : 2.1)) return;
       const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
@@ -838,7 +894,7 @@ export class Pedestrians {
   hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number): number {
     let n = 0;
     for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0 || p.post) continue;
+      if (p.edge < 0 || p.downT > 0 || p.post || p.actor?.safe) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz > (radius + R) * (radius + R)) continue;
       let ax = p.x - fromX, az = p.z - fromZ;
@@ -885,6 +941,23 @@ export class Pedestrians {
       if (p.fare === 2) return; // in the player's tuk-tuk
       if (p.fare === 1 && p.downT <= 0 && p.edge >= 0) { this.waitForRide(p, dt); return; }
       if (p.fare >= 3 && p.downT <= 0 && p.edge >= 0) { this.forBus(p, dt); return; }
+      if (p.actor) {
+        const a = p.actor;
+        if (!a.on) { p.edge = -1; p.downT = p.fall = 0; return; }
+        p.edge = 0;
+        if (p.downT > 0) { this.lie(p, dt); if (p.downT <= 0) p.fall = p.bend = p.reach = 0; return; }
+        const ox = p.x, oz = p.z, left = Math.hypot(a.tx - p.x, a.tz - p.z);
+        if (left > 0.15) {
+          this.step(p, a.tx, a.tz, a.speed, dt);
+          this.collision.resolve(p, R, 0.2);
+        } else this.face(p, a.watch ? Math.atan2(player.x - p.x, player.z - p.z) : a.heading, 5 * dt);
+        const v = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3);
+        p.amp += ((v > 0.1 ? Math.min(1.1, 0.35 + v * 0.22) : 0) - p.amp) * Math.min(1, 8 * dt);
+        p.phase += dt * (v > 0.1 ? 2.4 + v * 2.6 : 0);
+        p.bend = a.held ? 0.32 : 0;
+        p.reach = a.held ? 0 : p.talk ? Math.max(0, 0.25 * Math.sin(this.time * 2.3 + i)) : 0;
+        return;
+      }
       if (p.post) {
         p.x = p.post.x; p.z = p.post.z; p.amp = 0; p.reach = 30;
         this.face(p, p.talk ? Math.atan2(player.x - p.x, player.z - p.z) : p.post.heading + 0.5 * Math.sin(this.time * 0.23), 3 * dt);
@@ -919,32 +992,7 @@ export class Pedestrians {
 
       // knocked down: slide to a stop, lie there, get up and run from the player
       if (p.downT > 0) {
-        const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
-        if (!this.collision.pointBlocked(nx, 0.5, nz)) { p.x = nx; p.z = nz; } else { p.vx *= -0.3; p.vz *= -0.3; }
-        this.roundVehicles(p, dt);
-        const f = Math.exp(-5 * dt);
-        p.vx *= f; p.vz *= f;
-        p.downT -= dt;
-        // lie there, sit up (hands to knees), then rise onto the feet with the body kept upright and
-        // leaning forward to push off, instead of swinging up stiff from the heels
-        const A = Math.PI / 2 - 0.08, SIT = 1.7, RISE = 0.85;
-        const sm = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-        if (p.downT > SIT) {
-          p.fall = Math.min(1, p.fall + dt * 4);
-          p.bend = 0;
-          p.reach = 0.5 * p.fall;
-        } else if (p.downT > RISE) {
-          const k = sm((SIT - p.downT) / (SIT - RISE));
-          p.fall = 1;
-          p.bend = k * (A + 0.35);
-          p.reach = 0.5 + 0.7 * k;
-        } else {
-          const k = sm(1 - p.downT / RISE);
-          p.fall = 1 - k;
-          const e = p.fall * p.fall * (3 - 2 * p.fall);
-          p.bend = e * A + 0.35 * (1 - k) + 0.25 * Math.sin(Math.PI * k);
-          p.reach = 1.2 * (1 - k);
-        }
+        this.lie(p, dt);
         if (p.downT <= 0) {
           p.fall = 0; p.bend = 0; p.reach = 0;
           // run off along the pavements, away from the player

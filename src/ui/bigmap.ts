@@ -160,6 +160,13 @@ export class BigMap {
       ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#222';
       ctx.strokeText(l.n, sx, sy - 14); ctx.fillText(l.n, sx, sy - 14);
     }
+    if (this.city.home) {
+      const [sx, sy] = toScreen(this.city.home.x, this.city.home.z);
+      ctx.beginPath(); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx + 10, sy - 1); ctx.lineTo(sx + 6.5, sy - 1); ctx.lineTo(sx + 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy - 1); ctx.lineTo(sx - 10, sy - 1); ctx.closePath();
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2463a8'; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#2463a8';
+      ctx.strokeText('Home', sx, sy - 15); ctx.fillText('Home', sx, sy - 15);
+    }
     // player
     const [px, py] = toScreen(this.player.x, this.player.z);
     ctx.save();

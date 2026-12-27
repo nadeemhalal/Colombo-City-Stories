@@ -173,7 +173,7 @@ export class Space {
 interface Light { u: number; y: number; d: number; i: number; y0: number; y1: number }
 interface BoxOpts { solid?: boolean; glow?: number; tile?: number; sub?: number; bottom?: boolean }
 export interface Stop { y: number; name: string }
-export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; who?: 'mayor' }
+export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; who?: 'mayor' | 'amma' }
 
 const WHITE = hex(0xffffff), METAL = hex(0x9aa0a4), DARK = hex(0x22262a), BLACK = hex(0x0d0e10);
 export const PALETTE = { WHITE, METAL, DARK, BLACK };
@@ -449,7 +449,7 @@ export class Kit {
    * Way in from the street through the wall at d = 0: a frame standing `dep` out from the wall, sliding
    * glass doors that open by themselves, and a canopy with the building's name.
    */
-  entrance(name: string, w: number, h: number, dep: number, y: number, o: { canopy?: boolean; frame?: RGB; floor?: RGB; wall?: RGB; into?: number; back?: number; apron?: number } = {}) {
+  entrance(name: string, w: number, h: number, dep: number, y: number, o: { canopy?: boolean; frame?: RGB; floor?: RGB; wall?: RGB; into?: number; back?: number; apron?: number; /** false: an open doorway, no glass doors */ leaves?: boolean } = {}) {
     const fr = o.frame ?? hex(0xcfc8ba), wall = o.wall ?? hex(0xe6dfd2), W = w / 2, b = this.b, IN = o.into ?? 0.35, BK = o.back ?? 0.02, AP = o.apron ?? 1.5;
     this.out(-W - 0.5, -W, y - 0.3, y + h + 0.5, -dep, BK, fr); this.out(W, W + 0.5, y - 0.3, y + h + 0.5, -dep, BK, fr);
     this.out(-W, W, y + h, y + h + 0.5, -dep, BK, fr);
@@ -470,6 +470,7 @@ export class Kit {
     this.room(-W - 0.5, W + 0.5, y - 0.6, y + h + 0.6, -dep - AP, IN);
     this.col(-W - 1.5, W + 1.5, y - 1, y + 0.03, -dep - AP - 0.1, IN + 0.1);
     this.col(-W - 0.6, -W, y, y + h, -dep, IN); this.col(W, W + 0.6, y, y + h, -dep, IN);
+    if (o.leaves === false) return;
     const glass = new THREE.MeshStandardMaterial({ color: 0x9fb8bd, roughness: 0.06, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false });
     const leaf = () => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(W - 0.02, h - 0.05, 0.05), glass);

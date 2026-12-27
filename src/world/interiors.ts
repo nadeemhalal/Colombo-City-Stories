@@ -6,6 +6,7 @@ import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, ty
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
 import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
+import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
 // Lobbies, shops and lounges are imagined; only the buildings around them follow the map.
@@ -444,6 +445,7 @@ export class Interiors {
     }
 
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
+    if (city.home) add(HOME_NAME, HOME, homeRooms);
 
     // the other big hotels: their outlines come from the map, so the way in is worked out
     const hotels: [string, string, keyof typeof STYLE, boolean][] = [
@@ -488,8 +490,9 @@ export class Interiors {
     const closet = Array.from({ length: 21 }, (_, i) => { const l = KINDS[i % KINDS.length](); dress(rand, l, false); l.acc &= ~16; return l; });
     const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
     for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
+    for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe]) ci(c);
     const who = all.map(({ p, b }, i) => {
-      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : closet[(i * 5 + 3) % closet.length];
+      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : closet[(i * 5 + 3) % closet.length];
       put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
       return { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
@@ -498,8 +501,8 @@ export class Interiors {
     palTex.needsUpdate = true;
     const mat = addIndoorLight(personMaterial(palTex), indoor.always);
     this.wear = (n) => { const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
-    // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor; only people who can be seen are in them
-    const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower]), top: new Set<number>([M.top]), hair: new Set<number>([M.hair]), head: new Set<number>([M.head]), acc: M.acc };
+    // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor or Amma (never both in sight); only people who can be seen are in them
+    const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower, AMMA.lower]), top: new Set<number>([M.top, AMMA.top]), hair: new Set<number>([M.hair, AMMA.hair]), head: new Set<number>([M.head, AMMA.head]), acc: M.acc | AMMA.acc };
     const bodies = [1, 2, 0].map((level) => {
       const N = level ? all.length : 1;
       const geo = personGeometry(false, Math.min(level, DETAIL_LEVELS - 1), level ? worn : hers), dyn = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };

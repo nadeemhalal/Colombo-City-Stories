@@ -51,6 +51,8 @@ export interface PlayerFigure {
   dive?: number | null;
   /** holding a fishing rod at this angle (radians up from level) */
   rod?: number | null;
+  /** the mobile phone: looking at it, at the ear, or held out for a selfie */
+  phone?: PhonePose | null;
   outfit: number;
   setOutfit(i: number): Outfit;
   punch(): boolean;
@@ -68,6 +70,9 @@ const GET_UP: Key[] = [
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
 /** where a fishing rod is held, in the figure's own space */
+export type PhonePose = 'look' | 'call' | 'selfie';
+/** where the phone is for each: beside the right hand, in root space, and its tilt about x and y */
+const PHONE_AT: Record<PhonePose, [number, number, number, number, number]> = { look: [-0.12, 1.24, 0.34, -0.9, 0], call: [-0.125, 1.63, 0.05, -0.25, 1.35], selfie: [-0.52, 1.36, 0.5, 0, 0] };
 export const ROD_HAND = new THREE.Vector3(-0.08, 1.06, 0.4);
 
 const HEIGHT = 1.74;
@@ -124,6 +129,8 @@ export class RiggedCharacter implements PlayerFigure {
   fall: FallPose | null = null;
   swim: number | null = null;
   dive: number | null = null;
+  phone: PhonePose | null = null;
+  private handset: THREE.Mesh | null = null;
   private under = 0;
   rod: number | null = null;
   private stroke = 0;
@@ -387,12 +394,14 @@ export class RiggedCharacter implements PlayerFigure {
     // where the vehicle seat expects them (the standing hip height above the seat point)
     const sitW = this.w.sit ?? 0;
     this.model.position.set(0, this.baseY, 0);
+    if (this.handset) this.handset.visible = false;
     if (this.ride) { this.hold(this.ride, dt); return; }
     this.propW = 0;
     if (this.fall) { this.sprawl(this.fall); return; }
     if (this.swim !== null) { this.swimming(this.swim, dt); return; }
     this.crawl = 0;
     if (this.rod !== null) this.holdRod(this.rod);
+    this.holdPhone(this.rod === null ? this.phone : null);
     if (this.hips && sitW > 0.001) {
       this.root.updateMatrixWorld(true);
       const hipY = this.hips.getWorldPosition(this.tmp).y - this.root.getWorldPosition(new THREE.Vector3()).y;
@@ -471,6 +480,26 @@ export class RiggedCharacter implements PlayerFigure {
       this.reach(ua, la, hand, world(a.x, a.y, a.z), dir(side, f.air ? 0 : 0.35, -0.5));
       this.reach(th, calf, foot, world(g.x, g.y, g.z), dir(pole.x, pole.y, pole.z));
     }
+  }
+
+  private holdPhone(pose: PhonePose | null) {
+    if (this.handset) this.handset.visible = !!pose;
+    if (!pose) return;
+    if (!this.handset) {
+      this.handset = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.15, 0.01), new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.3 }));
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.138), new THREE.MeshBasicMaterial({ color: 0x9fd4e6 }));
+      glass.position.z = -0.0056; glass.rotation.y = Math.PI;
+      this.handset.add(glass);
+      this.root.add(this.handset);
+    }
+    const [x, y, z, tilt, turn] = PHONE_AT[pose], ua = this.bones.get('upperarm_r'), la = this.bones.get('lowerarm_r'), hand = this.bones.get('hand_r');
+    this.handset.position.set(x, y, z);
+    this.handset.rotation.set(tilt, turn, 0);
+    if (!ua || !la || !hand) return;
+    this.root.updateMatrixWorld(true);
+    const dir = new THREE.Vector3(-0.8, -1, -0.2).transformDirection(this.root.matrixWorld);
+    this.reach(ua, la, hand, this.root.localToWorld(new THREE.Vector3(x - 0.03, y - 0.11, z - 0.05)), dir);
+    for (const [b, q] of this.fist) if (b.name.endsWith('_r')) b.quaternion.copy(q);
   }
 
   /** both hands on the rod: the right at the grip (see ROD_HAND), the left further up */

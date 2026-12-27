@@ -76,6 +76,8 @@ export interface Landmark {
 }
 
 export interface CityData {
+  /** set while loading: the front door of Midan's home (see src/world/home.ts) */
+  home?: { x: number; z: number };
   version: 1;
   generated: string;
   source: string;
