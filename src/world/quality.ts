@@ -24,7 +24,7 @@ export function saveQuality(q: Quality) {
 }
 
 /** dots per screen dot, step by step down for a device that can't keep up */
-const STEPS: Record<Quality, number[]> = PHONE ? { low: [1.5, 1.2, 1, 0.8], high: [2, 1.6, 1.3, 1] } : { low: [1, 0.86, 0.74, 0.64], high: [1.5, 1.25, 1, 0.85] };
+const STEPS: Record<Quality, number[]> = PHONE ? { low: [1.5, 1.2, 1, 0.8], high: [2, 1.6, 1.3, 1] } : { low: [1.25, 1, 0.86], high: [1.5, 1.25, 1] };
 let step = 0, slowT = 0, fastT = 0, raises = 0, wait = 8;
 /** draw fewer dots when the game can't keep up; true when the picture size should change */
 export function easeDevice(q: Quality, fps: number, dt: number): boolean {
@@ -45,7 +45,7 @@ export const resetEase = () => { step = 0; slowT = fastT = 0; raises = 0; wait =
 
 /**
  * high: up to 1.5x pixel ratio, 4x multisampling, 2048 shadow map.
- * low: 1x pixel ratio, FXAA instead of multisampling, 1024 shadow map.
+ * low: up to 1.25x pixel ratio, FXAA instead of multisampling, 1024 shadow map.
  */
 export function applyQuality(q: Quality, renderer: THREE.WebGLRenderer, post: Post, sun: THREE.DirectionalLight) {
   const low = q === 'low';

@@ -45,7 +45,8 @@ const ShadeShader = {
       vec3 p = at(vUv);
       float z = -p.z, ao = 1.0;
       vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
-      float n = fract((cell.x * 4.0 + cell.y) * 0.4375 + 0.03125 + cell.x * 0.0625);
+      // sixteen different turns, each once in every four by four dots
+      float n = (mod((cell.x * 4.0 + cell.y) * 7.0, 16.0) + 0.5) / 16.0;
       if (z < 130.0) {
         // the surface's direction, from whichever neighbours are on the same surface
         vec3 r = at(vUv + vec2(uPx.x, 0.0)) - p, l = p - at(vUv - vec2(uPx.x, 0.0)), u = at(vUv + vec2(0.0, uPx.y)) - p, d = p - at(vUv - vec2(0.0, uPx.y));
@@ -66,6 +67,24 @@ const ShadeShader = {
         open /= 10.0;
       }
       gl_FragColor = vec4(ao, z, open, 1.0);
+    }`,
+};
+
+// The shading uses a pattern that repeats every four dots each way: averaging exactly four by four of them takes it
+// out completely. Dots on something nearer or further don't count, so nothing gets a halo.
+const SmoothShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uPx: { value: new THREE.Vector2() } },
+  vertexShader: QUAD,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform vec2 uPx; varying vec2 vUv;
+    void main() {
+      float z = texture2D(tDiffuse, vUv).g, w = 0.0; vec2 s = vec2(0.0);
+      for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
+        vec3 q = texture2D(tDiffuse, vUv + vec2(float(i) - 2.0, float(j) - 2.0) * uPx).rgb;
+        float k = 1e-3 + step(abs(q.g - z), 0.04 * z + 0.12);
+        s += q.rb * k; w += k;
+      }
+      gl_FragColor = vec4(s.x / w, z, s.y / w, 1.0);
     }`,
 };
 
@@ -98,9 +117,9 @@ const GradeShader = {
       vec4 c = sane(texture2D(tDiffuse, vUv), 1000.0);
       if (uShade > 0.0) {
         float z = far(vUv), w = 0.0; vec2 s = vec2(0.0);
-        // four taps average out the pattern of the half-size picture; those on something else don't count
+        // from half size to full size, without mixing in what lies behind an edge
         for (int i = 0; i < 4; i++) {
-          vec3 q = texture2D(tShade, vUv + (vec2(i & 1, i >> 1) * 2.0 - 1.0) * uPx).rgb;
+          vec3 q = texture2D(tShade, vUv + (vec2(i & 1, i >> 1) - 0.5) * uPx).rgb;
           float k = 1e-3 + max(0.0, 1.0 - abs(q.g - z) / (0.06 * z + 0.1));
           s += q.rb * k; w += k;
         }
@@ -130,12 +149,15 @@ const GradeShader = {
 class GradePass extends ShaderPass {
   shading = true;
   half = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  even = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   shade = new ShaderPass(ShadeShader);
-  constructor() { super(GradeShader); this.shade.renderToScreen = false; }
+  smooth = new ShaderPass(SmoothShader);
+  constructor() { super(GradeShader); this.shade.renderToScreen = this.smooth.renderToScreen = false; }
   setSize(w: number, h: number) {
     this.half.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
     this.shade.uniforms.uPx.value.set(1 / this.half.width, 1 / this.half.height);
-    this.uniforms.uPx.value.copy(this.shade.uniforms.uPx.value);
+    this.even.setSize(this.half.width, this.half.height);
+    for (const p of [this, this.smooth]) p.uniforms.uPx.value.copy(this.shade.uniforms.uPx.value);
   }
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, dt: number, mask: boolean) {
     const u = this.uniforms, on = this.shading && !!read.depthTexture;
@@ -143,7 +165,8 @@ class GradePass extends ShaderPass {
     if (on) {
       this.shade.uniforms.tDepth.value = u.tDepth.value = read.depthTexture;
       this.shade.render(renderer, this.half, read, dt, mask);
-      u.tShade.value = this.half.texture;
+      this.smooth.render(renderer, this.even, this.half, dt, mask);
+      u.tShade.value = this.even.texture;
     }
     super.render(renderer, write, read, dt, mask);
   }
