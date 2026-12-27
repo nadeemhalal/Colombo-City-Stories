@@ -162,6 +162,13 @@ export class Phone {
     this.app = 'call'; this.draw();
     return true;
   }
+  /** some numbers do something else; true when this was one of them */
+  special: (digits: string) => Promise<boolean> = async () => false;
+  private async tryNumber(d: string) {
+    this.draw();
+    const done = await this.special(d).catch(() => false);
+    if (!done && this.open && this.app === 'dial' && !this.call) this.dial(`n${d}`);
+  }
   dial(id: string) {
     const who = contact(id);
     this.call = { who, state: 'out', t: 0, line: null, begin: () => this.answer(id) };
@@ -287,7 +294,7 @@ export class Phone {
         const who = CONTACTS.find((c) => c.number.replace(/\s/g, '') === this.digits);
         return [el('div', 'number', this.digits || ' '), el('div', 'who', who?.name ?? (this.digits ? '' : 'Type a number, or pick a recent call')),
           el('div', 'pad', '', ...'123456789*0#'.split('').map((d) => this.button('', d, () => this.press(d)))),
-          this.button('go', 'Call', () => { const d = this.digits; this.digits = ''; if (d) this.dial(who?.id ?? `n${d}`); }),
+          this.button('go', 'Call', () => { const d = this.digits; this.digits = ''; if (who) this.dial(who.id); else if (d) void this.tryNumber(d); }),
           ...this.s.recent.slice(0, 5).map((r) => { const c = contact(r.id); return this.button('item', '', () => this.dial(r.id), this.face(c), el('span', '', c.name), el('small', r.missed ? 'bad' : '', `${r.missed ? 'missed' : r.in ? 'in' : 'out'} ${time(r.t)}`)); })];
       }
       case 'contacts': return [head('Contacts'), ...CONTACTS.filter((c) => !c.hidden || this.s.threads[c.id] || this.s.recent.some((r) => r.id === c.id)).map((c) => this.button('item', '', () => this.go('contact', c.id), this.face(c), el('span', '', c.name, el('small', '', c.role))))];

@@ -33,7 +33,8 @@ import { BigMap } from './ui/bigmap';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Taxi } from './game/taxi';
-import { Beacon, km, Menu, read, store, Wallet } from './game/wallet';
+import { Beacon, km, Menu, read, rs, store, Wallet } from './game/wallet';
+import { secretFor } from './game/secrets';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
 import { Stations, prepareStations } from './game/stations';
@@ -745,6 +746,17 @@ async function main() {
   phone.funds = () => wallet.money;
   phone.goHome = () => { if (city.home) lead(HOME_DOOR.x, HOME_DOOR.z, 'Home'); };
   phone.startOver = startOver;
+  phone.special = async (digits) => {
+    const what = await secretFor(digits);
+    if (!what) return false;
+    phone.close();
+    if (what === 'money') { wallet.gift(10000); wallet.toast(`${rs(10000)} added.`); return true; }
+    // the one he is driving, or the nearest one standing close by
+    const p = player.pos, v = driving ?? parked.filter((q) => q.pos.distanceTo(p) < 12).sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0];
+    if (v) v.mend(1);
+    wallet.toast(v ? `Your ${v.type.label} is as good as new.` : 'Get in a vehicle, or stand next to one.');
+    return true;
+  };
   let greet = life.older;
   const greeting = () => wallet.toast('Midan has a new beginning. To play it, open Story on your phone and choose “Start his story over”.', 10);
   /** what is waiting on the phone the first morning */

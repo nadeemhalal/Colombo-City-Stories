@@ -22,6 +22,8 @@ export class Wallet {
   constructor(private onPaid: () => void = () => {}) { this.show(); }
 
   earn(n: number) { this.set(this.money + n); this.onEarn(n); this.onPaid(); }
+  /** money that wasn't earned: the story takes no notice of it */
+  gift(n: number) { this.set(this.money + n); this.onPaid(); }
   /** false when there isn't enough */
   spend(n: number) { if (this.money < n) return false; this.set(this.money - n); return true; }
   private set(n: number) { this.money = Math.max(0, Math.round(n)); store(MONEY_KEY, String(this.money)); this.show(true); }
