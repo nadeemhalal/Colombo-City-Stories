@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { CLOUD_GLSL, bakeClouds, cloudySky, skyUniforms } from './clouds';
 
 const LAT = 6.93, LON = 79.85, TZ_MERIDIAN = 82.5; // Sri Lanka is UTC+5:30
 
@@ -22,8 +23,9 @@ export function sunDirection(minutes: number, dayOfYear: number, out = new THREE
 
 /** Night sky: deep blue overhead, a warm humid city glow at the horizon, and stars. Fades in at dusk. */
 function nightSkyDome() {
+  bakeClouds();
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uNight: { value: 0 } },
+    uniforms: { uNight: { value: 0 }, ...skyUniforms },
     side: THREE.BackSide,
     transparent: true,
     depthWrite: false,
@@ -42,6 +44,7 @@ function nightSkyDome() {
       #include <logdepthbuf_pars_fragment>
       uniform float uNight;
       varying vec3 vDir;
+      ${CLOUD_GLSL}
       float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main() {
         #include <logdepthbuf_fragment>
@@ -55,6 +58,9 @@ function nightSkyDome() {
         vec3 cell = floor(vDir * 420.0);
         float st = step(0.9975, h(cell)) * smoothstep(0.12, 0.45, y);
         col += st * (0.6 + 0.4 * h(cell + 1.0)) * vec3(0.9, 0.93, 1.0);
+        // clouds: lit from below by the city, edged by the moon
+        vec4 cl = clouds(normalize(vDir), vec3(0.45, 0.75, -0.48));
+        col = mix(col, mix(vec3(0.3, 0.19, 0.19), vec3(0.09, 0.1, 0.18), smoothstep(0.05, 0.5, y)) + vec3(0.13, 0.15, 0.2) * cl.x, cl.w * 0.75);
         gl_FragColor = vec4(col, uNight);
       }`,
   });
@@ -64,6 +70,8 @@ function nightSkyDome() {
   mesh.name = 'night-sky';
   return mesh;
 }
+
+const STEP = Math.cos((0.3 * Math.PI) / 180);
 
 export class Environment {
   nightSky = nightSkyDome();
@@ -80,12 +88,18 @@ export class Environment {
   night = 0;
   sunColor = new THREE.Color();
   horizon = new THREE.Color();
+  /** the sun's light in the haze */
+  glow = new THREE.Color();
 
   private pmrem: THREE.PMREMGenerator;
   private skyScene = new THREE.Scene();
   private skyForEnv = new Sky();
   private envRT: THREE.WebGLRenderTarget | null = null;
   private lastEnvMinute = -1e9;
+  /** where the light comes from. It moves in small steps, not every frame, or all the shadow edges would shimmer */
+  private lightDir = new THREE.Vector3();
+  /** a corner of the shadow map's dots near the player: when the light steps, the grid turns about it instead of jumping */
+  private anchor = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     this.sky.scale.setScalar(450000);
@@ -99,6 +113,7 @@ export class Environment {
     // The raw scattering sky is so bright that tone mapping bleaches it to white; scale it down
     // and push the saturation so the visible sky reads as a clear tropical blue.
     const sm = this.sky.material;
+    cloudySky(sm);
     sm.uniforms.uSkyGain = { value: 0.55 };
     sm.uniforms.uSkySat = { value: 1.5 };
     sm.fragmentShader = sm.fragmentShader
@@ -143,10 +158,16 @@ export class Environment {
     // the directional light is the sun by day and a faint moon by night
     // each has faded to nothing when they change places, so the light never jumps
     const sunUp = el > -0.03;
-    const lightDir = sunUp ? this.sunDir : new THREE.Vector3(-this.sunDir.x, 0.6, -this.sunDir.z).normalize();
+    // (the moon stays where it is all night)
+    const lightDir = this.lightDir;
+    if (!sunUp) lightDir.set(0.45, 0.75, -0.48).normalize();
+    else if (lightDir.dot(this.sunDir) < STEP) { lightDir.copy(this.sunDir); this.anchor.copy(this.sun.target.position); }
     this.sunColor.setRGB(1, 0.93 - low * 0.33, 0.84 - low * 0.52);
     if (!sunUp) this.sunColor.setRGB(0.58, 0.68, 1.0);
     this.sun.color.copy(this.sunColor);
+    const shine = sunUp ? THREE.MathUtils.smoothstep(el, -0.03, 0.12) : 0;
+    skyUniforms.uSunCol.value.copy(this.sunColor).multiplyScalar(1.5 * Math.max(shine, 0.05));
+    this.glow.copy(this.sunColor).multiplyScalar(shine * (0.5 + 0.9 * low));
     // moonlight is bright enough to read the street by
     this.sun.intensity = sunUp ? 3.9 * THREE.MathUtils.smoothstep(el, -0.03, 0.2) : 0.8 * THREE.MathUtils.smoothstep(-el, 0.03, 0.14);
 
@@ -164,8 +185,9 @@ export class Environment {
     const right = this.tmpR.set(0, 1, 0).cross(L);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0); else right.normalize();
     const upv = this.tmpU.copy(L).cross(right);
-    const a = Math.round((ax * right.x + az * right.z) / texel) * texel;
-    const b = Math.round((ax * upv.x + az * upv.z) / texel) * texel;
+    const o = this.anchor, oa = o.dot(right), ob = o.dot(upv);
+    const a = oa + Math.round((ax * right.x + az * right.z - oa) / texel) * texel;
+    const b = ob + Math.round((ax * upv.x + az * upv.z - ob) / texel) * texel;
     const d = ax * L.x + az * L.z;
     const p = this.tmpP.copy(right).multiplyScalar(a).addScaledVector(upv, b).addScaledVector(L, d);
     this.sun.target.position.copy(p);

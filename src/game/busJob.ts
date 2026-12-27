@@ -18,7 +18,7 @@ export const LINES: Line[] = [
 ];
 
 export interface BusStopAt { x: number; z: number; /** along the route */ s: number; name: string; dx: number; dz: number }
-export interface Route { line: Line; path: number[]; cum: number[]; stops: BusStopAt[] }
+export interface Route { line: Line; path: number[]; cum: number[]; stops: BusStopAt[]; /** road graph edges, in order */ edges: number[] }
 
 /** Bus driving: follow the line, pull in at each stop, let people on and off, collect the fares. */
 export class BusJob {
@@ -74,7 +74,7 @@ export class BusJob {
       const c0 = cost.get(n)!, back = n === a ? last : g.edges[from.get(n)!].a;
       for (const id of g.nodes[n].out) {
         const e = g.edges[id];
-        if (e.b === back || e.cls === 0) continue;
+        if (e.b === back || e.cls === 0 || g.shut[id]) continue;
         const c = c0 + (e.len / 10) * [1, 1, 1, 1.15, 1.6, 3.4][e.cls];
         if (c >= (cost.get(e.b) ?? Infinity)) continue;
         cost.set(e.b, c); from.set(e.b, id);
@@ -84,6 +84,39 @@ export class BusJob {
       }
     }
     return null;
+  }
+  /** where a vehicle could pull up near a place: the closest few edges, the ones with the place on their left first */
+  kerbs(x: number, z: number, r: number): { id: number; s: number; cost: number }[] {
+    const g = this.graph, out: { id: number; s: number; cost: number }[] = [];
+    for (const id of g.edgesNear(x, z, r + 60)) {
+      const e = g.edges[id], A = g.nodes[e.a];
+      if (e.cls === 0 || e.up || !g.live[id] || e.len < 4) continue;
+      const s = Math.max(2, Math.min(e.len - 2, (x - A.x) * e.dx + (z - A.z) * e.dz)), px = A.x + e.dx * s, pz = A.z + e.dz * s, d = Math.hypot(x - px, z - pz);
+      if (d < r) out.push({ id, s, cost: d * 6 + ((x - px) * e.dz - (z - pz) * e.dx >= 0 ? 0 : 60) });
+    }
+    return out.sort((a, b) => a.cost - b.cost).slice(0, 5);
+  }
+  /** the way by road from a place on one edge to a place on another: the edges, and how far along them it is */
+  between(from: number, s: number, to: number, ts: number): { edges: number[]; len: number } | null {
+    const g = this.graph, F = g.edges[from], T = g.edges[to];
+    let edges: number[];
+    if (from === to && ts > s + 8) edges = [from];
+    else if (F.b === T.a) edges = [from, to];
+    else { const w = this.way(F.b, T.a, F.a); if (!w) return null; edges = [from, ...w, to]; }
+    return { edges, len: edges.slice(0, -1).reduce((l, id) => l + g.edges[id].len, 0) + ts };
+  }
+  /** roads that lead up to an edge, about `m` metres of them */
+  runUp(edge: number, m: number): number[] {
+    const g = this.graph, out: number[] = [];
+    let at = edge;
+    while (m > 0 && out.length < 40) {
+      const e = g.edges[at];
+      let best = -1, bc = Infinity;
+      for (const id of g.into[e.a]) { const o = g.edges[id]; if (o.a === e.b || out.includes(id) || o.cls === 0) continue; const c = o.cls * 0.3 - (o.dx * e.dx + o.dz * e.dz); if (c < bc) { bc = c; best = id; } }
+      if (best < 0) break;
+      out.unshift(best); m -= g.edges[best].len; at = best;
+    }
+    return out;
   }
   /** the way by road between two places, as x, z pairs */
   guide(x: number, z: number, tx: number, tz: number): number[] | null {
@@ -159,7 +192,7 @@ export class BusJob {
       };
       for (const q of raw) if (q.s - stops[stops.length - 1].s > 430 && (!end || (end.s - q.s > 330 && q.name !== end.name)) && q.name !== stops[stops.length - 1].name) add(q);
       if (end && end !== first) add(end);
-      if (stops.length > 2) r = { line, path, cum, stops };
+      if (stops.length > 2) r = { line, path, cum, stops, edges };
     }
     if (!r) console.warn('No way for the bus line', key);
     this.cache.set(key, r);
@@ -268,7 +301,7 @@ export class BusJob {
       return;
     }
     // somebody at the stop by the time you get there
-    if (d < 170 && !last && !this.waiting.length) this.waiting = this.peds.waitForBus(q.x, q.z, q.dx, q.dz, 2 + Math.floor(Math.random() * 4), px, pz);
+    if (d < 240 && !last && !this.waiting.length) this.waiting = this.peds.waitForBus(q.x, q.z, q.dx, q.dz, 2 + Math.floor(Math.random() * 4));
     if (d < 9 && Math.abs(bus.speed) < 0.5) {
       const on = last ? 0 : Math.max(this.waiting.length, 2) + Math.floor(Math.random() * 4);
       this.serve = { t: 2.5, off: last ? this.aboard : Math.floor(this.aboard * Math.random() * 0.45), on, next: 0.7, people: this.waiting, bonus: 0 };

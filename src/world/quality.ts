@@ -23,16 +23,25 @@ export function saveQuality(q: Quality) {
   try { localStorage.setItem(KEY, q); } catch { /* storage blocked */ }
 }
 
-const PHONE_RATIOS = [1.5, 1.2, 1, 0.8];
-let phoneStep = 0, slowT = 0;
-/** on phones, draw fewer dots when the game can't keep up; true when the picture size should change */
-export function easePhone(q: Quality, fps: number, dt: number): boolean {
-  if (!PHONE || q !== 'low' || phoneStep >= PHONE_RATIOS.length - 1) return false;
-  slowT = fps < 26 ? slowT + dt : 0;
+/** dots per screen dot, step by step down for a device that can't keep up */
+const STEPS: Record<Quality, number[]> = PHONE ? { low: [1.5, 1.2, 1, 0.8], high: [2, 1.6, 1.3, 1] } : { low: [1, 0.86, 0.74, 0.64], high: [1.5, 1.25, 1, 0.85] };
+let step = 0, slowT = 0, fastT = 0, raises = 0, wait = 8;
+/** draw fewer dots when the game can't keep up; true when the picture size should change */
+export function easeDevice(q: Quality, fps: number, dt: number): boolean {
+  if (document.hidden) { slowT = 0; return false; }
+  // not while the first streets are still being built
+  if ((wait -= dt) > 0) return false;
+  // back up again after a long smooth stretch, but only try that twice
+  fastT = fps > 50 ? fastT + dt : 0;
+  if (step > 0 && raises < 2 && fastT > 20) { fastT = 0; raises++; step--; return true; }
+  if (step >= STEPS[q].length - 1) return false;
+  slowT = fps < 28 ? slowT + dt : 0;
   if (slowT < 3) return false;
-  slowT = 0; phoneStep++;
+  slowT = 0; step++;
   return true;
 }
+/** another quality was chosen: start again */
+export const resetEase = () => { step = 0; slowT = fastT = 0; raises = 0; wait = 4; };
 
 /**
  * high: up to 1.5x pixel ratio, 4x multisampling, 2048 shadow map.
@@ -41,12 +50,17 @@ export function easePhone(q: Quality, fps: number, dt: number): boolean {
 export function applyQuality(q: Quality, renderer: THREE.WebGLRenderer, post: Post, sun: THREE.DirectionalLight) {
   const low = q === 'low';
   // a phone's screen is small but very dense: one picture dot per CSS pixel would look coarse there
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, low ? (PHONE ? PHONE_RATIOS[phoneStep] : 1) : PHONE ? 2 : 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, STEPS[q][step]));
   const size = renderer.getSize(new THREE.Vector2());
   renderer.setSize(size.x, size.y, false);
   post.setSamples(low ? 0 : 4);
+  // a phone's chip draws in tiles, and reading the depth back is what costs it most
+  post.grade.shading = !(PHONE && low);
   post.setSize(size.x, size.y);
   const res = low ? 1024 : 2048;
+  // fewer dots to go round: spread them over a smaller area
+  const cam = sun.shadow.camera, half = low ? 105 : 140;
+  if (cam.right !== half) { cam.left = cam.bottom = -half; cam.right = cam.top = half; cam.updateProjectionMatrix(); }
   if (sun.shadow.mapSize.x !== res) {
     sun.shadow.mapSize.set(res, res);
     sun.shadow.map?.dispose();

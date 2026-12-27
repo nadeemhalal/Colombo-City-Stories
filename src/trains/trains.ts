@@ -209,6 +209,13 @@ export class Trains {
     return best;
   }
 
+  /** where one stands to get on, by every door on both sides */
+  doors(t: Train): { x: number; z: number }[] {
+    const out: { x: number; z: number }[] = [], v = new THREE.Vector3();
+    for (let car = 0; car < CARS; car++) for (const z of TRAIN_DOORS) for (const side of [1, -1] as const) { this.doorPos({ train: t, car, z, side }, v, TRAIN_CAR_W / 2 - 0.4); out.push({ x: v.x, z: v.z }); }
+    return out;
+  }
+
   /** obstacles: things the train must not run into (player, cars). Train stops and sounds the horn. */
   update(dt: number, obstacles: Circle[]) {
     for (const t of this.trains) {

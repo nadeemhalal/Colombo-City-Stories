@@ -35,6 +35,27 @@ export class MeshBuilder {
     else this.idx.push(a, b, c);
   }
 
+  /** the same as build, cut into squares `size` metres across that share their points, so that only those in view are drawn */
+  tiles(size: number): THREE.BufferGeometry[] {
+    const whole = this.build(), by = new Map<string, number[]>(), p = this.pos;
+    for (let i = 0; i < this.idx.length; i += 3) {
+      const a = this.idx[i], k = `${Math.floor(p[a * 3] / size)},${Math.floor(p[a * 3 + 2] / size)}`;
+      let l = by.get(k);
+      if (!l) by.set(k, (l = []));
+      l.push(a, this.idx[i + 1], this.idx[i + 2]);
+    }
+    return [...by.values()].map((l) => {
+      const g = new THREE.BufferGeometry(), b = new THREE.Box3(), v = new THREE.Vector3();
+      for (const [n, a] of Object.entries(whole.attributes)) g.setAttribute(n, a);
+      g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(l, 1) : new THREE.Uint16BufferAttribute(l, 1));
+      // (their own bounds: the shared points reach across the whole city)
+      for (const i of l) b.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
+      g.boundingBox = b;
+      b.getBoundingSphere((g.boundingSphere = new THREE.Sphere()));
+      return g;
+    });
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));

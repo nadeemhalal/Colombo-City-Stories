@@ -283,7 +283,22 @@ export async function loadVehicleModels(base: string) {
 }
 
 /** the shape for traffic (with a rider on the two-wheelers) */
-export const trafficShape = (t: VehicleType): Part => light.get(t.name) ?? t.geo();
+export const trafficShape = (t: VehicleType): Part => (t.name === 'tuktuk' ? withDriver(light.get(t.name) ?? t.geo()) : light.get(t.name) ?? t.geo());
+/** somebody at the handlebars: the sides of a tuk-tuk are open, so an empty seat shows */
+function withDriver(g: Part): Part {
+  const man = rider({ hip: [0, 0.97, 0.24], shoulder: [0, 1.4, 0.2], hand: [0.31, 1.13, 0.74], knee: [0.19, 0.97, 0.66], foot: [0.18, 0.55, 0.7], shirt: 0x8a8f78, legs: 0x3a3f4a });
+  const names = Object.keys(g.attributes);
+  const parts = [g, ...man].map((p) => {
+    const q = p.index ? p.toNonIndexed() : p.clone();
+    for (const k of Object.keys(q.attributes)) if (!names.includes(k)) q.deleteAttribute(k);
+    for (const k of names) if (!q.attributes[k]) { const size = g.attributes[k].itemSize; q.setAttribute(k, new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * size), size)); }
+    return q;
+  });
+  const out = mergeGeometries(parts);
+  if (!out) return g;
+  out.computeBoundingSphere();
+  return out;
+}
 /** the shape for the player to drive; `final` is false while the detailed one is still loading */
 export function drivenShape(t: VehicleType): { geo: Part; final: boolean } {
   const g = detailed.get(t.name);

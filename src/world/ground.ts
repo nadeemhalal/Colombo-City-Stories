@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { addLampLight } from './lamplight';
 import type { CityData } from '../types';
-import { MeshBuilder, ribbon, dashes, flatPolygon } from './geom';
+import { MeshBuilder, disc, ribbon, dashes, flatPolygon } from './geom';
 import { PAVEMENTS, type LandMask } from './landmask';
+import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 
@@ -55,7 +56,8 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
   const main: SurfaceTexture = kind === 'asphalt' ? 'asphalt' : kind === 'pavement' ? 'pavement' : kind === 'grass' ? 'grass' : 'sand';
   const lay = (t: SurfaceTexture, chroma: number) => `surf(tex_${t}, nor_${t}, vRel.xz * vec2(1.0, -1.0), cameraPosition.xz * vec2(1.0, -1.0), gdx, gdy, ${TILE[t].toFixed(1)}, ${chroma.toFixed(2)});`;
   m.onBeforeCompile = (sh) => {
-    const samplers = useTextures(sh.uniforms, kind === 'grass' ? ['grass', 'sand'] : [main]);
+    const samplers = useTextures(sh.uniforms, kind === 'grass' ? ['grass', 'sand'] : kind === 'dirt' ? ['grass', 'sand', 'pavement'] : [main]);
+    if (kind === 'dirt') Object.assign(sh.uniforms, greenUniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWorldP; varying vec3 vRel;`)
@@ -67,6 +69,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
         varying vec3 vWorldP; varying vec3 vRel;
         ${samplers}
         ${SURFACE_GLSL}
+        ${kind === 'dirt' ? GREEN_GLSL : ''}
         float sh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sn(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -81,7 +84,19 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           float mid = fbm(w * 0.35);
           vec2 gdx = dFdx(vRel.xz) * vec2(1.0, -1.0), gdy = dFdy(vRel.xz) * vec2(1.0, -1.0);
           ${kind === 'grass' ? `// this one mesh holds lawns, sand and paved squares: only the green ones are grass
-          if (diffuseColor.g > diffuseColor.r * 1.05) { ${lay('grass', 0.55)} } else { ${lay('sand', 0.6)} }` : lay(main, 0.7)}
+          if (diffuseColor.g > diffuseColor.r * 1.05) { ${lay('grass', 0.55)} } else { ${lay('sand', 0.6)} }` : kind === 'dirt' ? `
+          // bare earth, worn paving where the buildings stand close, and grass
+          vec2 grow = growth(w);
+          vec3 mixC = vec3(0.0), mixN = vec3(0.0);
+          float gr = grow.x, pv = grow.y * (1.0 - gr), er = 1.0 - gr - pv;
+          if (er > 0.01) { ${lay('sand', 0.7)}
+            vec3 e = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.3), smoothstep(0.5, 0.8, big) * 0.35) * (0.86 + 0.25 * mid);
+            mixC += e * sCol * er; mixN += sNor * er; }
+          if (gr > 0.01) { ${lay('grass', 0.55)}
+            mixC += mix(vec3(0.15, 0.225, 0.065), vec3(0.3, 0.27, 0.12), smoothstep(0.5, 0.85, big) * 0.6) * (0.8 + 0.4 * mid) * sCol * gr; mixN += sNor * gr; }
+          if (pv > 0.01) { ${lay('pavement', 0.5)}
+            mixC += vec3(0.3, 0.285, 0.255) * (0.72 + 0.35 * big + 0.12 * mid) * sCol * pv; mixN += sNor * pv; }
+          diffuseColor.rgb = mixC; sNor = normalize(mixN); sCol = vec3(1.0);` : lay(main, 0.7)}
           diffuseColor.rgb *= sCol;
           ${KIND === 0 ? `
           // asphalt: patched and faded, with darker oil and tar seams
@@ -99,10 +114,6 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           float isGreen = step(diffuseColor.r * 1.05, diffuseColor.g);
           diffuseColor.rgb = mix(diffuseColor.rgb, dry * 1.4, smoothstep(0.55, 0.85, big) * 0.6 * isGreen);
           diffuseColor.rgb *= 0.84 + 0.3 * mid;` : ''}
-          ${KIND === 3 ? `
-          // bare ground: reddish laterite soil and dust
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.3), smoothstep(0.5, 0.8, big) * 0.35);
-          diffuseColor.rgb *= 0.86 + 0.25 * mid;` : ''}
           ${KIND === 4 ? `
           diffuseColor.rgb *= 0.9 + 0.2 * mid;` : ''}
         }`)
@@ -121,6 +132,9 @@ const AREA_COLORS: Record<string, number> = {
 export function buildSurfaces(city: CityData): THREE.Group {
   const g = new THREE.Group();
   g.name = 'surfaces';
+  const details = new THREE.Group();
+  details.name = 'surface-details';
+  g.add(details);
 
   // areas (vertex coloured)
   const areaMb = new MeshBuilder(true);
@@ -163,6 +177,13 @@ export function buildSurfaces(city: CityData): THREE.Group {
     }
   }
 
+  // lanes that end get a round turning place, so that they look finished
+  const ends = city.ends ?? [];
+  for (let i = 0; i < ends.length; i += 3) {
+    const r = ends[i + 2] / 2 + 0.9;
+    disc(pave, ends[i], ends[i + 1], r + 1.3, 0.04, 20); disc(asphalt, ends[i], ends[i + 1], r, 0.0705, 20);
+  }
+
   const ballast = new MeshBuilder();
   const steel = new MeshBuilder();
   for (const rl of [...city.rails, ...(city.trains?.routes ?? [])]) {
@@ -193,11 +214,15 @@ export function buildSurfaces(city: CityData): THREE.Group {
   const add = (mb: MeshBuilder, mat: THREE.Material, name: string) => {
     if (!mb.count) return;
     // lamp light on everything you walk or drive on
-    if (mat instanceof THREE.MeshStandardMaterial && name !== 'canals' && name !== 'rails') addLampLight(mat);
-    const m = new THREE.Mesh(mb.build(), mat);
-    m.receiveShadow = true;
-    m.name = name;
-    g.add(m);
+    if (mat instanceof THREE.MeshStandardMaterial && name !== 'canals' && name !== 'rails') addLampLight(mat, 1, name === 'roads' ? 1 : name === 'pavements' ? 0.35 : 0);
+    // kerbs, paint and rails are too fine to see from far off
+    const fine = /kerbs|markings|rails|footways|ballast|piers/.test(name);
+    for (const geo of mb.tiles(fine ? 600 : 1000)) {
+      const m = new THREE.Mesh(geo, mat);
+      m.receiveShadow = true;
+      m.name = name;
+      (fine ? details : g).add(m);
+    }
   };
   add(areaMb, surfaceMaterial('grass', { vertexColors: true, roughness: 1 }), 'areas');
   add(pave, surfaceMaterial('pavement', { color: 0xa7a194, roughness: 0.95 }), 'pavements');

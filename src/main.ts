@@ -9,6 +9,15 @@ import { buildBuildings } from './world/buildings';
 import { cullByDistance } from './world/geom';
 import { Trees } from './world/trees';
 import { ContactShadows } from './world/contactShadows';
+import { mendRoads, RoadIndex } from './world/roads';
+import { PHONE } from './ui/device';
+import { Sight } from './world/sight';
+import { skyUniforms } from './world/clouds';
+import { prepareHalts, Stations as Halts } from './world/stations';
+import { CityLimits, plantLimits } from './world/cityLimits';
+import { Grass, Growth } from './world/greenery';
+import { Rides } from './game/ride';
+import { softShadows } from './world/softShadows';
 import { prepareDecks } from './world/decks';
 import { buildKalyani } from './world/kalyani';
 import { buildLandmarks } from './world/landmarks';
@@ -21,7 +30,7 @@ import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
-import { detectQuality, applyQuality, saveQuality, easePhone } from './world/quality';
+import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase } from './world/quality';
 import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
@@ -100,6 +109,7 @@ async function main() {
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
   const city = (await res.json()) as CityData;
   const decks = prepareDecks(city);
+  prepareHalts(city);
   prepareItcSite(city);
   prepareTowerSites(city);
   prepareAirfield(city);
@@ -109,6 +119,7 @@ async function main() {
   prepareHome(city);
   const fuelList = prepareStations(city);
   const placeList = preparePlaces(city);
+  const mended = mendRoads(city);
 
   setLoading('Mapping the coastline and Beira Lake…', 0.15);
   await nextFrame();
@@ -123,6 +134,7 @@ async function main() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  softShadows();
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
@@ -131,14 +143,18 @@ async function main() {
   await nextFrame();
   const collision = new Collision();
   collision.decks = decks;
+  const tarmac = new RoadIndex(city.roads);
   for (const b of city.buildings) if (!b.model && !b.open) collision.addPolygon(b.p, b.holes, b.h);
   scene.add(buildOpenRoofs(city, collision));
   const places = new Places(placeList, collision);
   scene.add(places.group);
   const env = new Environment(scene, renderer);
+  plantLimits(city, mask);
+  const growth = new Growth(city);
   const ground = buildGround(city, mask);
   const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
-  scene.add(water.mesh, ground, buildSurfaces(city));
+  const surfaces = buildSurfaces(city), fine = surfaces.getObjectByName('surface-details')!;
+  scene.add(water.mesh, ground, surfaces);
   const buildings = buildBuildings(city);
   scene.add(buildings.group);
 
@@ -153,7 +169,7 @@ async function main() {
   const home = buildHome(city, collision);
   const kalyani = buildKalyani(city, decks, collision);
   scene.add(landmarks.group, itc.group, towers.group, townHall.group, home.group, kalyani.group);
-  const lamps = new StreetLights(city, mask, collision, decks);
+  const lamps = new StreetLights(city, mask, collision, decks, tarmac);
   scene.add(lamps.group);
   const contact = new ContactShadows();
   scene.add(contact.mesh);
@@ -192,7 +208,7 @@ async function main() {
   const seaBed = new SeaBed(city.bounds, mask), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
   scene.add(under.group);
   player.bed = (x, z) => seaBed.depth(x, z);
-  player.limit = { minX: city.bounds.minX - 400, maxX: city.bounds.maxX, minZ: city.bounds.minZ - 200, maxZ: city.bounds.maxZ + 200 };
+  player.limit = { minX: city.bounds.minX - 400, maxX: city.bounds.maxX - 4, minZ: city.bounds.minZ + 4, maxZ: city.bounds.maxZ - 4 };
   const follow = new FollowCamera(camera, collision);
 
   /** Midan lives at his mother's: every game starts at her door */
@@ -229,9 +245,18 @@ async function main() {
   scene.add(interiors.group);
   const trains = new Trains(city);
   scene.add(trains.group);
-  const furniture = new StreetFurniture(city, graph, collision);
+  const furniture = new StreetFurniture(city, graph, collision, tarmac);
   scene.add(furniture.group);
+  const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
+  scene.add(halts.group, limits.group);
+  const grass = new Grass(city, growth, tarmac, collision, mask);
+  scene.add(grass.mesh);
+  peds.setSpots(halts.spots);
   traffic.furniture = furniture;
+  const sight = new Sight(collision);
+  traffic.sight = peds.sight = sight;
+  const bs = city.busStops ?? [];
+  for (let i = 0; i < bs.length; i += 3) peds.busStops.push({ x: bs[i], z: bs[i + 1] });
   peds.furniture = furniture;
   const sound = new Sound();
   // ways to earn: taxi fares, fishing, driving a bus or a train
@@ -591,6 +616,49 @@ async function main() {
     tumble.start(vx * 0.8, vz * 0.8, 2.6 + Math.min(2.6, force * 0.13), force);
     sound.bump(force);
   };
+  /** hit the ground rolling beside something that is moving at (vx, vz) */
+  const rollOff = (x: number, z: number, y: number, vx: number, vz: number, ox: number, oz: number) => {
+    const v = Math.hypot(vx, vz);
+    player.teleport(x, z, y + 0.35);
+    // pushed off sideways, with most of the speed still on
+    tumble.start(vx * 0.72 + ox * 2.4, vz * 0.72 + oz * 2.4, 1.7, Math.max(6, v));
+    if (v > 9) sound.bump(v * 0.6);
+  };
+  /** out of the door while it is still moving: the vehicle runs on without him */
+  const jumpOut = () => {
+    const v = driving;
+    if (!v) return;
+    const sp = v.speed, hx = Math.sin(v.heading), hz = Math.cos(v.heading), y = v.pos.y;
+    getOut();
+    const ox = player.pos.x - v.pos.x, oz = player.pos.z - v.pos.z, l = Math.hypot(ox, oz) || 1;
+    rollOff(player.pos.x, player.pos.z, y, hx * sp, hz * sp, ox / l, oz / l);
+    if (v.h.leans) v.topple(hx * sp * 0.8, hz * sp * 0.8); else v.runOn(hx * sp, hz * sp);
+  };
+  /** slower than this he simply gets out */
+  const stepOut = () => Math.abs(driving?.speed ?? 0) < (driving?.h.leans ? 4 : 2.5);
+  const ranOver = new WeakMap<Vehicle, number>();
+  /** cars with nobody in them, rolling on into whatever is ahead */
+  const runaways = (dt: number) => {
+    for (const v of parked) {
+      const sp = v.drift;
+      if (v === driving || !v.rolling || sp < 2) continue;
+      const ux = v.driftX / sp, uz = v.driftZ / sp, x = v.pos.x + ux * (v.h.half + v.h.r * 0.5), z = v.pos.z + uz * (v.h.half + v.h.r * 0.5);
+      const ram = traffic.ram(x, z, v.h.r * 1.1, v.driftX, v.driftZ, v.mass, v.pos.y);
+      if (ram.impact > 0) { v.slow(1 - ram.loss * 0.85); v.hurt(ram.impact, 0, 1); sound.bump(ram.impact); }
+      const wait = (ranOver.get(v) ?? 0) - dt;
+      ranOver.set(v, wait);
+      if (wait <= 0 && sp > 4.5 && v.pos.y < STOREY && peds.hitAt(x, z, v.h.r + 0.1, v.pos.x, v.pos.z, sp * 0.9)) { ranOver.set(v, 0.4); v.slow(0.9); offence('hurt'); }
+    }
+  };
+  /** off a train that is moving */
+  const jumpTrain = () => {
+    const d = riding;
+    if (!d) return;
+    const q = d.train.pose[d.car], v = d.train.speed, hx = Math.sin(q.h), hz = Math.cos(q.h);
+    leaveTrain();
+    const ox = player.pos.x - q.x, oz = player.pos.z - q.z, along = ox * hx + oz * hz, sx = ox - hx * along, sz = oz - hz * along, l = Math.hypot(sx, sz) || 1;
+    rollOff(player.pos.x, player.pos.z, 0.6, hx * v, hz * v, sx / l, sz / l);
+  };
   const takeOff = (a: Aircraft) => { tumble.active = false; blackout = 0; flying = a; player.vel.set(0, 0); follow.yaw = a.heading + Math.PI; };
   const takeHelm = (b: Boat) => { sailing = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
   /** ashore if there is land beside the boat */
@@ -654,6 +722,7 @@ async function main() {
   const travel = (x: number, z: number) => {
     if (!isLand(mask, x, z)) return;
     getOut();
+    rides.abandon(); character.seated = false;
     leaveTrain();
     abandonBoat();
     if (flying) { flying.reset(); flying = null; character.root.visible = true; }
@@ -714,6 +783,7 @@ async function main() {
   };
   touch.onPause = () => setPaused(true);
   const look = follow.sensitivity;
+  $('attrib').addEventListener('click', (e) => e.stopPropagation());
   new SettingsPanel((s) => { sound.setVolume(s.volume); follow.sensitivity = look * s.look; document.documentElement.style.setProperty('--text', String(s.text)); });
   // the graphics driver gave up (it happens on phones short of memory): start again where he was, on Low
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -774,8 +844,8 @@ async function main() {
   const tempE = new THREE.Vector3();
   const story = new Episode1({
     player, peds, collision, phone, wallet, camera, scene, lead,
-    free: () => !driving && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !talk.open && !fishing.busy,
-    aboard: () => !!(driving || riding || flying || sailing), hasGoal: () => !!goal, look: (h) => { player.facing = h; follow.yaw = h + Math.PI; }, unlead: () => arrived(),
+    free: () => !driving && !rides.on && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !talk.open && !fishing.busy,
+    aboard: () => !!(driving || rides.on || riding || flying || sailing), hasGoal: () => !!goal, look: (h) => { player.facing = h; follow.yaw = h + Math.PI; }, unlead: () => arrived(),
     say: (who, name, line, done) => {
       const p = who.ped; menu.close(); player.vel.set(0, 0); facing = p; p.talk = true;
       talk.start(name, line, () => { p.talk = false; facing = null; done?.(); });
@@ -809,8 +879,8 @@ async function main() {
     if (what === 'money') { wallet.gift(10000); wallet.toast(`${rs(10000)} added.`); return true; }
     // the one he is driving, or the nearest one standing close by
     const p = player.pos, v = driving ?? parked.filter((q) => q.pos.distanceTo(p) < 12).sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0];
-    if (v) v.mend(1);
-    wallet.toast(v ? `Your ${v.type.label} is as good as new.` : 'Get in a vehicle, or stand next to one.');
+    if (v) v.renew();
+    wallet.toast(v ? `Your ${v.type.label} is as good as new, with a full ${v.electric ? 'battery' : 'tank'}.` : 'Get in a vehicle, or stand next to one.');
     return true;
   };
   // ---------------------------------------------------------------- the police, for theft and for hurting people
@@ -830,6 +900,27 @@ async function main() {
   /** not in the middle of an episode, where the police have other things to do */
   const offence = (what: 'theft' | 'hurt', hard = false) => { if (story.step === 'off') trouble.report(what, player.pos.x, player.pos.z, hard); };
 
+  // ---------------------------------------------------------------- being driven: tuk-tuks and buses
+  const rides = new Rides(traffic, city, busJob, wallet, menu, peds, {
+    player, goal: () => goal, home: { x: HOME_DOOR.x, z: HOME_DOOR.z },
+    fade: (words, then) => fade(words, then),
+    aboard: (a) => { player.vel.set(0, 0); character.seated = true; follow.yaw = a.heading + Math.PI; },
+    down: (a, vx, vz) => {
+      character.seated = false; character.root.visible = true;
+      const hx = Math.sin(a.heading), hz = Math.cos(a.heading), t = VEHICLE_TYPES[a.type], off = t.width / 2 + 0.6, f = t.len > 6 ? t.len * 0.36 : 0;
+      for (const side of [1, -1, 0]) {
+        const x = side ? a.x + hx * f + hz * off * side : a.x - hx * (t.len / 2 + 0.8), z = side ? a.z + hz * f - hx * off * side : a.z - hz * (t.len / 2 + 0.8);
+        if (side && ((a.y > 1 ? decks.level(x, z, a.y) === null : !isLand(mask, x, z)) || collision.pointBlocked(x, a.y + 0.5, z))) continue;
+        player.teleport(x, z, a.y); player.facing = a.heading;
+        if (Math.hypot(vx, vz) > 0.5) rollOff(x, z, a.y, vx, vz, hz * side, -hx * side);
+        break;
+      }
+    },
+    unpaid: () => offence('theft'),
+    moved: (x, z) => { player.pos.set(x, player.pos.y, z); buildings.update(x, z, 99); },
+    ding: () => sound.ding(), touch: () => touch.active,
+  });
+
   // ---------------------------------------------------------------- where he was, for next time
   let forget = false, keepT = 0, last = { x: HOME_DOOR.x, z: HOME_DOOR.z, h: HOME_OUT };
   const keep = () => {
@@ -840,7 +931,7 @@ async function main() {
         // beside it, where he would get out
         const v = driving, off = v.h.r + 0.65;
         last = { x: v.pos.x + Math.cos(v.heading) * off, z: v.pos.z - Math.sin(v.heading) * off, h: v.heading };
-      } else if (!driving && !interiors.inside && !flying && !sailing && !riding && !player.swimming && player.pos.y < 1.2) last = { x: player.pos.x, z: player.pos.z, h: player.facing };
+      } else if (!driving && !rides.on && !interiors.inside && !flying && !sailing && !riding && !player.swimming && player.pos.y < 1.2) last = { x: player.pos.x, z: player.pos.z, h: player.facing };
     }
     const r = (n: number) => Math.round(n * 100) / 100;
     const cars = parked.map((v) => ({ t: v.type.name, own: !v.taken, c: (v.body.material as THREE.MeshStandardMaterial).color.getHex(), x: r(v.pos.x), y: r(v.pos.y), z: r(v.pos.z), h: r(v.heading), f: r(v.fuel), k: r(v.health), e: v.electric }));
@@ -885,11 +976,21 @@ async function main() {
   const timer = new THREE.Timer();
   timer.connect(document);
   let fpsT = 0, fpsN = 0;
+  const atPlatform = new Set<unknown>();
   let dived = false, gasping = false;
   const headV = new THREE.Vector3();
   let windT = 0;
   const skyTint = new THREE.Color();
-  const camFwd = new THREE.Vector3(), cabV = new THREE.Vector3(), handV = new THREE.Vector3();
+  const seatV = new THREE.Vector3(), cabV = new THREE.Vector3(), handV = new THREE.Vector3();
+  /** at a stop of one of the bus lines (looked up now and then) */
+  let atStop = false, stopT = 0;
+  const TICKET = 20;
+  const ticket = (d: Door) => {
+    if (d.train.speed > 0.3) return;
+    if (!wallet.spend(TICKET)) { wallet.toast(`A ticket is ${rs(TICKET)}.`); return; }
+    boardTrain(d);
+    wallet.toast(`Ticket ${rs(TICKET)}. The next station is ${trains.nextStopName(d.train)}.`);
+  };
   /** which way the rod points, and how long the player has been trying to walk off */
   let rodH = 0, rodT = 0;
 
@@ -909,7 +1010,7 @@ async function main() {
     phone.paused = paused || bigmap.open;
     if (input.wasPressed('KeyP') && !paused && !bigmap.open && !talk.open && fadeT <= 0) { menu.close(); phone.toggle(); }
     if (bigmap.open && phone.open) phone.close();
-    if (phone.app === 'camera' && (driving || riding || flying || sailing || player.swimming || tumble.active)) { phone.close(); wallet.toast('You need both feet on the ground to take photos.'); }
+    if (phone.app === 'camera' && (driving || rides.on || riding || flying || sailing || player.swimming || tumble.active)) { phone.close(); wallet.toast('You need both feet on the ground to take photos.'); }
     if (!paused) phone.update(dt, minutes);
     if (card >= 0 && started && !paused) {
       // the player stays put until the last card has gone
@@ -936,7 +1037,7 @@ async function main() {
     const busy = driving && LINES.some((l) => l.kind === driving!.type.name) ? driving : null;
     if (!paused && input.wasPressed('KeyL')) { if (menu.open) menu.close(); else showStories(); }
     if (!paused && input.wasPressed('KeyK')) { talk.close(); if (menu.open) menu.close(); else showJobs(); }
-    if (talk.open && (driving || riding || flying || sailing || tumble.active || blackout > 0)) talk.close();
+    if (talk.open && (driving || rides.on || riding || flying || sailing || tumble.active || blackout > 0)) talk.close();
     const wasTalking = talk.open;
     if (!paused && !bigmap.open) talk.update(dt, (c) => input.wasPressed(c), !!(input.axis().f || input.axis().r), punchQueued);
     if (wasTalking) punchQueued = false;
@@ -959,6 +1060,7 @@ async function main() {
     if (input.wasPressed('KeyG')) {
       quality = quality === 'high' ? 'low' : 'high';
       saveQuality(quality);
+      resetEase();
       applyQuality(quality, renderer, post, env.sun);
       crowdDetail();
       $('banner').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'}`;
@@ -969,14 +1071,14 @@ async function main() {
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
     if (input.wasPressed('BracketRight')) minutes += 60;
     if (input.wasPressed('BracketLeft')) minutes -= 60;
-    if (input.wasPressed('KeyR')) { getOut(); leaveTrain(); abandonBoat(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
+    if (input.wasPressed('KeyR')) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
     if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
 
     // get in / out of a tuk-tuk
     let nearTuk: Vehicle | null = null;
     let nearCar: Agent | null = null;
-    const free = !driving && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !fishing.busy && !wasTalking && !talk.open;
+    const free = !driving && !rides.on && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !fishing.busy && !wasTalking && !talk.open;
     let nearAir: Aircraft | null = null;
     if (free) { let bd = 3; for (const a of fleet) { if (a.wreckT > 0) continue; const d = a.distanceTo(player.pos); if (d < bd) { bd = d; nearAir = a; } } }
     // up on a raised road, or down on the street
@@ -1009,20 +1111,27 @@ async function main() {
     const talkLabel = !someone ? '' : `Talk to ${nameOf(nearPed >= 0 ? { id: nearPed, kind: peds.peds[nearPed].kind, fem: peds.peds[nearPed].fem, special: peds.peds[nearPed].post?.name } : { id: 500 + nearGuest, kind: interiors.guest(nearGuest).kind, fem: interiors.guest(nearGuest).fem, special: interiors.guest(nearGuest).who })}`;
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
     const cue = nearTrain ? null : story.prompt() ?? (free && interiors.inside === HOME_NAME && story.step === 'off' && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : null);
+    if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;
     if (enterKey && !paused && !wasTalking) {
       if (cue) cue.go();
       else if (fishing.busy) { /* strikes, in fishing.update */ }
       else if (menu.open) menu.close();
-      else if (riding) { if (trainStopped) leaveTrain(); }
+      else if (riding) { if (trainStopped) leaveTrain(); else jumpTrain(); }
+      else if (rides.on) rides.enter();
       else if (flying) { if (flying.canLeave) leaveAircraft(); }
       else if (sailing) { if (slow) leaveBoat(); }
-      else if (!free) { if (driving && Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5)) getOut(); }
+      else if (!free) { if (driving) { if (stepOut()) getOut(); else jumpOut(); } }
+      else if (rides.prompt()) rides.enter();
       else if (star) talkTo(nearPed, nearGuest);
       else if (interiors.atLift) interiors.call();
       else if (nearAir) takeOff(nearAir);
-      else if (nearTrain) { boardTrain(nearTrain); if (canDrive) trainJob.begin(nearTrain.train); }
+      else if (nearTrain && !canDrive) ticket(nearTrain);
+      else if (nearTrain) {
+        const d = nearTrain;
+        menu.show('Coastal line', 'You are at the front of the train.', [{ label: 'Ride as a passenger', note: rs(TICKET), go: () => ticket(d) }, { label: 'Drive the train', note: 'a job', go: () => { if (d.train.speed < 0.3) { boardTrain(d); trainJob.begin(d.train); } } }], { x: player.pos.x, z: player.pos.z });
+      }
       else if (nearPlace) fishing.counter(nearPlace);
       else if (nearTuk) getIn(nearTuk);
       else if (nearBoat) takeHelm(nearBoat);
@@ -1034,9 +1143,11 @@ async function main() {
     const garageText = driving ? garage.prompt(driving) : '';
     const carLabel = nearCar ? (isElectric(VEHICLE_TYPES[nearCar.type].name, nearCar.inst) && nearCar.type !== SCOOTER ? 'electric ' : '') + VEHICLE_TYPES[nearCar.type].label : '';
     if (interiors.inLift && !paused) for (let i = 0; i < interiors.inLift.stops.length; i++) if (input.wasPressed(`Digit${i + 1}`) || input.wasPressed(`Numpad${i + 1}`)) interiors.press(i);
-    const promptText = cue ? cue.text : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Drive the train (job)' : 'Board the train') : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `Get on the ${nearTuk.type.label}`
-      : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearCar ? `Take the ${carLabel}` : trainStopped ? 'Get off the train' : talkLabel;
-    const hint = [promptText && `<b>Enter</b> ${promptText}`, cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', garageText && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
+    if (!paused && input.wasPressed('KeyV') && (free || rides.on) && !interiors.inside && !player.swimming && blackout <= 0) { if (menu.open) menu.close(); else rides.key(); }
+    const ridePrompt = rides.on || free ? rides.prompt() : '';
+    const promptText = cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `Get on the ${nearTuk.type.label}`
+      : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearCar ? `Take the ${carLabel}` : trainStopped ? 'Get off the train' : riding ? 'Jump off' : driving && !stepOut() ? 'Jump out' : talkLabel || '';
+    const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', garageText && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;
     $('prompt').classList.toggle('show', !!hint && !bigmap.open && !menu.open);
     // the buttons in the lift
@@ -1049,7 +1160,7 @@ async function main() {
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
     $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active);
     touch.update({
-      mode: flying ? flying.kind : fishing.busy ? 'fish' : driving ? 'drive' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: promptText ? 'Enter' : 'KeyB',
+      mode: flying ? flying.kind : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: promptText ? 'Enter' : 'KeyB',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, taxi: driving?.type.name === 'tuktuk' || !!busy,
     }, started && !paused && !bigmap.open);
 
@@ -1127,7 +1238,7 @@ async function main() {
         // stands still, turned to whoever is speaking
         player.vel.set(0, 0);
         if (facing) { const d = Math.atan2(facing.x - player.pos.x, facing.z - player.pos.z) - player.facing; player.facing += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 8); }
-      } else if (!riding) {
+      } else if (!riding && !rides.on) {
         const solid: Circle[] = (player.pos.y < 1.6 || onDeck) && !interiors.inside ? traffic.circles(level(others.concat(people)), player.pos.y) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
         for (const a of fleet) a.circles(solid, player.pos.y);
         if (player.pos.y < 1.5) for (const b of harbour.boats) if (Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z) < b.spec.half + 12) b.circles(solid);
@@ -1150,6 +1261,7 @@ async function main() {
     }
     if (!paused) {
       for (const tk of parked) if (tk !== driving) tk.coast(dt, collision, mask);
+      runaways(dt);
       for (const a of fleet) if (a !== flying) a.idle(dt);
       blast.update(dt);
       harbour.update(dt, sailing, camera.position, env.night, !!warm);
@@ -1162,7 +1274,7 @@ async function main() {
     }
     const ridePose = riding?.train.pose[riding.car];
     const fly = flying as Aircraft | null, boat = sailing as Boat | null;
-    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75) }
+    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75) } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
       : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
       : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0 } : undefined;
     follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;
@@ -1194,7 +1306,7 @@ async function main() {
     character.swim = player.swimming && free ? Math.min(1, player.vel.length() / 2.9) : null;
     character.dive = player.swimming && free && player.depth > 0.35 ? Math.atan2(player.rise, Math.max(0.8, player.vel.length())) : null;
     character.rod = fishing.pose;
-    character.phone = !phone.open || fly || driving || boat || riding ? null : phone.app === 'camera' ? 'selfie' : phone.calling ? 'call' : 'look';
+    character.phone = !phone.open || fly || driving || rides.on || boat || riding ? null : phone.app === 'camera' ? 'selfie' : phone.calling ? 'call' : 'look';
     if (!fly && !driving) character.root.visible = !trainJob.train && !(phone.app === 'camera' && !phone.selfie);
     character.fall = tumble.active ? tumble.pose : null;
     if (fly) character.root.visible = false;
@@ -1209,6 +1321,11 @@ async function main() {
         character.root.position.copy(driving.seat());
         character.root.rotation.set(0, driving.heading, 0);
       }
+    } else if (rides.on) {
+      // on the back seat of a tuk-tuk; inside a bus he can't be seen
+      character.root.visible = VEHICLE_TYPES[rides.on.type].len < 6;
+      character.root.position.copy(rides.seat(seatV));
+      character.root.rotation.set(0, rides.on.heading, 0);
     } else if (boat) {
       boat.helm(character.root);
       if (fishing.busy) character.root.rotateY(rodH - boat.heading);
@@ -1222,8 +1339,8 @@ async function main() {
     }
     character.root.updateMatrixWorld();
     fishing.update(dt, input, fishing.busy && !fly && !driving && !riding && !tumble.active && blackout <= 0 && !player.swimming ? character.root.localToWorld(handV.copy(ROD_HAND)) : null, rodH, !!warm);
-    character.animate(dt, riding || boat || player.swimming || fishing.busy ? 0 : player.vel.length(), riding || boat ? true : player.onGround, player.velY, player.sprinting);
-    $('speed').classList.toggle('show', !!driving || !!riding || !!fly || !!boat);
+    character.animate(dt, riding || rides.on || boat || player.swimming || fishing.busy ? 0 : player.vel.length(), riding || rides.on || boat ? true : player.onGround, player.velY, player.sprinting);
+    $('speed').classList.toggle('show', !!driving || !!rides.on || !!riding || !!fly || !!boat);
     if (fly) {
       $('speed-val').textContent = String(Math.round(fly.groundSpeed * 3.6));
       const keys = fly.kind === 'heli' ? (fly.onGround ? 'Hold Space to lift off · Enter get out' : 'Space up · C down · W/S forward, back · A/D turn') : fly.onGround ? 'W throttle · S brake · A/D steer · Space take off once fast enough · Enter get out' : `Space climb · C dive · A/D turn · W/S throttle${fly.kind === 'jet' ? ' · Shift afterburner' : ''}`;
@@ -1233,41 +1350,48 @@ async function main() {
       $('speed-val').textContent = String(Math.round(Math.abs(boat.speed) * 3.6));
       $('drive-keys').textContent = `${boat.atEdge ? 'as far as the map goes · ' : ''}${touch.active ? '' : `W ahead · S astern · A/D steer · Space stop · Q horn${canLand ? ' · Enter go ashore' : slow ? ' · Enter swim' : ''}${cast ? ' · B fish' : ''}`}`;
     }
+    if (rides.on) { $('speed-val').textContent = String(Math.round(rides.on.speed * 3.6)); $('drive-keys').textContent = touch.active ? '' : `V ${rides.on && VEHICLE_TYPES[rides.on.type].len > 6 ? 'skip a stop' : 'where to'} · Enter ${rides.on.speed > 1 ? 'jump off' : 'get off'}`; }
     if (driving) $('speed-val').textContent = String(Math.round(Math.abs(driving.speed) * 3.6));
     if (riding) {
       $('speed-val').textContent = String(Math.round(Math.abs(riding.train.speed) * 3.6));
       const tr = riding.train;
       const info = tr.state === 'dwell' || tr.stopName === 'End of the map'
-        ? `${tr.stopName}${touch.active ? '' : ' · E get off'}` : `Next: ${trains.nextStopName(tr)} · stops at every station`;
+        ? `${tr.stopName}${touch.active ? '' : ' · E get off'}` : `Next: ${trains.nextStopName(tr)} · stops at every station${touch.active ? '' : ' · Enter jump off'}`;
       $('drive-keys').textContent = !trainJob.train ? info : touch.active ? '' : `W power · S brake · Space hard brake · Q horn${trainStopped ? ' · Enter get off' : ''}`;
-    } else if (driving) $('drive-keys').textContent = 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
+    } else if (driving) $('drive-keys').textContent = 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out (jump out at speed)' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
 
     if (touch.active && !riding && !boat) {
       $('drive-keys').textContent = !fly ? '' : `${fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : ' · stick up for speed, then Up'}`.replace(/^ · /, '');
     }
 
-    camFwd.set(-Math.sin(follow.yaw), 0, -Math.cos(follow.yaw));
     // the vehicle you're in is solid to traffic and people along its whole length (a bus is 11 m)
     const mine = driving ? driving.circles() : [];
-    const myR = driving ? Math.min(driving.reach, 1.6) : 0.45;
+    const myR = driving ? Math.min(driving.reach, 1.6) : rides.on ? 0 : 0.45;
     furniture.update(dt, env.night);
-    traffic.update(dt, driving ? driving.pos : player.pos, myR, camFwd, others.concat(people, peds.crossers(), mine));
+    sight.update(camera);
+    traffic.update(dt, driving ? driving.pos : player.pos, myR, others.concat(people, peds.crossers(), mine));
     peds.hour = minutes / 60;
     peds.vehicles = traffic.boxes(parked.filter((v) => !v.fallen && v.pos.y < STOREY).map((v) => ({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2 })));
-    peds.update(dt, driving ? driving.pos : player.pos, myR, camFwd, driving && driving.pos.y < STOREY ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine.filter((c) => (c.y ?? 0) < STOREY)), camera, traffic);
+    peds.update(dt, driving ? driving.pos : player.pos, myR, driving && driving.pos.y < STOREY ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine.filter((c) => (c.y ?? 0) < STOREY)), camera, traffic);
     // the trains watch for the player and cars on the line
-    const onLine: Circle[] = riding || player.pos.y > STOREY ? [] : driving ? driving.circles() : [{ x: player.pos.x, z: player.pos.z, r: 0.45 }];
+    const onLine: Circle[] = riding || rides.on || player.pos.y > STOREY ? [] : driving ? driving.circles() : [{ x: player.pos.x, z: player.pos.z, r: 0.45 }];
     traffic.circles(onLine);
     for (let i = trainCount; i < others.length; i++) if ((others[i].y ?? 0) < STOREY) onLine.push(others[i]);
     if (!paused) trainJob.update(dt, input);
     if (trainJob.train && input.wasPressed('KeyQ')) trains.horn(trainJob.train);
     trains.update(dt, onLine);
+    // a train has just stopped: whoever waits on the platform gets on
+    for (const tr of trains.trains) {
+      const open = tr.state === 'dwell';
+      if (open && !atPlatform.has(tr)) { const near = trains.doors(tr); if (near.some((d) => Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < 160)) peds.boardTrain(near); atPlatform.add(tr); }
+      else if (!open) atPlatform.delete(tr);
+    }
 
     contact.begin();
     for (const a of traffic.agents) if (a.edge >= 0) contact.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].width / 2, VEHICLE_TYPES[a.type].len / 2, 0.6, a.y);
     for (const tk of parked) contact.add(tk.pos.x, tk.pos.z, tk.heading, tk.type.width / 2, tk.type.len / 2, 0.6, tk.pos.y);
-    for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45);
-    if (!driving && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2));
+    for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45, p.y);
+    if (!driving && !rides.on && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2));
     else if (onDeck && free) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5, player.pos.y);
     contact.end();
 
@@ -1278,15 +1402,23 @@ async function main() {
     const focus = driving ? driving.pos : player.pos;
     buildings.update(focus.x, focus.z, (driving && Math.abs(driving.speed) > 15) || (fly && fly.groundSpeed > 15) || (boat && boat.speed > 15) ? 2 : 1);
     trees.update(focus.x, focus.z, windT += dt);
+    grass.update(focus.x, focus.z, windT, player.pos.y > 12 ? 0 : quality === 'high' ? 46 : PHONE ? 20 : 30);
+    skyUniforms.uDrift.value.set(windT * 0.0011, windT * 0.0006);
+    skyUniforms.uCover.value = 0.5 + 0.09 * Math.sin(dayOfYear * 2.3 + minutes / 170);
+    cullByDistance(fine, focus.x, focus.z, 700 + Math.max(0, camera.position.y) * 5);
     cullByDistance(trees.far, focus.x, focus.z, 650, 180);
     cullByDistance(furniture.group, focus.x, focus.z, 1200, 200);
+    cullByDistance(halts.group, focus.x, focus.z, 1200, 200);
+    cullByDistance(limits.group, focus.x, focus.z, 900, 180);
+    const shut = limits.update(dt, focus.x, focus.z);
+    if (shut && !flying) wallet.toast(shut, 6);
     // building stand-ins this far out are lost in the haze
     cullByDistance(buildings.group, focus.x, focus.z, 4500);
     cullByDistance(lamps.group, focus.x, focus.z, 700);
     lamps.update(dt, env.night, player.pos);
     planes.update(dt, player.pos, env.night);
     setVehicleNight(THREE.MathUtils.smoothstep(env.night, 0.3, 0.8));
-    post.update(env.night);
+    post.update(env.night, env.sunDir, env.glow);
     {
       const diving = player.swimming && free && player.depth > 0.35, c = camera.position;
       under.update(paused ? 0 : dt, t, c, player.water(c.x, c.z), diving, env, diving ? headV.set(player.pos.x + Math.sin(player.facing) * 0.5, player.pos.y + 0.1, player.pos.z + Math.cos(player.facing) * 0.5) : null, !!warm);
@@ -1332,13 +1464,14 @@ async function main() {
       // the sea floor isn't in the map data: it falls away from the shore at about the slope of Colombo's coast
       const deep = sea ? Math.max(1.2, seaBed.depth(p.x, p.z)) : 0;
       const bridge = sea && !wet && p.y < 3 && !fly; // roads over water
-      hud.height(boat || player.swimming || driving || riding ? 0 : p.y, sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0);
+      hud.height(boat || player.swimming || driving || rides.on || riding ? 0 : p.y, sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0);
     }
     taxi.update(dt, {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,
       px: player.pos.x, pz: player.pos.z,
     });
     busJob.update(dt, driving, player.pos.x, player.pos.z);
+    if (!paused) rides.update(dt);
     garage.update(paused || bigmap.open ? 0 : dt, driving);
     stations.update(env.night, focus.x, focus.z);
     if (!paused) smoke.update(dt, parked, camera.position);
@@ -1350,7 +1483,7 @@ async function main() {
         s.bus.renew(); // looked after at the depot
       }
     }
-    if (goal) {
+    if (goal && !rides.on) {
       const d = Math.hypot(goal.x - player.pos.x, goal.z - player.pos.z);
       guide.update(player.pos.x, player.pos.z);
       if (!wallet.busy) wallet.panel(goal.label, `${km(d)} away · follow the yellow beam`);
@@ -1370,10 +1503,10 @@ async function main() {
         if (!picked && fadeT <= 0) { picked = true; story.resume(); }
         if ((keepT += dt) > 5) { keepT = 0; keep(); }
         if (story.step !== 'off') trouble.drop();
-        trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding) || fadeT > 0 || talk.open);
+        trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding || rides.on) || fadeT > 0 || talk.open);
       }
       // the gang only calls once he has lived a little: ten minutes, and some money earned
-      if (started && !story.done && story.step === 'off' && ringT > 0 && life.ready && !driving && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
+      if (started && !story.done && story.step === 'off' && ringT > 0 && life.ready && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
       if (Math.floor(t / 9) !== Math.floor((t - dt) / 9)) phone.grow();
     }
     wallet.update(dt);
@@ -1381,10 +1514,11 @@ async function main() {
     bigmap.goal = busJob.active ? busJob.beacon : goal;
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];
     minimap.markers = fly ? airfield.pads.filter((p) => Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 1500).map((p) => ({ x: p.x, z: p.z, color: '#2f8fe0' })).concat(taxi.markers()) : boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers();
+    if (rides.called) next.push({ x: rides.called.x, z: rides.called.z, color: '#ffc928' });
     minimap.markers = minimap.markers.concat(next);
     // people with a new story, once they are near enough to be on the map
     for (const [x, z, by] of [[(gf?.x ?? 0) - 5, (gf?.z ?? 0) - 11, 'manoj'], [2286, 2126, 'mayor']] as const) if (!fly && Math.hypot(x - player.pos.x, z - player.pos.z) < 130 && STORIES.some((s) => s.by === by && !book.heard.has(s.id))) minimap.markers.push({ x, z, color: '#ff6fae' });
-    minimap.draw(player.pos.x, player.pos.z, follow.yaw, fly ? fly.heading : boat ? boat.heading : driving ? driving.heading : player.facing);
+    minimap.draw(player.pos.x, player.pos.z, follow.yaw, fly ? fly.heading : boat ? boat.heading : driving ? driving.heading : rides.on ? rides.on.heading : player.facing);
 
     if (warm > 0 && --warm === 0) for (const o of warmMeshes) o.frustumCulled = true;
     post.render();
@@ -1400,11 +1534,11 @@ async function main() {
     punchQueued = false;
 
     fpsN++; fpsT += real;
-    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; if (easePhone(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun); fpsN = 0; fpsT = 0; }
+    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; if (easeDevice(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun); fpsN = 0; fpsT = 0; }
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

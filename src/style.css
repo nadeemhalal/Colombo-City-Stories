@@ -188,7 +188,7 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 #help.show { opacity: 0.9; }
-#attrib { position: absolute; right: 10px; bottom: 6px; font-size: 11px; opacity: 0.75; pointer-events: auto; text-shadow: 0 1px 2px #000; }
+#attrib { margin-top: 12px; font-size: 11px; opacity: 0.6; }
 #attrib a { color: var(--ink); }
 
 #bigmap { position: fixed; inset: 0; display: none; z-index: 12; background: #80b0c8; }
@@ -246,7 +246,6 @@ body.touch #speed .drive-keys { font-size: 12px; opacity: 0.95; }
 body.touch #card { bottom: auto; top: calc(122px + var(--t)); }
 body.touch #job { top: calc(64px + var(--t)); }
 body.touch #banner { font-size: 24px; text-align: center; width: 90vw; top: 26%; }
-body.touch #attrib { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(4px + var(--b)); font-size: 10px; white-space: nowrap; }
 body.touch #lift { bottom: auto; top: 50%; transform: translate(-50%, -50%); max-height: 80dvh; overflow-y: auto; touch-action: pan-y; }
 body.touch #lift.show { pointer-events: auto; }
 body.touch #lift span { padding: 11px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
@@ -302,7 +301,6 @@ body.touch.talking #touch .stick, body.touch.talking #touch .pad, body.touch.tal
 body.touch #talk { bottom: calc(12px + var(--b)); max-height: 74dvh; overflow-y: auto; touch-action: pan-y; }
 body.touch #talk button { padding: 12px 10px; }
 body.touch #talk button b { display: none; }
-body.touch.talking #attrib { visibility: hidden; }
 @media (orientation: landscape) and (max-height: 520px) {
   body.touch #talk { width: min(720px, calc(100% - 32px)); padding: 10px 14px; }
   body.touch #talk-say { font-size: 15px; margin-bottom: 8px; }
@@ -389,7 +387,7 @@ body.shooting #phone, #finder { display: none; }
 #phone-key { font-size: 13px; opacity: 0.95; margin-top: 2px; }
 #phone-key b { color: var(--accent); }
 #phone-badge:not(:empty) { background: #e5432f; border-radius: 9px; padding: 1px 6px; margin-left: 5px; font-size: 12px; font-weight: 700; text-shadow: none; }
-body.phoning #mousehint, body.phoning #speed, body.phoning #attrib { visibility: hidden; }
+body.phoning #mousehint, body.phoning #speed { visibility: hidden; }
 /* looking through the camera */
 body.shooting #finder { display: block; position: fixed; inset: 0; z-index: 8; pointer-events: none; box-shadow: inset 0 0 0 10px rgba(0, 0, 0, 0.75); }
 #finder .grid { position: absolute; inset: 10px; background: linear-gradient(90deg, transparent 33.2%, rgba(255, 255, 255, 0.35) 33.2% 33.4%, transparent 33.4% 66.6%, rgba(255, 255, 255, 0.35) 66.6% 66.8%, transparent 66.8%), linear-gradient(transparent 33.2%, rgba(255, 255, 255, 0.35) 33.2% 33.5%, transparent 33.5% 66.6%, rgba(255, 255, 255, 0.35) 66.6% 66.9%, transparent 66.9%); }

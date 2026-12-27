@@ -60,7 +60,7 @@ const CARE: Record<string, Care> = {
 /** e-scooters, and some of the cars */
 export const isElectric = (name: string, n: number) => name === 'escooter' || (name === 'hatch' && n % 3 === 0) || (name === 'car' && n % 4 === 0);
 
-/** two-wheelers: quickest turn (rad/s), and how much that eases off with speed (per m/s) */
+/** bicycles and e-scooters: quickest turn (rad/s), and how much that eases off with speed (per m/s) */
 const BIKE_TURN = 2, BIKE_EASE = 0.025;
 
 /** where the rigged player's hips, wrists and ankles go; read off the grips, seats and pegs in scripts/blender */
@@ -135,11 +135,12 @@ export class Vehicle {
 
   /** a knock at `speed` m/s coming from direction (x, z) in the vehicle's own axes: it costs condition and leaves a dent */
   hurt(speed: number, x: number, z: number) {
-    if (speed < 3 || this.hurtT > 0) return;
-    this.hurtT = 0.35;
-    this.health = Math.max(0, this.health - Math.pow(speed - 3, 1.3) * 0.012 * this.care.tough);
+    // everyday bumps do nothing: about ten crashes at 50 km/h wreck a car
+    if (speed < 5 || this.hurtT > 0) return;
+    this.hurtT = 0.9;
+    this.health = Math.max(0, this.health - Math.pow(speed - 5, 1.3) * 0.0052 * this.care.tough);
     if (this.health < 0.01) this.health = 0;
-    if (speed > 4.5 && !this.h.leans) this.dent(x, z, Math.min(0.42, (speed - 3) * 0.028 * Math.min(1, this.care.tough + 0.2)));
+    if (speed > 7 && !this.h.leans) this.dent(x, z, Math.min(0.42, (speed - 5) * 0.026 * Math.min(1, this.care.tough + 0.2)));
   }
 
   /** push the bodywork in around the spot */
@@ -170,6 +171,15 @@ export class Vehicle {
     fresh.needsUpdate = true;
   }
 
+  /** the driver has jumped out: it rolls on by itself for a while */
+  rolling = false;
+  runOn(vx: number, vz: number) { this.shove(vx, vz, (Math.random() - 0.5) * 0.12); this.rolling = true; }
+  get drift() { return this.sliding ? Math.hypot(this.slideX, this.slideZ) : 0; }
+  get driftX() { return this.slideX; }
+  get driftZ() { return this.slideZ; }
+  /** it has run into something */
+  slow(k: number) { this.slideX *= k; this.slideZ *= k; }
+
   /** put right a share of the damage; fully mended, the dents are gone too */
   mend(share: number) {
     this.health = Math.min(1, this.health + share);
@@ -188,14 +198,14 @@ export class Vehicle {
     this.slope = 0;
     this.heading = heading;
     this.speed = 0;
-    this.fallen = this.sliding = false;
+    this.fallen = this.sliding = this.rolling = false;
     this.roll = this.pitch = 0;
     this.sync();
   }
 
   /** throw it on its side, sliding off at (vx, vz) */
   topple(vx: number, vz: number) {
-    this.fallen = true;
+    this.fallen = true; this.rolling = false;
     this.slideX = vx; this.slideZ = vz;
     this.spin = (Math.random() - 0.5) * 3;
     this.speed = 0;
@@ -207,15 +217,15 @@ export class Vehicle {
   coast(dt: number, collision: Collision, mask: LandMask) {
     const v = Math.hypot(this.slideX, this.slideZ), flat = 1.36;
     this.hurtT -= dt;
-    if (this.sliding && v < 0.05) this.sliding = false;
+    if (this.sliding && v < 0.05) this.sliding = this.rolling = false;
     if (!this.sliding && (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat))) return;
     if (this.fallen) this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
     const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt;
     if (isLand(mask, x, z) || this.pos.y > 1) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
     const p = { x: this.pos.x, z: this.pos.z };
     collision.resolve(p, this.h.r + 0.2, this.pos.y + 0.2);
-    if (p.x !== this.pos.x || p.z !== this.pos.z) { this.slideX *= 0.3; this.slideZ *= 0.3; this.pos.x = p.x; this.pos.z = p.z; }
-    const f = Math.exp(-2.6 * dt);
+    if (p.x !== this.pos.x || p.z !== this.pos.z) { if (this.rolling && v > 4) this.hurt(v, 0, 1); this.slideX *= 0.3; this.slideZ *= 0.3; this.pos.x = p.x; this.pos.z = p.z; }
+    const f = Math.exp((this.rolling && v > 1 ? -0.4 : -2.6) * dt);
     this.slideX *= f; this.slideZ *= f; this.heading += this.spin * dt; this.spin *= f;
     this.climb(dt, collision);
     this.sync();
@@ -256,7 +266,7 @@ export class Vehicle {
     const { wheelbase, maxFwd, maxRev, accel, brake, half: HALF, r: R } = this.h;
     const axis = input.axis(), r = axis.r, dead = this.dead;
     // nothing happens when you press the pedal of a dead one, but the brakes work
-    const f = dead && (axis.f > 0 || this.speed < 0.3) ? 0 : axis.f, weak = this.health < 0.3 ? 0.55 + this.health * 1.5 : 1;
+    const f = dead && (axis.f > 0 || this.speed < 0.3) ? 0 : axis.f, weak = this.health < 0.2 ? 0.6 + this.health * 2 : 1;
     this.hurtT -= dt;
     this.sliding = false;
     if (this.care.tank && !dead) this.fuel = Math.max(0, this.fuel - (Math.abs(this.speed) * (f > 0 ? 1.15 : 0.5) * dt) / this.care.range - dt * 0.00012);
@@ -278,10 +288,12 @@ export class Vehicle {
     // steering gets tighter at low speed; long vehicles turn wider
     const v = Math.abs(this.speed);
     let maxSteer = 0.62 / (1 + v * 0.09);
-    // a short two-wheeler would spin round on that much lock: hold it to a quick but steady turn
-    if (this.h.leans && v > 0.5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * (BIKE_TURN / (1 + BIKE_EASE * v))) / v));
+    // a bicycle or scooter would spin round on that much lock: hold it to a quick but steady turn.
+    // The motorbike answers the handlebars directly, as it first did
+    const held = this.h.leans && this.type.name !== 'moto';
+    if (held && v > 0.5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * (BIKE_TURN / (1 + BIKE_EASE * v))) / v));
     const target = -r * maxSteer;
-    this.steer += (target - this.steer) * (1 - Math.exp(-(this.h.leans ? 6 : 8) * dt));
+    this.steer += (target - this.steer) * (1 - Math.exp(-(held ? 6 : 8) * dt));
     const yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
     this.heading += yawRate * dt;
 

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityData } from '../types';
 import { ROAD_TYPES } from '../types';
 import type { Decks } from './decks';
+import type { RoadIndex } from './roads';
 import type { Collision } from './collision';
 import { chunkedInstances } from './geom';
 import { isLand, type LandMask } from './landmask';
@@ -25,7 +26,7 @@ export class StreetLights {
   private headMat: THREE.MeshStandardMaterial;
   private grid = new Map<number, number[]>();
 
-  constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks) {
+  constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks, tarmac: RoadIndex) {
     this.group.name = 'streetlights';
     const near = (x: number, z: number, r: number, y = 0) => {
       const cx = Math.floor(x / 20), cz = Math.floor(z / 20);
@@ -60,7 +61,7 @@ export class StreetLights {
           // wide roads get lamps on both sides, alternating; narrow ones on one side
           if (r.w >= 7) side = -side;
           const off = r.up ? r.w / 2 + 0.5 : r.w / 2 + 0.55;
-          const x = ax + dx * s + dz * off * side, z = az + dz * s - dx * off * side;
+          let x = ax + dx * s + dz * off * side, z = az + dz * s - dx * off * side;
           if (r.up) {
             // on the parapet, unless the deck goes on into the next road there
             const y = decks.level(ax + dx * s, az + dz * s, 0, 40, 0) ?? 0, ox = x + dz * 0.6 * side, oz = z - dx * 0.6 * side;
@@ -68,9 +69,18 @@ export class StreetLights {
             add({ x, z, hx: x - dz * ARM * side, hz: z + dx * ARM * side, y });
             continue;
           }
-          if (!isLand(mask, x, z) || collision.pointBlocked(x, 0.5, z) || near(x, z, 14)) continue;
+          // never on a carriageway, its own or another one's: a little further along, or across the street, instead
+          const good = (px: number, pz: number) => isLand(mask, px, pz) && !tarmac.on(px, pz, 0.3) && !collision.pointBlocked(px, 0.5, pz) && !near(px, pz, 14);
+          let sd = 0;
+          for (const [along, way] of [[0, 1], [3, 1], [-3, 1], [0, -1], [6, 1], [-6, 1], [4, -1], [-4, -1]]) {
+            const u = s + along, k = side * way;
+            if (u < 0 || u > len) continue;
+            x = ax + dx * u + dz * off * k; z = az + dz * u - dx * off * k;
+            if (good(x, z)) { sd = k; break; }
+          }
+          if (!sd) continue;
           // the arm reaches out over the road
-          add({ x, z, hx: x - dz * ARM * side, hz: z + dx * ARM * side });
+          add({ x, z, hx: x - dz * ARM * sd, hz: z + dx * ARM * sd });
           collision.addCircle(x, z, 0.14, POLE_H);
         }
         carry = (carry - len) % spacing;

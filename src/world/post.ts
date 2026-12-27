@@ -14,29 +14,109 @@ const SANE = /* glsl */ `
       return vec4(clamp(c.rgb, 0.0, most), 1.0);
     }`;
 
-// Colour grade in linear HDR, before tone mapping: a little more saturation, warm tropical
-// highlights by day, cooler shadows at night, and a soft vignette.
+/** the camera, as the two shaders below need it */
+const lens = {
+  tDepth: { value: null as THREE.Texture | null },
+  uTan: { value: new THREE.Vector2(1, 1) },
+  /** distance = y / (x + depth) */
+  uZ: { value: new THREE.Vector2() },
+  uFlip: { value: 1 },
+  /** where the sun is, as the camera sees it, and how strongly it shines */
+  uSunV: { value: new THREE.Vector3(0, 0, -1) },
+};
+const LENS = /* glsl */ `
+    uniform sampler2D tDepth; uniform vec2 uTan, uZ; uniform float uFlip; uniform vec3 uSunV;
+    float far(vec2 uv) { float d = texture2D(tDepth, uv).r; return uZ.y / (uZ.x + (uFlip > 0.5 ? d : d * 2.0 - 1.0)); }`;
+const QUAD = /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+// At half size: how hemmed in each place is by what stands around it (corners, under cars, behind steps get darker),
+// how far it is, and how much open sky lies between it and the sun on the screen (for the rays).
+const ShadeShader = {
+  uniforms: { ...lens, uPx: { value: new THREE.Vector2() }, uRays: { value: 0 }, uSunUv: { value: new THREE.Vector2() } },
+  vertexShader: QUAD,
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv;
+    uniform vec2 uPx, uSunUv; uniform float uRays;
+    ${LENS}
+    vec3 at(vec2 uv) { float z = far(uv); return vec3((uv * 2.0 - 1.0) * uTan * z, -z); }
+    void main() {
+      vec3 p = at(vUv);
+      float z = -p.z, ao = 1.0;
+      vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
+      float n = fract((cell.x * 4.0 + cell.y) * 0.4375 + 0.03125 + cell.x * 0.0625);
+      if (z < 130.0) {
+        // the surface's direction, from whichever neighbours are on the same surface
+        vec3 r = at(vUv + vec2(uPx.x, 0.0)) - p, l = p - at(vUv - vec2(uPx.x, 0.0)), u = at(vUv + vec2(0.0, uPx.y)) - p, d = p - at(vUv - vec2(0.0, uPx.y));
+        vec3 nor = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+        float size = clamp(0.95 / z, 0.0, 0.22), sum = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float a = (float(i) + n) * 2.399963 + n * 6.2832, k = (float(i) + 0.35 + n * 0.6) / 8.0;
+          vec3 v = at(vUv + vec2(cos(a), sin(a)) * k * size / uTan) - p;
+          float q = dot(v, v);
+          sum += max(dot(v, nor) - 0.012 * z * 0.12 - 0.02, 0.0) / (q + 0.03) * smoothstep(3.2, 0.6, q);
+        }
+        ao = mix(clamp(1.0 - sum * 0.3, 0.0, 1.0), 1.0, smoothstep(70.0, 130.0, z));
+      }
+      float open = 0.0;
+      if (uRays > 0.0) {
+        vec2 st = (uSunUv - vUv) / 10.0;
+        for (int i = 0; i < 10; i++) { vec2 q = vUv + st * (float(i) + n); open += q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 ? 0.35 : step(2500.0, far(q)); }
+        open /= 10.0;
+      }
+      gl_FragColor = vec4(ao, z, open, 1.0);
+    }`,
+};
+
+// Colour grade in linear HDR, before tone mapping: the shading above, haze that glows towards the sun, a little
+// more contrast and saturation, warm tropical highlights by day, cooler shadows at night, and a soft vignette.
 const GradeShader = {
   uniforms: {
+    ...lens,
     tDiffuse: { value: null as THREE.Texture | null },
+    tShade: { value: null as THREE.Texture | null },
+    uPx: { value: new THREE.Vector2() },
+    uShade: { value: 1 },
+    uGlow: { value: new THREE.Color(0, 0, 0) },
+    uRays: { value: 0 },
+    uContrast: { value: 1.1 },
     uSat: { value: 1.15 },
     uWarm: { value: new THREE.Vector3(1.04, 1.0, 0.93) },
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) },
     uVignette: { value: 0.32 },
   },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  vertexShader: QUAD,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uSat, uVignette;
-    uniform vec3 uWarm, uShadowTint;
+    uniform sampler2D tDiffuse, tShade;
+    uniform float uSat, uVignette, uContrast, uShade, uRays;
+    uniform vec3 uWarm, uShadowTint, uGlow; uniform vec2 uPx;
     varying vec2 vUv;
     ${SANE}
+    ${LENS}
     void main() {
       vec4 c = sane(texture2D(tDiffuse, vUv), 1000.0);
+      if (uShade > 0.0) {
+        float z = far(vUv), w = 0.0; vec2 s = vec2(0.0);
+        // four taps average out the pattern of the half-size picture; those on something else don't count
+        for (int i = 0; i < 4; i++) {
+          vec3 q = texture2D(tShade, vUv + (vec2(i & 1, i >> 1) * 2.0 - 1.0) * uPx).rgb;
+          float k = 1e-3 + max(0.0, 1.0 - abs(q.g - z) / (0.06 * z + 0.1));
+          s += q.rb * k; w += k;
+        }
+        s /= w;
+        float lit = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        // sunlight reaches into corners that the sky's light doesn't
+        c.rgb *= mix(1.0, s.x, uShade * (1.0 - 0.5 * smoothstep(0.25, 1.1, lit)));
+        vec3 dir = normalize(vec3((vUv * 2.0 - 1.0) * uTan, -1.0));
+        float to = max(dot(dir, uSunV), 0.0), t2 = to * to, t8 = t2 * t2 * t2 * t2;
+        c.rgb += uGlow * ((1.0 - exp(-min(z, 3000.0) * 0.0011)) * (0.1 * t2 + 0.5 * t8) + uRays * s.y * s.y * t8 * 0.2 * (0.12 + 0.88 * smoothstep(8.0, 160.0, z)));
+      }
+      // contrast by brightness alone: done to each colour by itself, shaded grass turns neon
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      vec3 col = mix(vec3(l), c.rgb, uSat);
+      float more = pow(l / 0.3 + 1e-4, uContrast - 1.0);
+      c.rgb *= more; l *= more;
+      vec3 col = max(mix(vec3(l), c.rgb, uSat), 0.0);
       // split tone: tint the darks, warm the lights
       float lightAmt = smoothstep(0.05, 0.6, l);
       col *= mix(uShadowTint, uWarm, lightAmt);
@@ -46,15 +126,38 @@ const GradeShader = {
     }`,
 };
 
+/** the grade, with the half-size shading worked out first from the depth of the picture it is given */
+class GradePass extends ShaderPass {
+  shading = true;
+  half = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  shade = new ShaderPass(ShadeShader);
+  constructor() { super(GradeShader); this.shade.renderToScreen = false; }
+  setSize(w: number, h: number) {
+    this.half.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    this.shade.uniforms.uPx.value.set(1 / this.half.width, 1 / this.half.height);
+    this.uniforms.uPx.value.copy(this.shade.uniforms.uPx.value);
+  }
+  render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, dt: number, mask: boolean) {
+    const u = this.uniforms, on = this.shading && !!read.depthTexture;
+    u.uShade.value = on ? 1 : 0;
+    if (on) {
+      this.shade.uniforms.tDepth.value = u.tDepth.value = read.depthTexture;
+      this.shade.render(renderer, this.half, read, dt, mask);
+      u.tShade.value = this.half.texture;
+    }
+    super.render(renderer, write, read, dt, mask);
+  }
+}
+
 export class Post {
   composer: EffectComposer;
   bloom: UnrealBloomPass;
-  grade: ShaderPass;
+  grade: GradePass;
   fxaa: ShaderPass;
   private w = 1;
   private h = 1;
 
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 4) {
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, samples = 4) {
     const size = renderer.getSize(new THREE.Vector2());
     this.w = size.x || 1; this.h = size.y || 1;
     // reversed depth needs a floating-point depth buffer for its precision
@@ -68,7 +171,7 @@ export class Post {
     if (!pick.fragmentShader.includes(read)) console.warn('bloom shader changed: broken pixels are not filtered');
     pick.fragmentShader = pick.fragmentShader.replace('void main()', `${SANE}\nvoid main()`).replace(read, 'vec4 texel = sane( texture2D( tDiffuse, vUv ), 40.0 );');
     this.composer.addPass(this.bloom);
-    this.grade = new ShaderPass(GradeShader);
+    this.grade = new GradePass();
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
     // cheap edge smoothing for when multisampling is off (low quality)
@@ -99,8 +202,9 @@ export class Post {
     (this.fxaa.uniforms.resolution.value as THREE.Vector2).set(1 / (this.w * pr), 1 / (this.h * pr));
   }
 
-  /** night: 0 day .. 1 night */
-  update(night: number) {
+  /** night: 0 day .. 1 night; sun: the way to it, and its light (black when it is down) */
+  update(night: number, sun: THREE.Vector3, light: THREE.Color) {
+    this.look(sun, light);
     // by day the bloom is barely visible, so skip the pass and save its cost
     this.bloom.enabled = night > 0.12;
     // only real light sources (lamp heads, lit signs) should glow, not lit walls or vehicles
@@ -108,10 +212,28 @@ export class Post {
     this.bloom.threshold = 3.4 - 0.9 * night;
     this.bloom.radius = 0.3;
     const u = this.grade.uniforms;
-    u.uSat.value = 1.06 + 0.12 * night;
+    u.uSat.value = 1.04 + 0.12 * night;
+    u.uContrast.value = 1.13 - 0.05 * night;
     (u.uWarm.value as THREE.Vector3).set(1.05, 1.0, 0.92).lerp(new THREE.Vector3(1.08, 0.98, 0.9), night);
     (u.uShadowTint.value as THREE.Vector3).set(1.0, 1.0, 1.02).lerp(new THREE.Vector3(0.9, 0.98, 1.12), night);
     u.uVignette.value = 0.26 + 0.04 * night;
+  }
+
+  private v = new THREE.Vector3();
+  private look(sun: THREE.Vector3, light: THREE.Color) {
+    const c = this.camera, P = c.projectionMatrix.elements;
+    for (const u of [this.grade.uniforms, this.grade.shade.uniforms]) {
+      u.uTan.value.set(1 / P[0], 1 / P[5]);
+      u.uZ.value.set(P[10], P[14]);
+      u.uFlip.value = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;
+      u.uSunV.value.copy(sun).transformDirection(c.matrixWorldInverse);
+    }
+    const v = this.v.copy(this.grade.uniforms.uSunV.value), ahead = -v.z, g = this.grade.uniforms, s = this.grade.shade.uniforms;
+    g.uGlow.value.copy(light);
+    // no rays when the sun is behind you or high overhead
+    const rays = light.r > 0.01 ? THREE.MathUtils.smoothstep(ahead, 0.25, 0.6) : 0;
+    g.uRays.value = s.uRays.value = rays;
+    if (rays) s.uSunUv.value.set(((v.x / ahead) * P[0] + 1) / 2, ((v.y / ahead) * P[5] + 1) / 2);
   }
 
   /** everything turns the colour of the water; call after update */
@@ -120,6 +242,7 @@ export class Post {
     (u.uWarm.value as THREE.Vector3).set(...(murky ? [0.85, 1, 0.7] : [0.62, 1, 1.05]) as [number, number, number]);
     (u.uShadowTint.value as THREE.Vector3).set(...(murky ? [0.8, 1, 0.7] : [0.55, 1, 1.12]) as [number, number, number]);
     u.uVignette.value = 0.45;
+    u.uGlow.value.setRGB(0, 0, 0);
   }
 
   render() { this.composer.render(); }

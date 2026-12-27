@@ -89,6 +89,8 @@ export interface CityData {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   roads: Road[];
   rails: Flat[];
+  /** set while loading: where lanes end, stride 3: x, z, width of the lane (see src/world/roads.ts) */
+  ends?: Flat;
   buildings: Building[];
   areas: Area[];
   /** natural=coastline polylines; land is on the left of the direction of travel */

@@ -5,17 +5,18 @@ import { PHONE } from './device';
 // that change with what you are doing. They press the same keys as the keyboard does, so the game itself
 // needs no second set of controls.
 
-export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'cab' | 'boat' | 'fish' | 'swim';
+export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'ride' | 'cab' | 'boat' | 'fish' | 'swim';
 export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean; /** the key the big button presses */ key?: string }
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
-  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Walk', toggle: true }, { code: 'KeyF', label: 'Punch' }],
+  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Walk', toggle: true }, { code: 'KeyF', label: 'Punch' }, { code: 'KeyV', label: 'Ride' }],
   drive: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fuel' }],
   heli: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   plane: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   jet: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }, { code: 'ShiftLeft', label: 'Boost', toggle: true }],
   train: [],
+  ride: [{ code: 'KeyV', label: 'Where to?', big: true }],
   cab: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
   boat: [{ code: 'Space', label: 'Stop', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fish' }],
   fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],

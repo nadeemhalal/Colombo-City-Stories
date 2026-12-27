@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import type { CityData, Flat } from '../types';
 import type { Collision } from './collision';
+import type { RoadIndex } from './roads';
 import type { RoadGraph } from '../traffic/roadGraph';
 import { partKit, vehicleMaterial } from '../traffic/models';
-import { TRAIN_CAR_W } from '../traffic/models';
 
 // Bus stops (shelters at the kerb), bus stations, traffic lights at signalled junctions (which the
-// traffic obeys) and raised platforms with name boards at the railway stations. Positions come from
-// OpenStreetMap; everything static is merged into one mesh per 1 km region.
+// traffic obeys). Positions come from OpenStreetMap; everything static is merged into one mesh per region.
+// Railway and bus stations are in stations.ts.
 
-const { box, limb, col, merge } = partKit;
+const { box, limb, merge } = partKit;
 type Part = THREE.BufferGeometry;
 
-const CONCRETE = 0xb9b3a7, CONCRETE_DARK = 0x8f8a80, POLE = 0x5b5f63, SIGN_BLUE = 0x1d4f91, BENCH = 0x7d5a3c;
-const SIGNAL_BODY = 0x1b1d1f, PLATFORM_EDGE = 0xe3c22b;
+const CONCRETE_DARK = 0x8f8a80, POLE = 0x5b5f63, SIGN_BLUE = 0x1d4f91, BENCH = 0x7d5a3c;
+const SIGNAL_BODY = 0x1b1d1f;
 const REGION = 400;
 
 /** green / amber / red timings (s) for a junction with two groups of approaches */
@@ -48,9 +48,9 @@ export class StreetFurniture {
   private zebras: { x: number; z: number; dx: number; dz: number; approach: number }[] = [];
   private lastNight = -1;
   /** for the debug overlay / tests */
-  stats = { stops: 0, shelters: 0, junctions: 0, heads: 0, platforms: 0 };
+  stats = { stops: 0, shelters: 0, junctions: 0, heads: 0 };
 
-  constructor(city: CityData, private graph: RoadGraph, private collision: Collision) {
+  constructor(city: CityData, private graph: RoadGraph, private collision: Collision, private tarmac: RoadIndex) {
     this.group.name = 'street-furniture';
     const regions = new Map<number, Part[]>();
     const put = (x: number, z: number, parts: Part[]) => {
@@ -62,8 +62,6 @@ export class StreetFurniture {
     const heads: THREE.Matrix4[] = [];
     this.buildSignals(city.signals ?? [], put, heads);
     this.buildBusStops(city.busStops ?? [], put);
-    this.buildBusStations(city.busStations ?? [], put);
-    this.buildPlatforms(city, put);
 
     const mat = vehicleMaterial();
     for (const parts of regions.values()) {
@@ -269,6 +267,7 @@ export class StreetFurniture {
 
   /** is this spot on a carriageway (say the other half of a divided road)? */
   private onCarriageway(x: number, z: number): boolean {
+    if (this.tarmac.on(x, z, 0.1)) return true;
     const g = this.graph;
     return g.edgesNear(x, z, 80).some((id) => {
       const e = g.edges[id], A = g.nodes[e.a];
@@ -308,7 +307,7 @@ export class StreetFurniture {
       if (!placed) {
         // just the sign by the kerb
         const off = e.w / 2 + 0.6, px = cx + lx * off, pz = cz + lz * off;
-        if (this.collision.pointBlocked(px, 0.5, pz)) continue;
+        if (this.collision.pointBlocked(px, 0.5, pz) || this.onCarriageway(px, pz)) continue;
         const h = Math.atan2(-lx, -lz);
         const m = new THREE.Matrix4().compose(new THREE.Vector3(px, 0, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h), new THREE.Vector3(1, 1, 1));
         put(px, pz, busSign(0, 0).map((p) => p.applyMatrix4(m)));
@@ -327,166 +326,6 @@ export class StreetFurniture {
     }
     return false;
   }
-
-  private buildBusStations(st: { n: string; x: number; z: number }[], put: (x: number, z: number, p: Part[]) => void) {
-    for (const s of st) {
-      const ne = this.nearestEdge(s.x, s.z, 80);
-      if (!ne) continue;
-      const e = this.graph.edges[ne.id];
-      // the canopy sits on the station's node, turned to line up with the nearest road
-      if (this.blockedBox(s.x, s.z, e.dx, e.dz, 9, 4)) continue;
-      const h = Math.atan2(e.dx, e.dz) + Math.PI / 2;
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(s.x, 0, s.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h), new THREE.Vector3(1, 1, 1));
-      put(s.x, s.z, busStationCanopy().map((p) => p.applyMatrix4(m)));
-      for (const px of [-8, -2.7, 2.7, 8]) for (const pz of [-2.6, 2.6]) {
-        const v = new THREE.Vector3(px, 0, pz).applyMatrix4(m);
-        this.collision.addCircle(v.x, v.z, 0.18, 4);
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- railway platforms
-
-  private buildPlatforms(city: CityData, put: (x: number, z: number, p: Part[]) => void) {
-    const rails = city.rails;
-    const stations = city.trains?.stations ?? [];
-    const HALF = 45; // platform half length (m)
-    const near = (x: number, z: number) => {
-      // every rail segment within reach, as (rail index, segment index, distance, t)
-      const out: { r: number; i: number; d: number; t: number }[] = [];
-      rails.forEach((p, r) => {
-        for (let i = 0; i < p.length / 2 - 1; i++) {
-          const ax = p[i * 2], az = p[i * 2 + 1], dx = p[i * 2 + 2] - ax, dz = p[i * 2 + 3] - az;
-          const l2 = dx * dx + dz * dz || 1;
-          const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
-          const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-          if (d < 90) out.push({ r, i, d, t });
-        }
-      });
-      return out.sort((a, b) => a.d - b.d);
-    };
-    const lines = [...rails, ...(city.trains?.routes ?? [])];
-    /** would a train passing here brush this spot? */
-    const onTrack = (x: number, z: number) => lines.some((p) => {
-      for (let i = 0; i + 3 < p.length; i += 2) {
-        const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
-        const t = THREE.MathUtils.clamp(((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-        if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < TRAIN_CAR_W / 2 + 0.1) return true;
-      }
-      return false;
-    });
-    for (const st of stations) {
-      const cand = near(st.x, st.z);
-      if (!cand.length) continue;
-      const c0 = cand[0], p = rails[c0.r];
-      const ax = p[c0.i * 2], az = p[c0.i * 2 + 1];
-      let dx = p[c0.i * 2 + 2] - ax, dz = p[c0.i * 2 + 3] - az;
-      const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-      const cx = ax + dx * L * c0.t, cz = az + dz * L * c0.t;
-      const nx = dz, nz = -dx;
-      // other tracks alongside: their offsets across the line
-      let lo = 0, hi = 0;
-      for (const c of cand) {
-        const q = rails[c.r];
-        const qx = q[c.i * 2] + (q[c.i * 2 + 2] - q[c.i * 2]) * c.t, qz = q[c.i * 2 + 1] + (q[c.i * 2 + 3] - q[c.i * 2 + 1]) * c.t;
-        const along = (qx - cx) * dx + (qz - cz) * dz, across = (qx - cx) * nx + (qz - cz) * nz;
-        if (Math.abs(along) > 30 || Math.abs(across) > 14) continue;
-        // only tracks running the same way
-        const ex = q[c.i * 2 + 2] - q[c.i * 2], ez = q[c.i * 2 + 3] - q[c.i * 2 + 1];
-        if (Math.abs((ex * dx + ez * dz) / (Math.hypot(ex, ez) || 1)) < 0.9) continue;
-        lo = Math.min(lo, across); hi = Math.max(hi, across);
-      }
-      const inner = TRAIN_CAR_W / 2 + 0.15, depth = 4.2;
-      let boardDone = false;
-      for (const side of [1, -1]) {
-        const base = (side > 0 ? hi : -lo) + inner;
-        // follow the track's polyline for the platform's length
-        const all = sampleAlong(p, c0.i, c0.t, -HALF, HALF, 5);
-        // the longest stretch clear of roads and of every track, stepping outwards past a track in the way
-        let o1 = base, pts: typeof all = [];
-        for (let o = base; o <= base + 9 && pts.length < all.length; o += 0.5) {
-          let run: typeof all = [];
-          for (const q of all) {
-            const clear = [0, 0.33, 0.67, 1].every((u) => {
-              const x = q.x + q.nx * (o + depth * u) * side, z = q.z + q.nz * (o + depth * u) * side;
-              return !this.onCarriageway(x, z) && !onTrack(x, z);
-            });
-            if (clear) run.push(q); else run = [];
-            if (run.length > pts.length) { pts = run.slice(); o1 = o; }
-          }
-        }
-        if (pts.length < 6) continue; // no room for even 25 m
-        const o2 = o1 + depth;
-        const ring: number[] = [];
-        for (const q of pts) ring.push(q.x + q.nx * o1 * side, q.z + q.nz * o1 * side);
-        for (let k = pts.length - 1; k >= 0; k--) ring.push(pts[k].x + pts[k].nx * o2 * side, pts[k].z + pts[k].nz * o2 * side);
-        const c = pts[pts.length >> 1];
-        if (this.collision.pointBlocked(c.x + c.nx * (o1 + depth / 2) * side, 0.5, c.z + c.nz * (o1 + depth / 2) * side)) continue;
-        const parts: Part[] = [];
-        parts.push(prism(ring, 0, 0.95, CONCRETE));
-        // yellow safety line along the edge
-        const edge: number[] = [];
-        for (const q of pts) edge.push(q.x + q.nx * (o1 + 0.35) * side, q.z + q.nz * (o1 + 0.35) * side);
-        for (let k = pts.length - 1; k >= 0; k--) edge.push(pts[k].x + pts[k].nx * (o1 + 0.5) * side, pts[k].z + pts[k].nz * (o1 + 0.5) * side);
-        parts.push(prism(edge, 0.95, 0.955, PLATFORM_EDGE));
-        // canopy over the middle with posts, benches under it
-        const mid = pts.filter((q) => Math.abs(q.s) <= 26);
-        const roof: number[] = [];
-        for (const q of mid) roof.push(q.x + q.nx * (o1 + 0.5) * side, q.z + q.nz * (o1 + 0.5) * side);
-        for (let k = mid.length - 1; k >= 0; k--) roof.push(mid[k].x + mid[k].nx * (o2 - 0.2) * side, mid[k].z + mid[k].nz * (o2 - 0.2) * side);
-        if (mid.length > 1) parts.push(prism(roof, 4.1, 4.25, 0x7a3b2e));
-        for (const q of mid) {
-          if (Math.round(q.s) % 10 !== 0) continue;
-          const px = q.x + q.nx * (o1 + 2.6) * side, pz = q.z + q.nz * (o1 + 2.6) * side;
-          parts.push(limb([px, 0.95, pz], [px, 4.12, pz], 0.09, 0x5d6166));
-          if (Math.round(q.s) % 20 === 0 && Math.abs(q.s) > 2) {
-            const bx = q.x + q.nx * (o1 + 3.3) * side, bz = q.z + q.nz * (o1 + 3.3) * side;
-            const h = Math.atan2(q.nx * side, q.nz * side);
-            parts.push(...bench().map((g) => g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(bx, 0.95, bz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h + Math.PI), new THREE.Vector3(1, 1, 1)))));
-          }
-          this.collision.addCircle(px, pz, 0.12, 4.2);
-        }
-        put(cx, cz, parts);
-        this.collision.addPolygon(ring, undefined, 0.95);
-        this.stats.platforms++;
-        // station name board at the middle of the platform
-        const q = pts.find((u) => Math.abs(u.s) < 3) ?? pts[Math.floor(pts.length / 2)];
-        const bx = q.x + q.nx * (o1 + 1.6) * side, bz = q.z + q.nz * (o1 + 1.6) * side;
-        const h = Math.atan2(q.dx, q.dz) + Math.PI / 2;
-        this.group.add(nameBoard(st.n, bx, bz, h));
-        boardDone = true;
-      }
-      void boardDone;
-    }
-  }
-}
-
-/** points every `step` m along polyline p, from `from` to `to` metres either side of (segment i, t) */
-function sampleAlong(p: Flat, i0: number, t0: number, from: number, to: number, step: number) {
-  const n = p.length / 2;
-  const segLen = (i: number) => Math.hypot(p[i * 2 + 2] - p[i * 2], p[i * 2 + 3] - p[i * 2 + 1]);
-  const out: { x: number; z: number; nx: number; nz: number; dx: number; dz: number; s: number }[] = [];
-  for (let s = from; s <= to + 1e-6; s += step) {
-    let i = i0, t = t0 * segLen(i0) + s; // distance into segment i
-    while (t < 0 && i > 0) { i--; t += segLen(i); }
-    while (t > segLen(i) && i < n - 2) { t -= segLen(i); i++; }
-    const L = segLen(i) || 1;
-    const dx = (p[i * 2 + 2] - p[i * 2]) / L, dz = (p[i * 2 + 3] - p[i * 2 + 1]) / L;
-    out.push({ x: p[i * 2] + dx * t, z: p[i * 2 + 1] + dz * t, nx: dz, nz: -dx, dx, dz, s });
-  }
-  return out;
-}
-
-/** a flat ring (x, z pairs) raised from y0 to y1 */
-function prism(ring: number[], y0: number, y1: number, hex: number): Part {
-  const shape = new THREE.Shape();
-  shape.moveTo(ring[0], -ring[1]);
-  for (let i = 2; i < ring.length; i += 2) shape.lineTo(ring[i], -ring[i + 1]);
-  shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 });
-  g.rotateX(-Math.PI / 2); // shape y (= -z) -> world -z... extrusion -> +y
-  g.translate(0, y0, 0);
-  return col(g, hex);
 }
 
 function signalPole(): Part[] {
@@ -530,46 +369,4 @@ function busShelter(r: number): Part[] {
     ...busSign(2.55, 0.85),
     box(1.6, 0.6, 0.03, -0.6, 1.5, -0.67, 0x2f6d9e), // poster panel
   ];
-}
-
-/** a bus stand: a long canopy on posts with benches (local x along the bays) */
-function busStationCanopy(): Part[] {
-  const out: Part[] = [box(17.5, 0.15, 6.4, 0, 0.075, 0, CONCRETE_DARK), box(18.2, 0.22, 7.0, 0, 4.1, 0, 0x6e7a80, 0.05)];
-  for (const px of [-8, -2.7, 2.7, 8]) for (const pz of [-2.6, 2.6]) out.push(limb([px, 0.15, pz], [px, 4.0, pz], 0.12, POLE));
-  for (const px of [-5.3, 0, 5.3]) out.push(...bench().map((g) => g.translate(px, 0.15, 0)));
-  out.push(...busSign(8.6, 3.0));
-  return out;
-}
-
-/** station name board on two legs, with the name painted on a canvas */
-function nameBoard(name: string, x: number, z: number, h: number) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f4f1e6'; ctx.fillRect(0, 0, 512, 128);
-  ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, 502, 118);
-  ctx.fillStyle = '#1b1b1b';
-  let size = 64;
-  ctx.font = `bold ${size}px sans-serif`;
-  while (ctx.measureText(name).width > 470 && size > 20) { size -= 4; ctx.font = `bold ${size}px sans-serif`; }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(name, 256, 68);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  const g = new THREE.Group();
-  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
-  const frame = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6 });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.7, 0.06), [frame, frame, frame, frame, face, face]);
-  board.position.y = 0.95 + 2.3;
-  board.castShadow = true;
-  g.add(board);
-  for (const s of [1, -1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6), frame);
-    leg.position.set(s * 1.25, 0.95 + 1.0, 0);
-    g.add(leg);
-  }
-  g.position.set(x, 0, z);
-  g.rotation.y = h;
-  return g;
 }

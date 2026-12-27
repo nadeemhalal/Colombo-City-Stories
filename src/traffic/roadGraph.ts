@@ -27,10 +27,20 @@ export interface GraphOptions {
   ignoreOneway?: boolean;
 }
 
+/** past the city limits, a little inside the edge of the map */
+export const beyond = (B: CityData['bounds'], x: number, z: number) => x < B.minX + LIMIT || x > B.maxX - LIMIT || z < B.minZ + LIMIT || z > B.maxZ - LIMIT;
+export const LIMIT = 14;
+
 /** Directed road graph built from the road polylines. Ways connect where they share a vertex. */
 export class RoadGraph {
   nodes: GNode[] = [];
   edges: GEdge[] = [];
+  /** edges that lead somewhere: down the others there is nothing but dead ends */
+  live: Uint8Array;
+  /** edges beyond the city limits, which are closed (see src/world/cityLimits.ts) */
+  shut: Uint8Array;
+  /** every edge that ends at each node */
+  into: number[][];
   private grid = new Map<number, number[]>();
   private static CELL = 100;
 
@@ -65,6 +75,21 @@ export class RoadGraph {
         if (o !== 1) this.addEdge({ ...base, a: b, b: a, dx: -dx / len, dz: -dz / len });
       }
     }
+    const B = city.bounds;
+    this.into = this.nodes.map(() => []);
+    this.edges.forEach((e, id) => this.into[e.b].push(id));
+    // take away whatever leads only to dead ends, from the ends backwards
+    this.live = new Uint8Array(this.edges.length).fill(1);
+    this.shut = Uint8Array.from(this.edges, (e) => ([e.a, e.b].some((n) => beyond(B, this.nodes[n].x, this.nodes[n].z)) ? 1 : 0));
+    const goesOn = (id: number) => { const e = this.edges[id]; return this.nodes[e.b].out.some((o) => this.live[o] && this.edges[o].b !== e.a); };
+    this.shut.forEach((s, id) => { if (s) this.live[id] = 0; });
+    const look = this.edges.map((_, id) => id);
+    while (look.length) {
+      const id = look.pop()!;
+      if (!this.live[id] || goesOn(id)) continue;
+      this.live[id] = 0;
+      look.push(...this.into[this.edges[id].a]);
+    }
   }
 
   private addEdge(e: GEdge) {
@@ -94,10 +119,10 @@ export class RoadGraph {
     return out;
   }
 
-  /** Pick the next edge at the end of `from`; avoids U-turns unless it's a dead end. */
+  /** Pick the next edge at the end of `from`; keeps out of dead ends, and only turns round at the end of one. -1 where the map ends. */
   next(from: number, rand: () => number, preferMajor = false): number {
     const e = this.edges[from];
-    const outs = this.nodes[e.b].out.filter((id) => this.edges[id].b !== e.a);
+    const every = this.nodes[e.b].out.filter((id) => this.edges[id].b !== e.a), on = every.filter((id) => this.live[id]), outs = on.length ? on : every;
     if (!outs.length) {
       const back = this.nodes[e.b].out;
       return back.length ? back[0] : -1;

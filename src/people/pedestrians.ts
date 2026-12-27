@@ -4,6 +4,7 @@ import { RoadGraph } from '../traffic/roadGraph';
 import type { Box, Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
+import type { Sight } from '../world/sight';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
 import { dress, kidLook, looks, soloLook, visitorKid, type Kind, type Look } from './looks';
 
@@ -56,7 +57,24 @@ interface Ped {
   post: Post | null;
   /** a part in the story: goes where the story says */
   actor: Actor | null;
+  /** how fast they really moved last frame, and where they were */
+  mx: number; mz: number; lx: number; lz: number;
+  /** stepping aside for somebody: -1 right .. 1 left; and how long they have been held up */
+  dodge: number; heldT: number;
+  /** walking in single file for a moment, so that others can pass */
+  tuckT: number;
+  /** stopped to chat with somebody they met, and time until they would again */
+  chat: number; chatT: number; metT: number;
+  /** stopped to look at something that happened */
+  watchT: number; wx: number; wz: number;
+  /** waiting for a bus, and time until they next think of it */
+  busT: number; busC: number;
+  /** one of those who wait on platforms and at bus stands: the place they have, if any */
+  waiter: boolean; spot: Spot | null;
 }
+
+/** somewhere to wait for a train or a bus */
+export interface Spot { x: number; z: number; y: number; h: number; sit?: boolean; taken?: boolean; cool?: number }
 
 /** somebody in the story. Only out while `on`. */
 export interface Actor {
@@ -90,7 +108,11 @@ interface Layer {
   occ: Int32Array;
   n: number; dirty: boolean;
 }
-const SPAWN_MIN = 25, SPAWN_MAX = 170, DESPAWN = 210;
+const SPAWN_MIN = 14, SPAWN_MAX = 175, DESPAWN = 210;
+/** somebody further off than this is too small to be seen coming or going */
+const FAR = 150;
+/** how many wait on platforms and at bus stands near the player */
+const WAITERS = 30;
 const PAVE_Y = 0.04;
 const R = 0.3;
 const WALK_CLASSES = ['trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service', 'footway'];
@@ -198,6 +220,8 @@ export class Pedestrians {
     for (let k = 0; k < 2; k++) pair(looks.elder(rand, false), looks.elder(rand, true));
     for (let k = 0; k < 3; k++) pair(rand() < 0.5 ? looks.officeMan(rand) : looks.officeWoman(rand), rand() < 0.5 ? looks.officeMan(rand) : looks.officeWoman(rand));
     while (adults > 0) take([{ look: soloLook(rand), kid: false, ox: 0, oz: 0 }]);
+    const waiters: Look[] = [];
+    for (let k = 0; k < WAITERS; k++) { const l = soloLook(rand); dress(rand, l, false); waiters.push(l); }
 
     // ---- palette of every colour used, in a float texture the shader indexes
     const palette: number[] = [], palIndex = new Map<number, number>();
@@ -214,7 +238,7 @@ export class Pedestrians {
       const slow = Math.min(...g.map((m) => m.look.speed));
       g.forEach((m, j) => {
         const mesh = m.kid ? 1 : 0;
-        const ped: Ped = { way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
+        const ped: Ped = { mx: 0, mz: 0, lx: 0, lz: 0, dodge: 0, heldT: 0, tuckT: 0, chat: -1, chatT: 0, metT: rand() * 40, watchT: 0, wx: 0, wz: 0, busT: 0, busC: rand() * 30, waiter: false, spot: null, way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
           phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
           gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school), kind: m.look.kind, fem: m.look.fem > 0, talk: false, post: null, actor: null };
@@ -235,6 +259,12 @@ export class Pedestrians {
         scale: look.height / 1.73, girth: look.girth, kind: look.kind, fem: look.fem > 0, post: null };
       p.actor = { id, look, on: false, tx: 0, tz: 0, heading: 0, speed: 1.4, watch: false, safe: false, held: false, ped: p };
       this.cast.set(id, p.actor);
+      this.peds.push(p);
+      perMesh[0].push({ look, ped: p });
+    });
+    waiters.forEach((look, k) => {
+      const p: Ped = { ...this.peds[0], way: [], followers: [], mesh: 0, inst: perMesh[0].length, edge: -1, leader: -1, gid: 30000 + k, kid: false, school: false, fare: 0,
+        scale: look.height / 1.73, girth: look.girth, kind: look.kind, fem: look.fem > 0, post: null, actor: null, waiter: true };
       this.peds.push(p);
       perMesh[0].push({ look, ped: p });
     });
@@ -278,7 +308,7 @@ export class Pedestrians {
         geo.setAttribute('aAnim', L.anim);
         const mesh = new THREE.InstancedMesh(geo, mat, n);
         mesh.customDepthMaterial = depth;
-        mesh.castShadow = level < DETAIL_LEVELS - 1; // far away, a person's shadow is a few pixels
+        mesh.castShadow = true; // far ones too, or their shadows would come and go as you walk
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         mesh.count = 0;
@@ -288,7 +318,7 @@ export class Pedestrians {
       }
       this.layers.push(layers);
     });
-    for (const p of this.peds) if (p.leader < 0 && !p.post && !p.actor) this.spawn(p, start, 4, SPAWN_MAX);
+    for (const p of this.peds) if (p.leader < 0 && !p.post && !p.actor && !p.waiter) this.spawn(p, start, 4, SPAWN_MAX);
   }
 
   private forget(p: Ped) { p.way.length = 0; p.then = null; p.crossing = false; p.kerbT = 0; }
@@ -374,7 +404,7 @@ export class Pedestrians {
   /** choose the next street at the end of this one and work out how to walk there: round the corner, or over the side road */
   private planCorner(p: Ped): boolean {
     for (let k = 0; k < 5; k++) {
-      if (!this.tryCorner(p, k === 4 || rand() < 0.06)) return false;
+      if (!this.tryCorner(p, k === 4)) return false;
       // nobody waits in the middle of a road, or carries on along it
       if (!(p.then && this.onRoad(p.then.edge, p.then.side)) && !p.way.some((w, i) => (w.gate || i === p.way.length - 1) && this.roadAt(w.x, w.z))) return true;
       if (k < 4) this.forget(p);
@@ -390,6 +420,7 @@ export class Pedestrians {
       if (back !== undefined) { p.edge = back; p.side = -p.side; p.s = g.edges[back].len - p.s; return true; }
     }
     let nxt = g.next(p.edge, rand);
+    if (nxt < 0) return !turnBack && this.tryCorner(p, true); // the edge of the map
     for (let k = 0; k < 6 && nxt >= 0 && this.onRoad(nxt, 1) && this.onRoad(nxt, -1); k++) nxt = g.next(p.edge, rand);
     if (nxt < 0) return false;
     const f = g.edges[nxt], N = g.nodes[e.b];
@@ -467,10 +498,136 @@ export class Pedestrians {
   private step(p: Ped, x: number, z: number, v: number, dt: number): number {
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     if (d < 1e-3) return 0;
+    let ux = dx / d, uz = dz / d;
+    if (!p.actor && Math.abs(p.x - this.me.x) < 90 && Math.abs(p.z - this.me.z) < 90) {
+      v *= this.giveWay(p, ux, uz, v, dt);
+      const k = p.dodge * Math.min(1, d / 0.6);
+      if (Math.abs(k) > 0.02) { const nx = ux + uz * k, nz = uz - ux * k, l = Math.hypot(nx, nz); ux = nx / l; uz = nz / l; }
+    }
+    // nobody slides sideways: turn first, then walk
+    const h = Math.atan2(ux, uz);
+    if (!p.actor) v *= THREE.MathUtils.clamp(0.35 + 0.65 * Math.cos(h - p.heading), 0.15, 1);
     const m = Math.min(d, v * dt);
-    p.x += (dx / d) * m; p.z += (dz / d) * m;
-    if (d > 0.05) this.face(p, Math.atan2(dx, dz), 7 * dt);
-    return d - m;
+    p.x += ux * m; p.z += uz * m;
+    if (d > 0.05) this.face(p, h, 7 * dt);
+    return Math.hypot(x - p.x, z - p.z);
+  }
+
+  /** what the player sees (set by main) */
+  sight: Sight | null = null;
+  /** where bus stops are (set by main) */
+  busStops: { x: number; z: number }[] = [];
+  private me = { x: 0, z: 0, r: 0, mx: 0, mz: 0 };
+
+  /**
+   * Look a few steps ahead: whoever is in the way there is passed on the free side, and people coming towards
+   * each other both keep left. Sets how far to step aside (p.dodge) and returns how much to slow down (0 to 1).
+   */
+  private giveWay(p: Ped, ux: number, uz: number, v: number, dt: number): number {
+    let push = 0, slow = 1;
+    const i = this.now;
+    const meet = (x: number, z: number, mx: number, mz: number, room: number, q: Ped | null, j: number) => {
+      const rx = x - p.x, rz = z - p.z, ahead = rx * ux + rz * uz;
+      if (ahead <= 0 || ahead > 5) return;
+      const along = mx * ux + mz * uz, closing = v - along;
+      if (closing < 0.12) return;
+      const t = ahead / closing;
+      if (t > 3) return;
+      // to our left when we meet
+      const side = rx * uz - rz * ux + (mx * uz - mz * ux) * t;
+      if (Math.abs(side) > room) return;
+      const soon = 1 - t / 3, coming = along < -0.2;
+      push += (Math.abs(side) > (coming ? 0.3 : 0.04) ? -Math.sign(side) : 1) * (0.35 + soon) * (1.15 - (0.5 * Math.abs(side)) / room);
+      if (coming && p.followers.length) p.tuckT = 1.6;
+      // right in front already: let the other one go first, unless they are standing
+      if (ahead < 0.85 && Math.abs(rx * uz - rz * ux) < 0.4) slow = Math.min(slow, q && Math.hypot(mx, mz) > 0.3 && j < i ? 0.25 : 0.6);
+      if (q && coming && ahead < 2.4) this.greet(p, i, q, j);
+    };
+    const cx = Math.floor(p.x / 4), cz = Math.floor(p.z / 4);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const c = this.hash.get((cx + a + 8000) * 16000 + cz + b + 8000);
+      if (c) for (const j of c) {
+        const q = this.peds[j];
+        if (q === p || q.edge < 0 || (p.gid >= 0 && q.gid === p.gid)) continue;
+        meet(q.x, q.z, q.mx, q.mz, q.downT > 0 ? 1.1 : 0.72, q, j);
+      }
+    }
+    if (this.me.r > 0) meet(this.me.x, this.me.z, this.me.mx, this.me.mz, this.me.r + 0.42, null, -1);
+    push = THREE.MathUtils.clamp(push, -1.1, 1.1);
+    // not into the road or a wall: the other side then, or wait
+    if (Math.abs(push) > 0.05) {
+      const free = (k: number) => { const x = p.x + ux * 0.7 + uz * k, z = p.z + uz * 0.7 - ux * k; return (p.crossing || !this.onTarmac(x, z)) && !this.collision.pointBlocked(x, 0.5, z); };
+      if (!free(Math.sign(push) * 0.65)) { if (free(-Math.sign(push) * 0.65)) push = -push; else { push = 0; slow = Math.min(slow, 0.5); } }
+    }
+    p.dodge += (push - p.dodge) * Math.min(1, (push ? 6 : 2.2) * dt);
+    // held up for a while: go round, whichever way
+    p.heldT = slow < 0.5 ? p.heldT + dt : Math.max(0, p.heldT - dt);
+    return p.heldT > 1.2 ? 0.8 : slow;
+  }
+  private now = 0;
+
+  /** two people meet: once in a while they know each other */
+  private greet(p: Ped, i: number, q: Ped, j: number) {
+    const ok = (a: Ped) => a.metT <= 0 && a.gid < 0 && !a.kid && !a.actor && !a.post && !a.fare && !a.crossing && !a.way.length && a.runT <= 0 && a.fleeT <= 0 && a.downT <= 0 && !a.talk && a.busT <= 0 && a.chatT <= 0;
+    if (!ok(p) || !ok(q)) return;
+    p.metT = q.metT = 20;
+    if (rand() > 0.12 || this.onTarmac(p.x, p.z) || this.onTarmac(q.x, q.z)) return;
+    p.chat = j; q.chat = i;
+    p.chatT = q.chatT = 8 + rand() * 16;
+    p.metT = q.metT = 150;
+  }
+
+  /** something bad has happened: the nearest run, those further off stop and stare */
+  alarm(x: number, z: number) {
+    for (const p of this.peds) {
+      if (p.edge < 0 || p.post || p.actor || p.waiter || p.fare || p.downT > 0 || p.runT > 0 || p.crossing || p.leader >= 0) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d > 20) continue;
+      p.chatT = p.idleT = p.busT = 0;
+      if (d < 6.5) { if (this.reattach(p, x, z)) p.runT = 4 + rand() * 3; }
+      else if (rand() < 0.7) { p.watchT = 3 + rand() * 5; p.wx = x; p.wz = z; }
+    }
+  }
+
+  // ---------------------------------------------------------------- waiting for trains and buses
+
+  /** places on platforms and at bus stands (set by main) */
+  setSpots(l: Spot[]) { this.waits = l; }
+  private waits: Spot[] = [];
+  private waitT = 0;
+  /** fill the places near the player, out of their sight */
+  private seat(player: THREE.Vector3, jumped: boolean, share: number) {
+    for (const s of this.waits) if (s.cool) s.cool = Math.max(0, s.cool - 0.5);
+    for (const p of this.peds) if (p.waiter && p.spot && p.edge >= 0) {
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d > DESPAWN || (jumped && d > 120)) { p.spot.taken = false; p.spot = null; p.edge = -1; }
+    }
+    const idle = this.peds.filter((p) => p.waiter && p.edge < 0 && p.fare !== 2);
+    this.waits.forEach((s, i) => {
+      if (!idle.length || s.taken || s.cool || ((i * 7919) % 100) / 100 > share * 1.3) return;
+      const d = Math.hypot(s.x - player.x, s.z - player.z);
+      if (d > SPAWN_MAX || (!jumped && this.sight?.sees(s.x, s.z, 1, FAR))) return;
+      const p = idle.pop()!;
+      s.taken = true;
+      Object.assign(p, { spot: s, x: s.x, z: s.z, heading: s.h, edge: 0, amp: 0, reach: 0, bend: 0, fall: 0, downT: 0, fare: 0, talk: false, runT: 0, fleeT: 0, crossing: false });
+    });
+  }
+  private wait(p: Ped, i: number, dt: number, player: THREE.Vector3) {
+    const s = p.spot!;
+    p.amp = Math.max(0, p.amp - dt * 4);
+    if (s.sit) { p.reach = 20; p.sy = s.y + 0.53 - HIP_Y * p.scale; p.heading = s.h; return; }
+    p.sy = s.y;
+    p.reach = p.talk ? Math.max(0, 0.22 * Math.sin(this.time * 2.3 + i)) : 0;
+    this.face(p, p.talk ? Math.atan2(player.x - p.x, player.z - p.z) : s.h + 0.7 * Math.sin(this.time * 0.11 + i * 2.1) * Math.sin(this.time * 0.043 + i), 2.5 * dt);
+  }
+  /** a train has opened its doors: those waiting near one walk to it and get on */
+  boardTrain(doors: { x: number; z: number }[]) {
+    for (const p of this.peds) {
+      if (!p.waiter || !p.spot || p.edge < 0 || p.fare || p.talk || rand() < 0.25) continue;
+      let best = 9, to: { x: number; z: number } | null = null;
+      for (const q of doors) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < best) { best = d; to = q; } }
+      if (to) { p.fare = 4; p.fx = to.x; p.fz = to.z; p.reach = 0; p.sy = p.spot.y; }
+    }
   }
 
   private face(p: Ped, h: number, k: number) {
@@ -592,14 +749,14 @@ export class Pedestrians {
     return out;
   }
 
-  private spawn(p: Ped, around: THREE.Vector3, minD: number, maxD: number, view?: THREE.Vector3) {
+  private spawn(p: Ped, around: THREE.Vector3, minD: number, maxD: number, hide = false) {
     const g = this.graph;
     const cand = g.edgesNear(around.x, around.z, maxD);
     const t = { x: 0, z: 0 };
     for (let tries = 0; tries < 10 && cand.length; tries++) {
       const id = cand[Math.floor(rand() * cand.length)];
       const e = g.edges[id];
-      if (e.len < 4) continue;
+      if (e.len < 4 || !g.live[id]) continue;
       p.edge = id;
       p.s = rand() * e.len;
       p.side = rand() < 0.5 ? 1 : -1;
@@ -607,9 +764,9 @@ export class Pedestrians {
       this.target(p, t);
       const d = Math.hypot(t.x - around.x, t.z - around.z);
       if (d < minD || d > maxD) continue;
-      if (view && d < 120 && ((t.x - around.x) * view.x + (t.z - around.z) * view.z) / d > 0.3) continue;
       if (this.onRoad(id, p.side) || this.roadAt(t.x, t.z) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
-      p.x = t.x; p.z = t.z;
+      if (hide && this.sight?.sees(t.x, t.z, p.followers.length ? 1.6 : 0.8, FAR)) continue;
+      p.x = p.lx = t.x; p.z = p.lz = t.z; p.mx = p.mz = p.dodge = p.chatT = p.watchT = p.busT = 0;
       this.forget(p);
       p.heading = Math.atan2(e.dx, e.dz);
       p.speed = (1.05 + rand() * 0.35) * p.speedMul;
@@ -629,6 +786,7 @@ export class Pedestrians {
       if (f.detached && f.edge >= 0 && Math.hypot(f.x - player.x, f.z - player.z) < 60) continue;
       this.slot(f, L, t);
       f.x = t.x; f.z = t.z; f.heading = L.heading; f.edge = L.edge; f.side = L.side;
+      f.lx = f.x; f.lz = f.z; f.mx = f.mz = 0;
       f.detached = false; f.downT = 0; f.fall = 0; f.runT = 0; f.fleeT = 0; f.idleT = 0; f.bend = 0; f.reach = 0;
     }
   }
@@ -636,6 +794,12 @@ export class Pedestrians {
   /** where a companion walks: beside or a little ahead of the leader, turned with them */
   private slot(f: Ped, L: Ped, out: { x: number; z: number }) {
     const c = Math.cos(L.heading), sn = Math.sin(L.heading);
+    if (L.tuckT > 0) {
+      // somebody is coming the other way: one behind the other until they are past
+      const back = 0.8 * (1 + L.followers.findIndex((k) => this.peds[k] === f));
+      out.x = L.x - sn * back; out.z = L.z - c * back;
+      return out;
+    }
     out.x = L.x + c * f.ox + sn * f.oz;
     out.z = L.z - sn * f.ox + c * f.oz;
     if (this.collision.pointBlocked(out.x, 0.5, out.z) || (!L.crossing && !this.onTarmac(L.x, L.z) && this.onTarmac(out.x, out.z))) {
@@ -660,7 +824,8 @@ export class Pedestrians {
       if (d > 1e-4) { f.x += ((t.x - f.x) / d) * m; f.z += ((t.z - f.z) / d) * m; }
     }
     const mx = f.x - ox, mz = f.z - oz, v = Math.hypot(mx, mz) / Math.max(dt, 1e-3);
-    let want = v > 0.3 ? Math.atan2(mx, mz) : L.heading;
+    // standing about, they turn to each other
+    let want = v > 0.3 ? Math.atan2(mx, mz) : L.idleT > 0 && d < 0.5 ? Math.atan2(L.x - f.x, L.z - f.z) : L.heading;
     let dh = want - f.heading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     f.heading += dh * Math.min(1, 6 * dt);
@@ -674,9 +839,10 @@ export class Pedestrians {
   dropAt(x: number, z: number, fromX: number, fromZ: number) {
     let best: Ped | null = null, bd = -1;
     for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0 || p.gid >= 0 || p.fare) continue;
-      const d = Math.hypot(p.x - x, p.z - z);
-      if (d > bd) { bd = d; best = p; }
+      if (p.downT > 0 || p.gid >= 0 || p.fare) continue;
+      // somebody who isn't out at the moment, or else the furthest away
+      const d = p.edge < 0 ? 1e6 : Math.hypot(p.x - x, p.z - z);
+      if (d > bd && (d === 1e6 || !this.sight?.sees(p.x, p.z, 0.8, FAR))) { bd = d; best = p; }
     }
     if (!best) return;
     const p = best;
@@ -795,11 +961,11 @@ export class Pedestrians {
   // ---------------------------------------------------------------- bus passengers
 
   /** up to n people waiting at a bus stop; only those out of sight of the player are moved there */
-  waitForBus(x: number, z: number, dx: number, dz: number, n: number, px: number, pz: number): number[] {
+  waitForBus(x: number, z: number, dx: number, dz: number, n: number): number[] {
     const out: number[] = [];
     for (let i = 0; i < this.peds.length && out.length < n; i++) {
       const p = this.peds[(i * 37 + 11) % this.peds.length];
-      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.fare || Math.hypot(p.x - px, p.z - pz) < 70) continue;
+      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.fare || this.sight?.sees(p.x, p.z, 0.8, FAR)) continue;
       const k = out.length;
       // along the kerb, on the pavement to the left of the road
       p.x = x + dx * (k * 0.8 - 1.4) + dz * (2.6 + (k % 2) * 0.5); p.z = z + dz * (k * 0.8 - 1.4) - dx * (2.6 + (k % 2) * 0.5);
@@ -824,10 +990,11 @@ export class Pedestrians {
   }
   private forBus(p: Ped, dt: number) {
     p.reach = 0; p.phase += dt * (p.fare === 4 ? 6 : 0);
+    p.busT = 0;
     p.amp += ((p.fare === 4 ? 0.65 : 0) - p.amp) * Math.min(1, 8 * dt);
     if (p.fare !== 4) return;
     const dx = p.fx - p.x, dz = p.fz - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.35) { p.fare = 0; p.edge = -1; p.fx = p.fz = 0; return; }
+    if (d < 0.35) { p.fare = 0; p.edge = -1; p.fx = p.fz = 0; if (p.spot) { p.spot.taken = false; p.spot.cool = 50 + rand() * 60; p.spot = null; } return; }
     p.heading = Math.atan2(dx, dz); p.x += (dx / d) * 1.9 * dt; p.z += (dz / d) * 1.9 * dt;
   }
 
@@ -857,7 +1024,7 @@ export class Pedestrians {
   nearTalk(x: number, z: number, facing: number): number {
     let best = -1, bs = Infinity;
     this.peds.forEach((p, i) => {
-      if (p.edge < 0 || p.actor || p.mesh !== 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.crossing || (p.leader >= 0 && this.peds[p.leader].crossing)) return;
+      if (p.edge < 0 || p.actor || p.mesh !== 0 || p.spot?.sit || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.crossing || (p.leader >= 0 && this.peds[p.leader].crossing)) return;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
       if (d > (p.post ? 3 : 2.1)) return;
       const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
@@ -878,7 +1045,7 @@ export class Pedestrians {
 
   /** collision circles for the player and the traffic */
   circles(out: Circle[] = []): Circle[] {
-    for (const p of this.peds) if (p.edge >= 0) out.push({ x: p.x, z: p.z, r: R * p.scale });
+    for (const p of this.peds) if (p.edge >= 0) out.push({ x: p.x, z: p.z, r: R * p.scale, y: p.spot ? p.spot.y : 0 });
     return out;
   }
 
@@ -894,7 +1061,7 @@ export class Pedestrians {
   hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number): number {
     let n = 0;
     for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0 || p.post || p.actor?.safe) continue;
+      if (p.edge < 0 || p.downT > 0 || p.post || p.waiter || p.actor?.safe) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz > (radius + R) * (radius + R)) continue;
       let ax = p.x - fromX, az = p.z - fromZ;
@@ -916,14 +1083,20 @@ export class Pedestrians {
       }
       n++;
     }
+    if (n) this.alarm(x, z);
     return n;
   }
 
-  update(dt: number, player: THREE.Vector3, playerR: number, view: THREE.Vector3, threat: Threat | null, density = 1, solids: Circle[] = [], camera?: THREE.Camera, traffic?: Traffic) {
+  update(dt: number, player: THREE.Vector3, playerR: number, threat: Threat | null, density = 1, solids: Circle[] = [], camera?: THREE.Camera, traffic?: Traffic) {
     if (player.y > 3) playerR = -1; // overhead: nobody has to step aside
     const g = this.graph;
     const active = Math.round(COUNT * density);
     setPeopleTime(this.time += dt);
+    const me = this.me, moved = Math.hypot(player.x - me.x, player.z - me.z), jumped = moved > 60;
+    me.mx = jumped || dt <= 0 ? 0 : (player.x - me.x) / dt; me.mz = jumped || dt <= 0 ? 0 : (player.z - me.z) / dt;
+    me.x = player.x; me.z = player.z; me.r = playerR;
+    let births = 0;
+    if ((this.waitT -= dt) <= 0 || jumped) { this.waitT = 0.5; this.seat(player, jumped, density); }
     const t = { x: 0, z: 0 };
 
     this.hash.clear();
@@ -941,6 +1114,9 @@ export class Pedestrians {
       if (p.fare === 2) return; // in the player's tuk-tuk
       if (p.fare === 1 && p.downT <= 0 && p.edge >= 0) { this.waitForRide(p, dt); return; }
       if (p.fare >= 3 && p.downT <= 0 && p.edge >= 0) { this.forBus(p, dt); return; }
+      if (p.waiter) { if (p.edge >= 0 && p.spot) this.wait(p, i, dt, player); return; }
+      this.now = i;
+      p.metT -= dt; p.tuckT -= dt; p.busC -= dt;
       if (p.actor) {
         const a = p.actor;
         if (!a.on) { p.edge = -1; p.downT = p.fall = 0; return; }
@@ -975,8 +1151,7 @@ export class Pedestrians {
       const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active && (p.school ? h >= 6.5 && h < 17 : !p.kid || (h >= 6.5 && h < 21));
       if (!wanted) {
         // they leave once nobody is looking
-        const ax = p.x - player.x, az = p.z - player.z, ad = Math.hypot(ax, az);
-        if (p.edge < 0 || ad > 110 || (ax * view.x + az * view.z) / (ad || 1) < 0.2) { p.edge = -1; return; }
+        if (p.edge < 0 || !this.sight?.sees(p.x, p.z, p.followers.length ? 1.6 : 0.8, FAR)) { p.edge = -1; return; }
       }
       let moving = 0;
       if (p.leader >= 0 && !p.detached) {
@@ -986,7 +1161,9 @@ export class Pedestrians {
         moving = this.follow(p, L, dt);
       } else {
       if (p.edge < 0 || Math.hypot(p.x - player.x, p.z - player.z) > DESPAWN) {
-        this.spawn(p, player, SPAWN_MIN, SPAWN_MAX, view);
+        // a few a frame: looking for hidden places takes time
+        if (!jumped && ++births > 4) { p.edge = -1; return; }
+        this.spawn(p, player, jumped ? 5 : SPAWN_MIN, SPAWN_MAX, !jumped);
         if (p.edge < 0) return;
       }
 
@@ -1016,7 +1193,7 @@ export class Pedestrians {
           p.fx = hz * sgn * 4.2 + hx * 1.2;
           p.fz = -hx * sgn * 4.2 + hz * 1.2;
           p.fleeT = 0.9;
-          p.idleT = 0;
+          p.idleT = p.chatT = p.watchT = p.busT = 0;
         }
       }
 
@@ -1030,11 +1207,32 @@ export class Pedestrians {
         moving = 4.2;
         // carry on from here when done, rather than being pulled back to the old spot
         if (p.fleeT <= 0) this.reattach(p, p.x - p.fx, p.z - p.fz);
+      } else if (p.chatT > 0 && p.runT <= 0) {
+        // talking to somebody they met: close enough, turned to them, taking turns
+        const q = this.peds[p.chat], gap = q ? Math.hypot(q.x - p.x, q.z - p.z) : 99;
+        p.chatT -= dt;
+        if (!q || q.chat !== i || q.chatT <= 0 || q.edge < 0 || q.downT > 0 || gap > 4 || p.chatT <= 0) { p.chatT = 0; p.chat = -1; p.reach = 0; }
+        else {
+          this.face(p, Math.atan2(q.x - p.x, q.z - p.z), 5 * dt);
+          if (gap > 1.15) { const k = 0.7 * dt / gap; p.x += (q.x - p.x) * k; p.z += (q.z - p.z) * k; moving = 0.7; }
+          const mine = Math.floor(this.time / 3.4 + Math.min(i, p.chat)) % 2 === (i < p.chat ? 0 : 1);
+          p.reach += ((mine && gap < 1.4 ? Math.max(0, 0.26 * Math.sin(this.time * 2.4 + i)) : 0) - p.reach) * Math.min(1, 6 * dt);
+        }
+      } else if (p.watchT > 0 && p.runT <= 0) {
+        p.watchT -= dt;
+        this.face(p, Math.atan2(p.wx - p.x, p.wz - p.z), 5 * dt);
+      } else if (p.busT > 0 && p.runT <= 0) {
+        // at a stop: watch the road, and get on the bus when it comes
+        p.busT -= dt;
+        const e = g.edges[p.edge];
+        this.face(p, Math.atan2(-e.dz * p.side, e.dx * p.side) + 0.6 * Math.sin(this.time * 0.3 + i), 3 * dt);
+        const door = traffic?.busDoor(p.x, p.z, 13);
+        if (door) { p.fare = 4; p.fx = door.x; p.fz = door.z; }
       } else if (p.idleT > 0) {
         p.idleT -= dt;
-        // stand facing the road
-        const e = g.edges[p.edge];
-        const face = Math.atan2(-e.dz * p.side, e.dx * p.side);
+        // stand facing the road, or whoever they are with
+        const e = g.edges[p.edge], mate = p.followers.length ? this.peds[p.followers[0]] : null;
+        const face = mate && !mate.detached ? Math.atan2(mate.x - p.x, mate.z - p.z) : Math.atan2(-e.dz * p.side, e.dx * p.side);
         let dh = face - p.heading;
         dh = Math.atan2(Math.sin(dh), Math.cos(dh));
         p.heading += dh * Math.min(1, 3 * dt);
@@ -1043,8 +1241,12 @@ export class Pedestrians {
         const pdx = player.x - p.x, pdz = player.z - p.z;
         const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
         const ahead = pdx * hx + pdz * hz;
-        const blocked = ahead > 0 && ahead < playerR + 0.9 && Math.abs(pdx * hz - pdz * hx) < playerR + 0.35;
+        const blocked = ahead > 0 && ahead < playerR + 0.35 && Math.abs(pdx * hz - pdz * hx) < playerR + 0.15;
         const running = p.runT > 0;
+        if (p.busC <= 0 && !running) {
+          p.busC = 1;
+          if (p.gid < 0 && !p.way.length && !p.kid && this.busStops.some((b) => Math.abs(b.x - p.x) < 3.5 && Math.abs(b.z - p.z) < 3.5)) { p.busC = 60; if (rand() < 0.45) p.busT = 25 + rand() * 50; }
+        }
         if (running) p.runT -= dt;
         let sp = blocked && !running ? 0 : running ? 4.0 * Math.min(1, 0.4 + p.runT) : p.speed;
         const ox = p.x, oz = p.z;
@@ -1103,7 +1305,7 @@ export class Pedestrians {
                 const nb = g.nodes[g.edges[c].b], dd = Math.hypot(nb.x - player.x, nb.z - player.z);
                 if (dd > bestD) { bestD = dd; bestE = c; }
               }
-              if (bestE < 0) { p.edge = -1; break; }
+              if (bestE < 0) { p.s = g.edges[p.edge].len; p.runT = 0; break; }
               p.edge = bestE;
             }
             if (p.edge < 0) return;
@@ -1112,13 +1314,14 @@ export class Pedestrians {
             p.planT -= dt;
             const plan = !p.then && p.s > e.len - 18 && (p.planT <= 0 || p.s >= e.len);
             if (plan) p.planT = 4;
-            if (plan && !this.planCorner(p)) { p.edge = -1; return; }
+            if (plan && !this.planCorner(p)) { p.s = Math.min(p.s, e.len); p.idleT = 4; if (!this.sight?.sees(p.x, p.z, 0.8, FAR)) p.edge = -1; return; }
             e = g.edges[p.edge];
             // the spot on the pavement they are heading for keeps just ahead of them
             this.target(p, t);
             if (!p.way.length && !p.then && this.onTarmac(t.x, t.z) && !this.onTarmac(p.x, p.z)) this.pathOverRoad(p);
             if (p.edge < 0) return;
-            if (Math.hypot(t.x - p.x, t.z - p.z) < 0.9) p.s += sp * dt;
+            // (measured along the street: stepping aside for somebody doesn't hold them up)
+            if (Math.abs((t.x - p.x) * e.dx + (t.z - p.z) * e.dz) < 0.9 && Math.hypot(t.x - p.x, t.z - p.z) < 2.6) p.s += sp * dt;
             // now and then, cross over: anywhere on a small street, at the lights on a big one
             p.whimT -= dt;
             if (p.whimT <= 0 && e.cls < SERVICE && p.s > 5 && p.s < (p.then?.cut ?? e.len) - 3) {
@@ -1178,6 +1381,12 @@ export class Pedestrians {
       if (d < 90) this.collision.trunks(p, R * 0.8);
       this.roundVehicles(p, dt);
 
+      if (dt > 0) {
+        const k = Math.min(1, 10 * dt);
+        p.mx += ((p.x - p.lx) / dt - p.mx) * k; p.mz += ((p.z - p.lz) / dt - p.mz) * k;
+      }
+      p.lx = p.x; p.lz = p.z;
+
       // walk cycle
       const targetAmp = moving > 0.1 ? Math.min(1.1, 0.35 + moving * 0.22) : 0;
       p.amp += (targetAmp - p.amp) * Math.min(1, 8 * dt);
@@ -1203,7 +1412,7 @@ export class Pedestrians {
       }
       {
         this.q.setFromAxisAngle(this.up, p.heading);
-        let y = p.fare === 2 ? p.sy : PAVE_Y;
+        let y = p.fare === 2 || p.spot ? p.sy : PAVE_Y;
         if (p.fall > 0) {
           // tip over backwards about the feet, eased
           const e = p.fall * p.fall * (3 - 2 * p.fall);
