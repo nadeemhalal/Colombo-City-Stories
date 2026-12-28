@@ -20,6 +20,8 @@ import { Rides } from './game/ride';
 import { softShadows } from './world/softShadows';
 import { prepareDecks } from './world/decks';
 import { buildKalyani } from './world/kalyani';
+import { prepareSeafront } from './world/seafront';
+import { buildPortCity } from './world/portCity';
 import { buildLandmarks } from './world/landmarks';
 import { buildItc, prepareItcSite } from './world/itc';
 import { buildTowers, prepareTowerSites } from './world/towers';
@@ -108,6 +110,7 @@ async function main() {
   const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
   const city = (await res.json()) as CityData;
+  const footbridge = prepareSeafront(city);
   const decks = prepareDecks(city);
   prepareHalts(city);
   prepareItcSite(city);
@@ -168,8 +171,9 @@ async function main() {
   const townHall = buildTownHall(city, collision);
   const home = buildHome(city, collision);
   const kalyani = buildKalyani(city, decks, collision);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, home.group, kalyani.group);
-  const lamps = new StreetLights(city, mask, collision, decks, tarmac);
+  const portCity = buildPortCity(city, footbridge, decks, collision, mask);
+  scene.add(landmarks.group, itc.group, towers.group, townHall.group, home.group, kalyani.group, portCity.group);
+  const lamps = new StreetLights(city, mask, collision, decks, tarmac, portCity.lights);
   scene.add(lamps.group);
   const contact = new ContactShadows();
   scene.add(contact.mesh);
@@ -1449,6 +1453,7 @@ async function main() {
     towers.update(env.night);
     townHall.update(env.night);
     kalyani.update(t, env.night);
+    portCity.update(env.night);
     home.update(env.night);
     places.update(env.night);
     itc.update(env.night, camera.position.x, camera.position.z);

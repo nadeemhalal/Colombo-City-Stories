@@ -58,7 +58,8 @@ export class RoadGraph {
     };
     for (const r of city.roads) {
       const cls = ROAD_TYPES[r.t];
-      if (!allowed.has(cls)) continue;
+      // (a raised footbridge is for the player: the crowd walks at street level)
+      if (!allowed.has(cls) || (r.up && cls === 'footway')) continue;
       const o = opts.ignoreOneway ? 0 : r.o;
       const p = r.p;
       let along = 0;

@@ -26,7 +26,7 @@ export class StreetLights {
   private headMat: THREE.MeshStandardMaterial;
   private grid = new Map<number, number[]>();
 
-  constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks, tarmac: RoadIndex) {
+  constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks, tarmac: RoadIndex, /** others that give light but have no pole */ low: { x: number; z: number; y?: number }[] = []) {
     this.group.name = 'streetlights';
     const near = (x: number, z: number, r: number, y = 0) => {
       const cx = Math.floor(x / 20), cz = Math.floor(z / 20);
@@ -48,7 +48,8 @@ export class StreetLights {
     for (const r of city.roads) {
       const cls = ROAD_TYPES[r.t];
       const spacing = r.up ? 28 : SPACING[cls];
-      if (!spacing) continue;
+      // (footbridges have lights of their own)
+      if (!spacing || cls === 'footway') continue;
       const p = r.p;
       let carry = spacing * 0.5;
       let side = 1;
@@ -104,7 +105,7 @@ export class StreetLights {
     for (const m of chunkedInstances(this.lamps, poleGeo, poleMat, 400, atBase)) { m.castShadow = true; m.receiveShadow = true; this.group.add(m); }
     for (const m of chunkedInstances(this.lamps, head, this.headMat, 400, atBase)) this.group.add(m);
 
-    buildLampMap(city.bounds, this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })));
+    buildLampMap(city.bounds, [...this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })), ...low]);
   }
 
   /** night: 0 day .. 1 night */

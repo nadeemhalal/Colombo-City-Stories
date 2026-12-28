@@ -160,7 +160,7 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
   const foot = new MeshBuilder();
   const marks = new MeshBuilder();
   const kerbs = new MeshBuilder();
-  for (const r of city.roads) if (ROAD_TYPES[r.t] === 'footway') ribbon(foot, r.p, r.w, 0.045);
+  for (const r of city.roads) if (ROAD_TYPES[r.t] === 'footway' && !r.up) ribbon(foot, r.p, r.w, 0.045);
   layStreets(city, decks, { pave, asphalt, kerbs, marks });
 
   const ballast = new MeshBuilder();
