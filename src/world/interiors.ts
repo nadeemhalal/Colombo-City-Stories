@@ -1,7 +1,9 @@
+import { GALADARI_DOOR, HILTON_DOOR } from './fort';
+import { HOTEL, HOTEL_DOOR, hasGalleFaceHotel } from './galleFaceHotel';
 import * as THREE from 'three';
 import { BUILDING_STYLES, ROAD_TYPES, type CityData, type Flat } from '../types';
 import type { Collision } from './collision';
-import { frame, type Frame } from './towerKit';
+import { frame, px, pz, type Frame } from './towerKit';
 import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
 import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
@@ -467,12 +469,11 @@ export class Interiors {
       console.warn(`${name}: no wall wide enough for a front door`);
       return false;
     };
-    for (const [n, sign, style, roofed] of hotels) { const b = find(n); if (b) plan(n.replace(/ Hotel$| Colombo$/, ''), sign, style, b.p, b.h, roofed); }
-    // the Galle Face Hotel is mapped without its name on the outlines: take its long wing by the green
-    const gf = city.landmarks.find((l) => l.id === 'gallefacehotel');
-    if (gf) {
-      const near = city.buildings.filter((b) => !b.n && b.p.length > 16 && b.h > 7 && Math.hypot(b.p[0] - gf.x, b.p[1] - gf.z) < 75).sort((a, b) => Math.hypot(a.p[0] - gf.x, a.p[1] - gf.z) - Math.hypot(b.p[0] - gf.x, b.p[1] - gf.z));
-      for (const b of near) if (plan('Galle Face Hotel', 'GALLE FACE HOTEL', 'colonial', b.p, b.h, false)) break;
+    for (const [n, sign, style, roofed] of hotels) { const b = find(n); if (b) plan(n.replace(/ Hotel$| Colombo$/, ''), sign, style, b.p, b.h, roofed, n === 'Hilton Colombo' ? HILTON_DOOR : n === 'Galadari Hotel' ? GALADARI_DOOR : undefined); }
+    if (hasGalleFaceHotel()) {
+      const H = HOTEL, D = HOTEL_DOOR;
+      add('Galle Face Hotel', face(px(H, D.u, D.d), pz(H, D.u, D.d), -H.dx, -H.dz), (k) => tower(k, { sign: 'GALLE FACE HOTEL', style: 'colonial', lobby: [-7, 7, 0.35, 19.4], lift: [1, 18], mezzanine: true, lobbyH: 4.6, dep: 0.5, doorW: 3.2, doorH: 3.2, canopy: false,
+        up: [{ name: 'Suite', y: 10.9, h: 3.2, r: [-7, 4, 0.35, 19.4], kind: 'suite', glass: 'f' }] }));
     }
     return out;
   }
