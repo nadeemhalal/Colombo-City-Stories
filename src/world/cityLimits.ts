@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropAfterUpload } from './geom';
 import { deckHeight } from './decks';
 import { partKit, vehicleMaterial } from '../traffic/models';
 import { beyond, type RoadGraph } from '../traffic/roadGraph';
@@ -65,6 +66,7 @@ export class CityLimits {
     for (const l of parts.values()) {
       const body = new THREE.Mesh(merge(l), mat);
       body.geometry.computeBoundingSphere();
+      dropAfterUpload(body.geometry);
       body.castShadow = body.receiveShadow = true;
       this.group.add(body);
     }

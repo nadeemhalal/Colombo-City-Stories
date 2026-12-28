@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropAfterUpload } from './geom';
 import type { CityData, Flat } from '../types';
 import type { Collision } from './collision';
 import type { RoadIndex } from './roads';
@@ -70,6 +71,7 @@ export class StreetFurniture {
       m.castShadow = true;
       m.receiveShadow = true;
       merged.computeBoundingSphere();
+      dropAfterUpload(merged);
       this.group.add(m);
     }
     // signal lenses: red, amber, green, one instance per head; colours change with the light

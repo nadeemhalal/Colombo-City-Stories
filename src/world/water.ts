@@ -239,12 +239,12 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
           run = ex * (0.4 + 3.6 * strength(p, floor(x0)) * smoothstep(0.02, 0.3, g0) * (1.0 - smoothstep(0.34, 1.0, g0)));
           run += (texture2D(uRipple, p / 23.0).a - 0.5) * 1.6 * ex;
         }
-        bool sand = sd < 0.0 && textureLod(uGround, (p - uBox.xy) / uGroundSize, 0.0).g > 0.5;
+        bool sand = sd < 0.0 && textureLod(uGround, (p - uBox.xy) / uGroundSize, 0.0).r > 0.5;
         if (sd < -5.0 && sand) discard;
         // the film stands a little above the sand: where one would look through it past the edge of the beach, it is solid
         vec3 ray = vWorld - cameraPosition;
         vec2 seen = p + ray.xz * min(max(vWorld.y, 0.0) / max(-ray.y, 0.01), 4.0 / max(length(ray.xz), 0.01));
-        sand = sand && textureLod(uGround, (seen - uBox.xy) / uGroundSize, 0.0).g > 0.55;
+        sand = sand && textureLod(uGround, (seen - uBox.xy) / uGroundSize, 0.0).r > 0.55;
 
         float dist = length(cameraPosition - vWorld);
         float open = 0.22 + 0.78 * ex;

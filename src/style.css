@@ -272,11 +272,19 @@ body.touch:has(#lift.show) #job { visibility: hidden; }
 @media (orientation: landscape) { #touch .menu.open { display: grid; grid-template-columns: 1fr 1fr; } }
 @media (orientation: portrait) {
   body.touch #touch .act { bottom: calc(222px + var(--b)); }
-  body.touch #speed { bottom: calc(282px + var(--b)); }
+  /* beside the car, clear of the thumb and the big button */
+  body.touch #speed { left: calc(16px + var(--l)); bottom: calc(276px + var(--b)); transform: none; text-align: left; }
   body.touch #banner { top: 38%; }
 }
 /* no room beside the street name on an upright phone */
 @media (orientation: portrait) and (max-width: 520px) { body.touch #found { display: none; } }
+/* messages go under the job card, not over it; both make room for the phone in his hand */
+body.touch #loc-road { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
+@media (orientation: portrait) { body.touch:has(#job.show) #job-toast { top: calc(200px + var(--t)); } }
+@media (orientation: landscape) {
+  body.touch.phoning #job, body.touch.phoning #job-toast { left: calc(126px + var(--l)); transform: none; max-width: calc(100% - 478px - var(--l) - var(--r)); min-width: 0; }
+}
 /* the list of keys needs the room (phones show a short text instead) */
 @media (max-height: 720px) { body:not(.touch) #start .logo { display: none; } }
 

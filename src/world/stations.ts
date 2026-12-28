@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropAfterUpload } from './geom';
 import type { CityData, Flat } from '../types';
 import type { Collision } from './collision';
 import type { RoadIndex } from './roads';
@@ -138,6 +139,7 @@ export class Stations {
     for (const parts of this.regions.values()) {
       const g = merge(parts), m = new THREE.Mesh(g, mat);
       g.computeBoundingSphere();
+      dropAfterUpload(g);
       m.castShadow = m.receiveShadow = true;
       this.group.add(m);
     }

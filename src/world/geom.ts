@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import type { Flat } from '../types';
 
+/** Once the graphics chip has its copy of a shape that never changes, drop ours: phones have little memory. */
+export function dropAfterUpload(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const a of [...Object.values(g.attributes), g.index]) {
+    if (!(a instanceof THREE.BufferAttribute)) continue;
+    a.onUpload(() => { a.array = new (a.array.constructor as Uint16ArrayConstructor)(0); });
+  }
+  return g;
+}
+
 /** Accumulates triangles for one merged BufferGeometry. */
 export class MeshBuilder {
   pos: number[] = [];
@@ -52,7 +61,7 @@ export class MeshBuilder {
       for (const i of l) b.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
       g.boundingBox = b;
       b.getBoundingSphere((g.boundingSphere = new THREE.Sphere()));
-      return g;
+      return dropAfterUpload(g);
     });
   }
 
@@ -65,7 +74,7 @@ export class MeshBuilder {
     g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
-    return g;
+    return dropAfterUpload(g);
   }
 }
 

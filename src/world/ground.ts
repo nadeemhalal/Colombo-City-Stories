@@ -31,12 +31,9 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   const uv = geo.getAttribute('uv');
   for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - minX) / W, (pos.getZ(i) - minZ) / H);
 
-  const data = new Uint8Array(mask.w * mask.h * 4);
-  for (let i = 0; i < mask.data.length; i++) {
-    const v = mask.data[i];
-    data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
-  }
-  const tex = new THREE.DataTexture(data, mask.w, mask.h, THREE.RGBAFormat);
+  // one byte a cell, straight from the mask: four would take 70 MB, twice over
+  const tex = new THREE.DataTexture(mask.data, mask.w, mask.h, THREE.RedFormat);
+  tex.unpackAlignment = 1;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -67,6 +64,8 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
         vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vRel = vWorldP - cameraPosition;`);
     sh.fragmentShader = sh.fragmentShader
+      // (the land picture has only a red channel; three.js looks at the green one)
+      .replace('#include <alphamap_fragment>', kind === 'dirt' ? 'diffuseColor.a *= texture2D(alphaMap, vAlphaMapUv).r;' : '#include <alphamap_fragment>')
       .replace('#include <common>', `#include <common>
         varying vec3 vWorldP; varying vec3 vRel;
         ${samplers}

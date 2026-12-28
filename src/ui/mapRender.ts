@@ -19,11 +19,13 @@ export function renderCityMap(city: CityData, mask: LandMask) {
 
   // land / water from the mask
   const mc = document.createElement('canvas');
-  mc.width = mask.w; mc.height = mask.h;
+  // (every second cell on a phone: iPhones draw nothing at all on a canvas of more than 16.7 million dots)
+  const S = PHONE ? 2 : 1, mw = Math.floor(mask.w / S), mh = Math.floor(mask.h / S);
+  mc.width = mw; mc.height = mh;
   const mctx = mc.getContext('2d')!;
-  const img = mctx.createImageData(mask.w, mask.h);
-  for (let i = 0; i < mask.data.length; i++) {
-    const land = mask.data[i] > 127;
+  const img = mctx.createImageData(mw, mh);
+  for (let i = 0; i < mw * mh; i++) {
+    const land = mask.data[Math.floor(i / mw) * S * mask.w + (i % mw) * S] > 127;
     img.data[i * 4] = land ? 226 : 128;
     img.data[i * 4 + 1] = land ? 222 : 176;
     img.data[i * 4 + 2] = land ? 212 : 200;
@@ -31,7 +33,8 @@ export function renderCityMap(city: CityData, mask: LandMask) {
   }
   mctx.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(mc, (mask.minX - minX) / MAP_MPP, (mask.minZ - minZ) / MAP_MPP, (mask.w * mask.res) / MAP_MPP, (mask.h * mask.res) / MAP_MPP);
+  ctx.drawImage(mc, (mask.minX - minX) / MAP_MPP, (mask.minZ - minZ) / MAP_MPP, (mw * S * mask.res) / MAP_MPP, (mh * S * mask.res) / MAP_MPP);
+  mc.width = mc.height = 0; // gives its memory back at once
 
   const tx = (x: number) => (x - minX) / MAP_MPP;
   const tz = (z: number) => (z - minZ) / MAP_MPP;
