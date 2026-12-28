@@ -162,6 +162,8 @@ class GradePass extends ShaderPass {
   render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, dt: number, mask: boolean) {
     const u = this.uniforms, on = this.shading && !!read.depthTexture;
     u.uShade.value = on ? 1 : 0;
+    // let go of the depth picture: it may belong to the target about to be drawn on, which is not allowed
+    if (!on) u.tDepth.value = u.tShade.value = null;
     if (on) {
       this.shade.uniforms.tDepth.value = u.tDepth.value = read.depthTexture;
       this.shade.render(renderer, this.half, read, dt, mask);

@@ -51,6 +51,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #loading.ready .keys { display: flex; }
 #loading.ready #loading-msg { font: 400 24px/1.1 var(--poster); text-transform: uppercase; letter-spacing: 0.03em; animation: ready 1.6s ease-in-out infinite; }
 #loading.failed .bar { display: none; }
+#loading.failed #loading-msg { max-width: 620px; line-height: 1.45; }
 @keyframes ready { 50% { opacity: 0.45; } }
 /* tall or narrow windows: the art on top, the words below it */
 @media (max-aspect-ratio: 11/10), (max-width: 700px) {

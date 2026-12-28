@@ -32,7 +32,7 @@ import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
-import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase } from './world/quality';
+import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle } from './world/quality';
 import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
@@ -84,6 +84,7 @@ const setLoading = (msg: string, done?: number) => {
   $('loading-msg').textContent = msg;
   if (done !== undefined) $('loading-bar').style.transform = `scaleX(${done})`;
 };
+class NoGraphics extends Error {}
 // yield so the loading text can paint (setTimeout, not rAF, so a hidden tab still loads)
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
 
@@ -106,6 +107,8 @@ function loadPlace(): Left | null {
 }
 
 async function main() {
+  // after a graphics fault browsers refuse to draw for a while: say so now, not after loading the whole city
+  if (!document.createElement('canvas').getContext('webgl2')) throw new NoGraphics();
   setLoading('Downloading Colombo map data…', 0.05);
   const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
@@ -800,6 +803,7 @@ async function main() {
     e.preventDefault();
     keep();
     saveQuality('low');
+    goGentle(true);
     const words = $('fade'), before = Number(sessionStorage.getItem('graphicsLost') ?? 0);
     sessionStorage.setItem('graphicsLost', String(Date.now()));
     words.classList.add('show');
@@ -1070,6 +1074,7 @@ async function main() {
     if (input.wasPressed('KeyG')) {
       quality = quality === 'high' ? 'low' : 'high';
       saveQuality(quality);
+      goGentle(false);
       resetEase();
       applyQuality(quality, renderer, post, env.sun);
       crowdDetail();
@@ -1560,6 +1565,8 @@ async function main() {
 main().catch((e) => {
   console.error(e);
   $('loading').classList.add('failed');
-  setLoading(`Something went wrong: ${e instanceof Error ? e.message : e}. Tap or press a key to try again.`);
+  setLoading(e instanceof NoGraphics || /WebGL context/.test(String(e))
+    ? 'Your browser has switched its graphics off, which can happen after a graphics fault. Close every window of the browser and open the game again. If that does not help, restart the device. Your progress is saved.'
+    : `Something went wrong: ${e instanceof Error ? e.message : e}. Tap or press a key to try again.`);
   for (const k of ['click', 'keydown']) window.addEventListener(k, () => location.reload());
 });
