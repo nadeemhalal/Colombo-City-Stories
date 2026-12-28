@@ -14,16 +14,13 @@ interface Brand { name: string; sign: string; kind: Kind; bg: string; fg: string
 
 const BRANDS: Record<string, Brand> = {
   dfar: { name: 'Department of Fisheries', sign: 'DEPARTMENT OF FISHERIES & AQUATIC RESOURCES', kind: 'office', bg: '#14396b', fg: '#ffffff', map: '#14396b', pays: 0, at: [[6.93385, 79.87255]] },
-  cargills: { name: 'Cargills Food City', sign: 'Cargills  FOOD CITY', kind: 'super', bg: '#c8202b', fg: '#ffffff', map: '#c8202b', pays: 1, at: [
+  super: { name: 'Colombo Supermarket', sign: 'COLOMBO  SUPERMARKET', kind: 'super', bg: '#1d7a4c', fg: '#ffffff', map: '#1d7a4c', pays: 1.03, at: [
     [6.92023, 79.85582], [6.88784, 79.87302], [6.88799, 79.88753], [6.86691, 79.88416], [6.89403, 79.85447], [6.87118, 79.86181], [6.89506, 79.86682], [6.91593, 79.87013], [6.92252, 79.86589], [6.87255, 79.89034],
-    [6.9116, 79.88667], [6.97138, 79.87453], [6.8754, 79.88103], [6.8705, 79.87751], [6.94878, 79.85932], [6.92573, 79.8671], [6.88651, 79.85488], [6.89621, 79.85817], [6.91728, 79.85529], [6.90181, 79.86863], [6.9293, 79.87768],
-    [6.90245, 79.8545], [6.92566, 79.84942], [6.88259, 79.86767], [6.91176, 79.85463], [6.90965, 79.85029], [6.89315, 79.87683], [6.8765, 79.86043], [6.93259, 79.89192], [6.9113, 79.86497], [6.90809, 79.84932], [6.90281, 79.85273], [6.87733, 79.86806]] },
-  keells: { name: 'Keells', sign: 'Keells', kind: 'super', bg: '#2e8b3d', fg: '#ffffff', map: '#2e8b3d', pays: 1.03, at: [
-    [6.92146, 79.85599], [6.87139, 79.88506], [6.91388, 79.88105], [6.88688, 79.86472], [6.88931, 79.85436], [6.89675, 79.89117], [6.86321, 79.86688], [6.86958, 79.88074], [6.94842, 79.86104], [6.91709, 79.84823], [6.92727, 79.84461],
-    [6.87952, 79.87586], [6.89566, 79.85748], [6.8635, 79.88816], [6.94677, 79.86524]] },
-  arpico: { name: 'Arpico Supercentre', sign: 'ARPICO  SUPERCENTRE', kind: 'super', bg: '#f6d21c', fg: '#c41e25', map: '#d9a400', pays: 1.05, at: [[6.91752, 79.86082], [6.86901, 79.86215], [6.86671, 79.8836], [6.97749, 79.88854]] },
-  spar: { name: 'SPAR', sign: 'SPAR  SUPERMARKET', kind: 'super', bg: '#ffffff', fg: '#d3222a', map: '#0b7a3e', pays: 1.08, at: [[6.92048, 79.85806], [6.98422, 79.88911]] },
-  laugfs: { name: 'LAUGFS Supermarket', sign: 'LAUGFS  SUPERMARKET', kind: 'super', bg: '#1f4c9a', fg: '#ffd21f', map: '#1f4c9a', pays: 0.98, at: [[6.90821, 79.87631], [6.87152, 79.86216], [6.86653, 79.88514], [6.94307, 79.87865], [6.88567, 79.86578]] },
+    [6.9116, 79.88667], [6.97138, 79.87453], [6.8754, 79.88103], [6.8705, 79.87751], [6.94878, 79.85932], [6.92573, 79.8671], [6.88651, 79.85488], [6.89621, 79.85817], [6.91728, 79.85529], [6.90181, 79.86863],
+    [6.9293, 79.87768], [6.90245, 79.8545], [6.92566, 79.84942], [6.88259, 79.86767], [6.91176, 79.85463], [6.90965, 79.85029], [6.89315, 79.87683], [6.8765, 79.86043], [6.93259, 79.89192], [6.9113, 79.86497],
+    [6.90809, 79.84932], [6.90281, 79.85273], [6.87733, 79.86806], [6.92146, 79.85599], [6.87139, 79.88506], [6.91388, 79.88105], [6.88688, 79.86472], [6.88931, 79.85436], [6.89675, 79.89117], [6.86321, 79.86688],
+    [6.86958, 79.88074], [6.94842, 79.86104], [6.91709, 79.84823], [6.92727, 79.84461], [6.87952, 79.87586], [6.89566, 79.85748], [6.8635, 79.88816], [6.94677, 79.86524], [6.91752, 79.86082], [6.86901, 79.86215],
+    [6.86671, 79.8836], [6.97749, 79.88854], [6.92048, 79.85806], [6.98422, 79.88911], [6.90821, 79.87631], [6.87152, 79.86216], [6.86653, 79.88514], [6.94307, 79.87865], [6.88567, 79.86578]] },
   pussalla: { name: 'Pussalla Meat Shop', sign: 'PUSSALLA MEAT SHOP', kind: 'meat', bg: '#7a1f1f', fg: '#fff2d8', map: '#8c2f2a', pays: 0.95, at: [[6.91406, 79.87951], [6.8912, 79.86629]] },
   sabra: { name: 'Sabra Farm House', sign: 'SABRA FARM HOUSE', kind: 'meat', bg: '#7a1f1f', fg: '#fff2d8', map: '#8c2f2a', pays: 0.95, at: [[6.8729, 79.86181]] },
   dj: { name: 'D&J Mini-Mart & Meat Shop', sign: 'D&J MINI-MART & MEAT SHOP', kind: 'meat', bg: '#7a1f1f', fg: '#fff2d8', map: '#8c2f2a', pays: 0.95, at: [[6.87264, 79.89256]] },
@@ -50,6 +47,8 @@ const inside = (x: number, z: number, p: Flat) => {
 /** Find each place's building and front; call before the buildings are built. */
 export function preparePlaces(city: CityData): Place[] {
   const out: Place[] = [], taken = new Set<Building>();
+  // supermarkets go by one made-up name, on the map as well (the old Cargills building in Fort is a landmark, not a shop)
+  for (const b of city.buildings) if (b.n && /food city|^cargills$|arpico|keells|^spar$|laugfs/i.test(b.n)) b.n = /furniture/i.test(b.n) ? undefined : 'Colombo Supermarket';
   const boxes = city.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); z0 = Math.min(z0, b.p[i + 1]); z1 = Math.max(z1, b.p[i + 1]); } return { b, x0, x1, z0, z1 }; });
   // every piece of street: from, to, half its width, kind
   const all: [number, number, number, number, number, number][] = [];
@@ -112,10 +111,10 @@ function atlas(): THREE.CanvasTexture {
   KEYS.forEach((k, i) => {
     const b = BRANDS[k], y = i * ROW;
     g.fillStyle = b.bg; g.fillRect(0, y, W, ROW);
-    if (k === 'spar') { g.fillStyle = '#0b7a3e'; g.fillRect(0, y, W, 12); g.fillRect(0, y + ROW - 12, W, 12); }
+    if (b.kind === 'super') { g.fillStyle = '#f2b632'; g.fillRect(0, y + ROW - 9, W, 9); }
     g.fillStyle = b.fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     let s = 58;
-    do g.font = `${k === 'keells' ? '800' : '700'} ${s}px ${k === 'cargills' || k === 'keells' ? 'Georgia, serif' : 'Arial, sans-serif'}`; while (g.measureText(b.sign).width > W - 70 && --s > 20);
+    do g.font = `700 ${s}px Arial, sans-serif`; while (g.measureText(b.sign).width > W - 70 && --s > 20);
     g.fillText(b.sign, W / 2, y + ROW / 2 + 3);
   });
   let n = 5;
@@ -210,7 +209,7 @@ export class Places {
       pic(-w + 0.2, w - 0.2, 0.12, 2.85, 0.42, y0 + k * h, y0 + (k + 1) * h);
       pic(-w, w, 2.87, 2.87 + sign, 0.872, row + 1, row + ROW - 1);
       box(-w, w, 2.8, top, 0, 0.86, c);
-      box(-w, -w + 0.24, 0, 2.8, 0, 0.6, c === '#ffffff' ? '#0b7a3e' : c); box(w - 0.24, w, 0, 2.8, 0, 0.6, c === '#ffffff' ? '#0b7a3e' : c);
+      box(-w, -w + 0.24, 0, 2.8, 0, 0.6, c); box(w - 0.24, w, 0, 2.8, 0, 0.6, c);
       box(-w, w, 0, 0.12, 0, 0.62, '#8f8d88');
       const q = [at(-w, 0, 0), at(w, 0, 0), at(w, 0, 0.6), at(-w, 0, 0.6)];
       collision.addPolygon(q.flatMap((v) => [v[0], v[2]]), undefined, top);

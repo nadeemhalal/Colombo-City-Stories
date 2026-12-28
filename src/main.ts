@@ -27,6 +27,7 @@ import { buildItc, prepareItcSite } from './world/itc';
 import { buildTowers, prepareTowerSites } from './world/towers';
 import { buildFort, prepareFort } from './world/fort';
 import { buildGalleFaceHotel, prepareGalleFaceHotel } from './world/galleFaceHotel';
+import { buildMalls, prepareMalls } from './world/malls';
 import { Interiors, prepareHotels } from './world/interiors';
 import { Airfield, Blast, prepareAirfield } from './world/airfield';
 import { buildTownHall, prepareTownHall } from './world/townHall';
@@ -123,6 +124,7 @@ async function main() {
   prepareAirfield(city);
   prepareHotels(city);
   prepareFort(city);
+  prepareMalls(city);
   prepareGalleFaceHotel(city);
   prepareHarbour(city);
   prepareTownHall(city);
@@ -176,11 +178,12 @@ async function main() {
   const itc = buildItc(city, collision);
   const towers = buildTowers(collision);
   const townHall = buildTownHall(city, collision);
+  const malls = buildMalls(collision, city.buildings.some((b) => b.n === 'One Galle Face'));
   const fort = buildFort(collision), hotel = buildGalleFaceHotel(collision);
   const home = buildHome(city, collision);
   const kalyani = buildKalyani(city, decks, collision);
   const portCity = buildPortCity(city, footbridge, decks, collision, mask);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
+  scene.add(landmarks.group, itc.group, towers.group, townHall.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, portCity.lights);
   scene.add(lamps.group);
   const contact = new ContactShadows();
@@ -1463,6 +1466,7 @@ async function main() {
     towers.update(env.night);
     townHall.update(env.night);
     fort.update(env.night);
+    malls.update(env.night);
     hotel.update(env.night);
     kalyani.update(t, env.night);
     portCity.update(env.night);

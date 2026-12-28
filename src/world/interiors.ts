@@ -1,4 +1,5 @@
 import { GALADARI_DOOR, HILTON_DOOR } from './fort';
+import { HAVELOCK, HAVELOCK_H, MAJESTIC, MAJESTIC_DOOR, hasHavelock, hasMajestic } from './malls';
 import { HOTEL, HOTEL_DOOR, hasGalleFaceHotel } from './galleFaceHotel';
 import * as THREE from 'three';
 import { BUILDING_STYLES, ROAD_TYPES, type CityData, type Flat } from '../types';
@@ -159,17 +160,18 @@ const SHOPS = ['Ceylon Thread', 'Cinnamon & Co', 'Kopi Kade', 'Batik House', 'Le
 export interface Plan { name: string; f: Frame; roof?: number; draw(k: Kit): void; signs?: string }
 
 /** the mall: four floors of shops round an atrium, with escalators crossing it */
-function mall(k: Kit, roof: number) {
-  const st = STYLE.gold, Y = [F0, 6.4, 12.64, 18.88], H = 5.84, RUN = (Y[1] - Y[0]) * 1.732;
+interface Mall { name: string; style: keyof typeof STYLE; /** floors by name, the food court last */ floors: string[]; roof?: [number, string]; canopy?: boolean }
+function mall(k: Kit, o: Mall) {
+  const st = STYLE[o.style], Y = [F0, 6.4, 12.64, 18.88].slice(0, o.floors.length), H = 5.84, TOP = Y.length - 1, N = o.floors.length, RUN = (Y[1] - Y[0]) * 1.732;
   const R: Rect = [-26, 26, 0.35, 44], V0 = 17, V1 = V0 + RUN, well: Rect = [-11, 11, V0, V1], L: [number, number] = [0, V1 + 4.6], lift = at(LIFT, ...L);
-  k.entrance('ONE GALLE FACE', 7, 4.2, 1.2, F0);
-  k.b.light(k.map(0, 0)[0], 23.5, k.map(0, (V0 + V1) / 2)[1], 2.2, 0, 26);
+  k.entrance(o.name, 7, 4.2, 1.2, F0, { canopy: o.canopy });
+  k.b.light(k.map(0, 0)[0], Y[TOP] + 4.6, k.map(0, (V0 + V1) / 2)[1], 2.2, 0, 26);
   let shop = 0;
   Y.forEach((y, i) => {
     k.room(R[0] - 0.3, R[1] + 0.3, y - 0.6, y + H + 0.35, R[2] - 0.3, R[3] + 0.3);
     const holes: number[][] = [lift, ...(i ? [well] : [])];
-    k.ceilingLights(-25, -11.5, 1, 43, y + (i === 3 ? 5.4 : H), y, 6, 0.55); k.ceilingLights(11.5, 25, 1, 43, y + (i === 3 ? 5.4 : H), y, 6, 0.55);
-    k.ceilingLights(-11, 11, 1, V0 - 0.5, y + (i === 3 ? 5.4 : H), y, 5.4, 0.55); k.ceilingLights(-11, 11, V1 + 0.5, 36, y + (i === 3 ? 5.4 : H), y, 5.4, 0.55);
+    k.ceilingLights(-25, -11.5, 1, 43, y + (i === TOP ? 5.4 : H), y, 6, 0.55); k.ceilingLights(11.5, 25, 1, 43, y + (i === TOP ? 5.4 : H), y, 6, 0.55);
+    k.ceilingLights(-11, 11, 1, V0 - 0.5, y + (i === TOP ? 5.4 : H), y, 5.4, 0.55); k.ceilingLights(-11, 11, V1 + 0.5, 36, y + (i === TOP ? 5.4 : H), y, 5.4, 0.55);
     k.floor(R[0], R[1], R[2], R[3], y, st.stone, { holes, tile: 1.2 });
     // outer walls: glass to the street in front
     const f = k.sub(0, R[2], 2);
@@ -184,24 +186,24 @@ function mall(k: Kit, roof: number) {
     k.box(-15.2, 15.2, y + 4.2, y + H, 36.4, 36.7, st.wall, { sub: 4 });
     if (i) {
       // which edges of the well an escalator meets on this floor
-      const gapsF = i === 2 ? [-5, 5] : [], gapsB = i === 1 ? [-5, 5] : i === 3 ? [-5] : [];
+      const gapsF = i !== 2 ? [] : TOP > 2 ? [-5, 5] : [5], gapsB = i === 1 ? [-5, 5] : i === 3 ? [-5] : [];
       const edge = (d: number, gaps: number[]) => { let u = -11; for (const g of gaps) { k.rail(u, d, g - 1.8, d, y); u = g + 1.8; } k.rail(u, d, 11, d, y); };
       edge(V0, gapsF); edge(V1, gapsB); k.rail(-11, V0, -11, V1, y); k.rail(11, V0, 11, V1, y);
     }
-    if (i === 3) for (let d = 3; d < 15; d += 3.2) for (let u = -9.6; u < 10; u += 3.2) if (Math.abs(u) > 1.5) k.dining(u, y, d, hex(0xe9e2d4), hex([0xc8623a, 0x2f7a6a, 0xd9a441][Math.abs(Math.round(u + d)) % 3]));
+    if (i === TOP) for (let d = 3; d < 15; d += 3.2) for (let u = -9.6; u < 10; u += 3.2) if (Math.abs(u) > 1.5) k.dining(u, y, d, hex(0xe9e2d4), hex([0xc8623a, 0x2f7a6a, 0xd9a441][Math.abs(Math.round(u + d)) % 3]));
     if (i === 0) {
       for (const u of [-8, 8]) { k.box(u - 1.4, u + 1.4, y, y + 0.5, 8.6, 11.4, st.wood); k.plant(u, y + 0.1, 10, 3.2); k.sofa(u, y, 7.8, 2, st.seat); }
       k.sub(0, 13.5, 0).box(-0.9, 0.9, y, y + 1.7, -0.1, 0.1, PALETTE.DARK); k.sub(0, 13.5, 0).text('WELCOME', -0.8, 0.8, y + 1.2, y + 1.55, -0.12, '#ffe9b8');
-      ['1  Fashion', '2  Books and gifts', '3  Food court'].forEach((t, n) => k.sub(0, 13.5, 0).text(t, -0.8, 0.8, y + 0.85 - n * 0.27, y + 1.07 - n * 0.27, -0.12));
+      o.floors.slice(1).map((t, n) => `${n + 1}  ${t}`).forEach((t, n) => k.sub(0, 13.5, 0).text(t, -0.8, 0.8, y + 0.85 - n * 0.27, y + 1.07 - n * 0.27, -0.12));
     }
-    for (const [u, d, a, b] of [[13.6, 14, 13.8, 34], [-13.4, 30, -13.7, 8], [4, 33.6 - (i % 2) * 2, 12.5, 32], [-3, 4.6 + i, 8, 5]]) if (i !== 3 || d > 18) k.person(u, y, d, 0, 1, [a, b]);
+    for (const [u, d, a, b] of [[13.6, 14, 13.8, 34], [-13.4, 30, -13.7, 8], [4, 33.6 - (i % 2) * 2, 12.5, 32], [-3, 4.6 + i, 8, 5]]) if (i !== TOP || d > 18) k.person(u, y, d, 0, 1, [a, b]);
     k.person(9.5, y, V0 - 0.7, 0, 1); k.person(8.6, y, V0 - 0.7, 0.2, 1);
   });
-  k.floor(R[0], R[1], R[2], R[3], Y[3] + 5.8, st.wall, { holes: [lift], tile: 0 });
-  k.deco(-10, 10, Y[3] + 5.32, Y[3] + 5.38, V0 + 0.5, V1 - 0.5, hex(0xdff0ff), 1.5); // skylight
-  escalators(k, -5, V0, 0, Y[0], Y[1]); escalators(k, 5, V1, 2, Y[1], Y[2]); escalators(k, -5, V0, 0, Y[2], Y[3]);
-  k.sub(...L).lift([{ y: Y[0], name: 'Ground floor' }, { y: Y[1], name: 'Level 1 · Fashion' }, { y: Y[2], name: 'Level 2 · Books and gifts' }, { y: Y[3], name: 'Level 3 · Food court' }, { y: roof, name: 'Roof · Helipad' }], { glass: true, heights: [H, H, H, 5.4, 3.2] });
-  k.sub(...L).roofHut(roof);
+  k.floor(R[0], R[1], R[2], R[3], Y[TOP] + 5.8, st.wall, { holes: [lift], tile: 0 });
+  k.deco(-10, 10, Y[TOP] + 5.32, Y[TOP] + 5.38, V0 + 0.5, V1 - 0.5, hex(0xdff0ff), 1.5); // skylight
+  escalators(k, -5, V0, 0, Y[0], Y[1]); escalators(k, 5, V1, 2, Y[1], Y[2]); if (N > 3) escalators(k, -5, V0, 0, Y[2], Y[3]);
+  k.sub(...L).lift([...o.floors.map((n, i) => ({ y: Y[i], name: i ? `Level ${i} · ${n}` : n })), ...(o.roof ? [{ y: o.roof[0], name: o.roof[1] }] : [])], { glass: true, heights: [...Y.map((_, i) => (i === TOP ? 5.4 : H)), ...(o.roof ? [3.2] : [])] });
+  if (o.roof) k.sub(...L).roofHut(o.roof[0]);
 }
 
 interface Tower { sign: string; style: keyof typeof STYLE; lobby: Rect; lobbyH?: number; dep?: number; into?: number; canopy?: boolean; back?: number; doorH?: number; doorW?: number; lift: [number, number]; up?: Level[]; roof?: number; mezzanine?: boolean }
@@ -417,13 +419,21 @@ export class Interiors {
 
     if (find('One Galle Face')) {
       // the long front towards Galle Face Green
-      add('One Galle Face', face(177.4, 796, 0.951, -0.31), (k) => mall(k, 28));
+      add('One Galle Face', face(177.4, 796, 0.951, -0.31), (k) => mall(k, { name: 'ONE GALLE FACE', style: 'gold', floors: ['Ground floor', 'Fashion', 'Books and gifts', 'Food court'], roof: [28, 'Roof · Helipad'] }));
       if (find('Shangri-La Hotel Colombo')) add('Shangri-La Hotel', face(142.2, 696, 0.9622, -0.2722), (k) => {
         // the tower stands 18 m behind the front; the lift comes up just inside it
         const FRONT = 19.4;
         tower(k, { sign: 'SHANGRI-LA', style: 'gold', lobby: [-13, 13, 0.35, 27], lift: [6, 25.6], mezzanine: true, lobbyH: 5.2, roof: 134,
           up: [{ name: 'Suite', y: 74, h: 3.2, r: [-4, 9, FRONT, 27], kind: 'suite', glass: 'f' }, { name: 'Sky bar', y: 117, h: 3.8, r: [-15, 12, FRONT, FRONT + 15], kind: 'lounge', glass: 'f' }] });
       });
+    }
+    if (hasMajestic()) {
+      const m = MAJESTIC;
+      add('Majestic City', face(px(m, MAJESTIC_DOOR, 0), pz(m, MAJESTIC_DOOR, 0), -m.dx, -m.dz), (k) => mall(k, { name: 'MAJESTIC CITY', style: 'dark', floors: ['Ground floor', 'Fashion', 'Food court'], canopy: false }));
+    }
+    if (hasHavelock()) {
+      const m = HAVELOCK;
+      add('Havelock City Mall', face(m.ox, m.oz, -m.dx, -m.dz), (k) => mall(k, { name: 'HAVELOCK CITY MALL', style: 'sea', floors: ['Ground floor', 'Fashion', 'Home and books', 'Food court'], roof: [HAVELOCK_H, 'Roof garden'] }));
     }
     if (find('Altair Building')) {
       // under the straight tower, from the road on its north side; the plan follows the tower's own axes

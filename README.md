@@ -56,7 +56,7 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
   - Fishing (`src/game/fishing.ts`): get a permit at the Department of Fisheries (DFAR) in Maligawatta, paid from your first catch if you have no money, then fish from the shore, a lake or a boat. Ten local fish; the big ones bite only out at sea. Sell the catch at supermarkets, meat shops or the fish market, each with its own prices
   - Bus driver (`src/game/busJob.ts`): Metro CM01 and CM06, SLTB 101, 103 and 138, as far as they lie on the map. Pull in at each stop for the fares, with extra for being on time and a careful shift
   - Train driver (`src/game/trainJob.ts`): get in the front car of a stopped train and stop at each station on the mark
-- Cargills Food City, Keells, Arpico, LAUGFS, SPAR, meat shops and the Kollupitiya fish market where OpenStreetMap has them (`src/game/places.ts`), also on the full map
+- Supermarkets (all called Colombo Supermarket), meat shops and the Kollupitiya fish market where OpenStreetMap has them (`src/game/places.ts`), also on the full map
 - A sea breeze: trees lean in gusts, boughs swing and leaves flutter, and their shadows move with them
 - The crowd follows the clock: busiest by day, almost empty from 1 to 5 am, school children only from 6:30 am to 5 pm
 - Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
