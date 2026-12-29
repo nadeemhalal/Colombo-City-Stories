@@ -90,6 +90,9 @@ const setLoading = (msg: string, done?: number) => {
   if (done !== undefined) $('loading-bar').style.transform = `scaleX(${done})`;
 };
 class NoGraphics extends Error {}
+// the theme music, started by the page itself (index.html)
+const theme = (window as unknown as { theme?: { level(v: number): void; leave(busy: () => boolean): void; stop(): void } }).theme;
+
 // yield so the loading text can paint (setTimeout, not rAF, so a hidden tab still loads)
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
 
@@ -805,6 +808,7 @@ async function main() {
       // more room to play, where the browser allows it (iPhones don't)
       document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     }
+    if (!started) theme?.leave(() => card >= 0);
     started = true;
     document.body.classList.add('playing');
     setPaused(false);
@@ -814,7 +818,7 @@ async function main() {
   $('attrib').addEventListener('click', (e) => e.stopPropagation());
   let ownEyes = false;
   const settings = new SettingsPanel((s) => {
-    sound.setVolume(s.volume); follow.sensitivity = look * s.look; document.documentElement.style.setProperty('--text', String(s.text));
+    sound.setVolume(s.volume); theme?.level(sound.muted ? 0 : s.volume); follow.sensitivity = look * s.look; document.documentElement.style.setProperty('--text', String(s.text));
     if (ownEyes !== s.first) { ownEyes = s.first; follow.pitch = ownEyes ? 0.05 : 0.25; }
     if (s.tilt && !tilt.on) void tilt.start(); else if (!s.tilt) tilt.stop();
   }, PHONE && Tilt.supported);
@@ -1124,7 +1128,7 @@ async function main() {
     if (input.wasPressed('BracketRight')) minutes += 60;
     if (input.wasPressed('BracketLeft')) minutes -= 60;
     if (input.wasPressed('KeyR')) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
-    if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
+    if (input.wasPressed('KeyN')) { sound.setMuted(!sound.muted); theme?.level(sound.muted ? 0 : settings.s.volume); }
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
 
     // get in / out of a tuk-tuk
@@ -1647,6 +1651,7 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
+  theme?.stop();
   $('loading').classList.add('failed');
   setLoading(e instanceof NoGraphics || /WebGL context/.test(String(e))
     ? 'Your browser has switched its graphics off, which can happen after a graphics fault. Close every window of the browser and open the game again. If that does not help, restart the device. Your progress is saved.'

@@ -26,6 +26,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 @keyframes drift-fg { 0% { transform: scale(1.06) translateX(calc(var(--way, 1) * -2.4%)); } 22%, 100% { transform: scale(1.16) translateX(calc(var(--way, 1) * 2.4%)); } }
 #loading .logo { position: absolute; left: 36px; top: 26px; width: clamp(200px, 27vw, 460px); height: auto; }
 #start .logo { display: block; width: min(280px, 60%); height: auto; margin: 0 auto 12px; }
+#music { position: absolute; z-index: 2; top: calc(24px + env(safe-area-inset-top, 0px)); right: calc(24px + env(safe-area-inset-right, 0px)); min-height: 44px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 22px; background: rgba(16, 9, 24, 0.6); color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+#loading.failed #music { display: none; }
 #loading .caption { position: absolute; z-index: 1; right: 40px; bottom: 92px; width: min(480px, calc(100% - 80px)); text-align: right; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
 #loading .pettah .caption { right: 27%; }
 #loading .caption h2 { margin: 0 0 6px; font: 400 clamp(30px, 3.6vw, 54px)/1 var(--poster); text-transform: uppercase; letter-spacing: 0.01em; }
