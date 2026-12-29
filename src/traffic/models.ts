@@ -1,6 +1,7 @@
 import { livery } from './livery';
 import * as THREE from 'three';
 import { addLampLight } from '../world/lamplight';
+import { wet } from '../world/weather';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -646,37 +647,41 @@ export const vehicleMaterial = () => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = uVehicleNight;
+    sh.uniforms.uWet = wet.uWet;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aGlow; varying float vGlow; varying float vTint;
+        attribute float aGlow; varying float vGlow; varying float vTint; varying float vLow;
         // x: closed in from the sky, y: rougher (+) or glossier (-), z: more metallic; all 0 on simple shapes
         attribute vec3 aSurf; varying vec3 vSurf;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vGlow = aGlow; vSurf = aSurf;`)
+        vGlow = aGlow; vSurf = aSurf; vLow = position.y;`)
       // only the white parts take the body colour; chrome, plates, stripes keep their own
       .replace('#include <color_vertex>', `#include <color_vertex>
         vTint = step(2.99, color.r + color.g + color.b);
         vColor.xyz = mix(color.xyz, vColor.xyz, vTint);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight; varying float vGlow; varying float vTint; varying vec3 vSurf;`)
+        uniform float uNight, uWet; varying float vGlow; varying float vTint; varying vec3 vSurf; varying float vLow;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= 1.0 - 0.8 * vSurf.x;`)
+        diffuseColor.rgb *= 1.0 - 0.8 * vSurf.x;
+        // paint is never a pure colour, and road dust settles low down
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), diffuseColor.rgb, 0.86);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.175, 0.145), 0.34 * (1.0 - smoothstep(0.15, 0.75, vLow)) * (1.0 - uWet) * step(vGlow, 0.5));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + vSurf.y, 0.05, 1.0);`)
+        roughnessFactor = clamp(roughnessFactor + vSurf.y - 0.2 * uWet, 0.05, 1.0);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = clamp(metalnessFactor + vSurf.z, 0.0, 1.0);`)
       // the sky's reflection is kept low for dull surfaces; polished ones show it
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef USE_ENVMAP
-        radiance *= 1.0 + 9.0 * max(-vSurf.y, 0.0) * (1.0 - 0.8 * vSurf.x);
+        radiance *= 1.0 + (13.0 * max(-vSurf.y, 0.0) + 1.5 * uWet) * (1.0 - 0.8 * vSurf.x);
         #endif`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( mix(vec3(1.0), diffuse, vTint), opacity );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
         else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v4';
+  m.customProgramCacheKey = () => 'vehicle-glow-v5';
   addLampLight(m);
   return m;
 };

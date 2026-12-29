@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { CLOUD_GLSL, bakeClouds, cloudySky, skyUniforms } from './clouds';
+import { envTown } from './envTown';
 
 const LAT = 6.93, LON = 79.85, TZ_MERIDIAN = 82.5; // Sri Lanka is UTC+5:30
 
@@ -60,7 +61,8 @@ function nightSkyDome() {
         col += st * (0.6 + 0.4 * h(cell + 1.0)) * vec3(0.9, 0.93, 1.0);
         // clouds: lit from below by the city, edged by the moon
         vec4 cl = clouds(normalize(vDir), vec3(0.45, 0.75, -0.48));
-        col = mix(col, mix(vec3(0.3, 0.19, 0.19), vec3(0.09, 0.1, 0.18), smoothstep(0.05, 0.5, y)) + vec3(0.13, 0.15, 0.2) * cl.x, cl.w * 0.75);
+        col = mix(col, mix(vec3(0.21, 0.15, 0.125), vec3(0.055, 0.065, 0.1), smoothstep(0.05, 0.5, y)) + vec3(0.1, 0.12, 0.16) * cl.x, cl.w * 0.75);
+        col = mix(col, mix(vec3(0.17, 0.13, 0.11), vec3(0.06, 0.06, 0.075), smoothstep(0.0, 0.5, y)), uOver * 0.9);
         gl_FragColor = vec4(col, uNight);
       }`,
   });
@@ -81,6 +83,7 @@ export class Environment {
   private tmpR = new THREE.Vector3();
   private tmpU = new THREE.Vector3();
   private tmpP = new THREE.Vector3();
+  private tmpC = new THREE.Color();
   hemi = new THREE.HemisphereLight(0xbfd6ee, 0x6b5f4a, 0.8);
   fog = new THREE.FogExp2(0xcdd6dc, 0.00028);
   sunDir = new THREE.Vector3(0, 1, 0);
@@ -88,6 +91,10 @@ export class Environment {
   night = 0;
   sunColor = new THREE.Color();
   horizon = new THREE.Color();
+  /** how far rain clouds have closed over */
+  cloud = 0;
+  private town = envTown();
+  private lastCloud = 0;
   /** the sun's light in the haze */
   glow = new THREE.Color();
 
@@ -116,19 +123,22 @@ export class Environment {
     cloudySky(sm);
     sm.uniforms.uSkyGain = { value: 0.55 };
     sm.uniforms.uSkySat = { value: 1.5 };
+    sm.uniforms.uSkyTint = { value: new THREE.Color(1, 1, 1) };
     sm.fragmentShader = sm.fragmentShader
-      .replace('void main()', `uniform float uSkyGain, uSkySat;
+      .replace('void main()', `uniform float uSkyGain, uSkySat; uniform vec3 uSkyTint;
         void main()`)
-      .replace('gl_FragColor = vec4( texColor, 1.0 );', `texColor *= uSkyGain;
+      .replace('gl_FragColor = vec4( texColor, 1.0 );', `texColor *= uSkyGain * uSkyTint;
         float skyL = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
         texColor = max(mix(vec3(skyL), texColor, uSkySat), 0.0);
+        // rain clouds: one grey ceiling, a little brighter low down
+        texColor = mix(texColor, vec3(0.88, 0.95, 1.0) * min(skyL, 1.6) * mix(0.62, 0.4, smoothstep(0.0, 0.5, direction.y)) * (0.8 + 0.4 * texture2D(uCloud, direction.xz / (max(direction.y, 0.0) + 0.12) * 0.12 + uDrift).g), uOver);
         gl_FragColor = vec4( texColor, 1.0 );`);
     // the sky pins itself to the far plane, which is 0 rather than w with reversed depth; drawn after
     // everything solid, so only the pixels where it shows are computed
     if (renderer.capabilities.reversedDepthBuffer) sm.vertexShader = sm.vertexShader.replace('gl_Position.z = gl_Position.w;', 'gl_Position.z = 0.0;');
     this.sky.renderOrder = 1;
     this.skyForEnv.scale.setScalar(1000);
-    this.skyScene.add(this.skyForEnv);
+    this.skyScene.add(this.skyForEnv, this.town.group);
     scene.add(this.sky, this.nightSky);
     scene.fog = this.fog;
 
@@ -153,7 +163,10 @@ export class Environment {
 
     for (const s of [this.sky, this.skyForEnv]) s.material.uniforms.sunPosition.value.copy(this.sunDir);
     // keep sunsets rich: less dimming when the sun is low
-    this.sky.material.uniforms.uSkyGain.value = 0.55 + 0.35 * low;
+    this.sky.material.uniforms.uSkyGain.value = 0.4 + 0.9 * low;
+    // (a low sun turns the clear part of the sky teal when its colour is pushed)
+    this.sky.material.uniforms.uSkySat.value = 1.62 - 0.7 * low;
+    this.sky.material.uniforms.uSkyTint.value.setRGB(1 + 0.3 * low, 1 - 0.03 * low, 1 + 0.12 * low);
 
     // the directional light is the sun by day and a faint moon by night
     // each has faded to nothing when they change places, so the light never jumps
@@ -168,8 +181,10 @@ export class Environment {
     const shine = sunUp ? THREE.MathUtils.smoothstep(el, -0.03, 0.12) : 0;
     skyUniforms.uSunCol.value.copy(this.sunColor).multiplyScalar(1.5 * Math.max(shine, 0.05));
     this.glow.copy(this.sunColor).multiplyScalar(shine * (0.5 + 0.9 * low));
+    const c = this.cloud, sunlight = 1 - 0.88 * c;
+    this.glow.multiplyScalar(1 - c);
     // moonlight is bright enough to read the street by
-    this.sun.intensity = sunUp ? 3.9 * THREE.MathUtils.smoothstep(el, -0.03, 0.2) : 0.8 * THREE.MathUtils.smoothstep(-el, 0.03, 0.14);
+    this.sun.intensity = sunlight * (sunUp ? 4.9 * THREE.MathUtils.smoothstep(el, -0.03, 0.17) : 0.6 * THREE.MathUtils.smoothstep(-el, 0.03, 0.14));
 
     // centre the shadow box a little ahead of the camera, so more of what you see is covered
     const sc = this.sun.shadow.camera;
@@ -203,18 +218,21 @@ export class Environment {
     const twilight = 4 * day * day * this.night;
     // a low sun leaves whole streets in shade, lit only by the sky: lift the fill then too
     const golden = low * day;
-    this.hemi.intensity = 0.42 + 0.1 * day + 0.5 * this.night + 1.3 * twilight + 0.7 * golden;
-    this.hemi.color.setRGB(0.78, 0.86, 0.95).lerp(new THREE.Color(0.38, 0.45, 0.78), this.night);
+    this.hemi.intensity = 0.4 + 0.02 * day + 0.22 * this.night + 1.3 * twilight + 1.05 * golden + 0.75 * c * day;
+    this.hemi.color.setRGB(0.78, 0.86, 0.95).lerp(new THREE.Color(0.42, 0.5, 0.72), this.night);
     this.hemi.groundColor.setRGB(0.42, 0.37, 0.29).lerp(new THREE.Color(0.4, 0.27, 0.18), this.night);
 
-    this.horizon.setRGB(0.74, 0.81, 0.86).lerp(new THREE.Color(0.98, 0.66, 0.46), low * day * 0.85).lerp(new THREE.Color(0.17, 0.14, 0.22), this.night);
+    this.horizon.setRGB(0.74, 0.81, 0.86).lerp(new THREE.Color(0.98, 0.66, 0.46), low * day * 0.85).lerp(new THREE.Color(0.15, 0.13, 0.15), this.night);
+    if (c) { const g = this.horizon.r * 0.3 + this.horizon.g * 0.5 + this.horizon.b * 0.2; this.horizon.lerp(this.tmpC.setRGB(g * 0.6, g * 0.64, g * 0.68), c * 0.9); }
     this.fog.color.copy(this.horizon);
-    this.fog.density = 0.00028 + 0.00012 * this.night;
-    this.renderer.toneMappingExposure = 0.57 + 0.33 * this.night + 0.26 * twilight + 0.24 * golden;
+    this.fog.density = 0.00028 + 0.00012 * this.night + 0.0011 * c;
+    this.renderer.toneMappingExposure = 0.57 + 0.33 * this.night + 0.26 * twilight + 0.36 * golden;
     (this.nightSky.material as THREE.ShaderMaterial).uniforms.uNight.value = THREE.MathUtils.smoothstep(this.night, 0.15, 0.85);
     if (camPos) this.nightSky.position.copy(camPos);
 
-    if (Math.abs(minutes - this.lastEnvMinute) > (low > 0 && el > -0.2 ? 6 : 20)) {
+    if (Math.abs(minutes - this.lastEnvMinute) > (low > 0 && el > -0.2 ? 6 : 20) || Math.abs(c - this.lastCloud) > 0.2) {
+      this.lastCloud = c;
+      this.town.light(day * (0.25 + 0.75 * THREE.MathUtils.smoothstep(el, 0, 0.4)) * (1 - 0.6 * c), this.night, this.sunColor, c);
       this.lastEnvMinute = minutes;
       this.envRT?.dispose();
       this.envRT = this.pmrem.fromScene(this.skyScene);

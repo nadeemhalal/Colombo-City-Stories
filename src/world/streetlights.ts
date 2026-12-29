@@ -7,7 +7,7 @@ import type { RoadIndex } from './roads';
 import type { Collision } from './collision';
 import { chunkedInstances } from './geom';
 import { isLand, type LandMask } from './landmask';
-import { buildLampMap, lampUniforms } from './lamplight';
+import { addLampLight, buildLampMap, lampUniforms } from './lamplight';
 
 // Colombo's main roads are lit by tall concrete-grey poles with orange sodium lamps. Each lamp is
 // an instance (pole + arm, glowing head). Their light reaches the world through the lamp light map
@@ -25,6 +25,8 @@ export class StreetLights {
   lamps: Lamp[] = [];
   private headMat: THREE.MeshStandardMaterial;
   private grid = new Map<number, number[]>();
+  /** the cables strung from pole to pole, in pieces to show only the near ones */
+  wires = new THREE.Group();
 
   constructor(city: CityData, mask: LandMask, collision: Collision, decks: Decks, tarmac: RoadIndex, /** others that give light but have no pole */ low: { x: number; z: number; y?: number }[] = []) {
     this.group.name = 'streetlights';
@@ -45,7 +47,18 @@ export class StreetLights {
       c.push(id);
     };
 
+    const strung = new Map<number, number[]>();
+    const string = (a: Lamp, b: Lamp) => {
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (d < 12 || d > 85) return;
+      const k = Math.floor(a.x / 160) * 1000 + Math.floor(a.z / 160), v = strung.get(k) ?? strung.set(k, []).get(k)!;
+      for (const [y, sag] of [[6.55, 0.5], [6.4, 0.75], [6.2, 0.62], [5.75, 1.0]]) {
+        const at = (i: number) => { const t = i / 7; return [a.x + (b.x - a.x) * t, y - sag * (d / 50) * 4 * t * (1 - t), a.z + (b.z - a.z) * t]; };
+        for (let i = 0; i < 7; i++) v.push(...at(i), ...at(i + 1));
+      }
+    };
     for (const r of city.roads) {
+      const last: (Lamp | null)[] = [null, null];
       const cls = ROAD_TYPES[r.t];
       const spacing = r.up ? 28 : SPACING[cls];
       // (footbridges have lights of their own)
@@ -82,7 +95,10 @@ export class StreetLights {
           }
           if (!sd) continue;
           // the arm reaches out over the road
-          add({ x, z, hx: x - dz * ARM * sd, hz: z + dx * ARM * sd });
+          const lamp = { x, z, hx: x - dz * ARM * sd, hz: z + dx * ARM * sd }, was = last[sd > 0 ? 1 : 0];
+          add(lamp);
+          if (was) string(was, lamp);
+          last[sd > 0 ? 1 : 0] = lamp;
           collision.addCircle(x, z, 0.14, POLE_H);
         }
         carry = (carry - len) % spacing;
@@ -94,7 +110,7 @@ export class StreetLights {
     const pole = new THREE.CylinderGeometry(0.07, 0.11, POLE_H, 6, 1, true).translate(0, POLE_H / 2, 0);
     const arm = new THREE.BoxGeometry(0.07, 0.07, ARM).translate(0, POLE_H - 0.1, ARM / 2);
     const poleGeo = mergeGeometries([pole.toNonIndexed(), arm.toNonIndexed()])!;
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x8d8f8a, roughness: 0.8 });
+    const poleMat = addLampLight(new THREE.MeshStandardMaterial({ color: 0x8d8f8a, roughness: 0.8 }));
     // lamp head: a shallow box, glowing underneath at night
     const head = new THREE.BoxGeometry(0.28, 0.12, 0.6).translate(0, POLE_H - 0.12, ARM);
     this.headMat = new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.5, emissive: SODIUM, emissiveIntensity: 0 });
@@ -104,6 +120,15 @@ export class StreetLights {
       m4.compose(v.set(l.x, l.y ?? 0, l.z), q.setFromAxisAngle(up, Math.atan2(l.hx - l.x, l.hz - l.z)), one);
     for (const m of chunkedInstances(this.lamps, poleGeo, poleMat, 400, atBase)) { m.castShadow = true; m.receiveShadow = true; this.group.add(m); }
     for (const m of chunkedInstances(this.lamps, head, this.headMat, 400, atBase)) this.group.add(m);
+
+    const cable = new THREE.LineBasicMaterial({ color: 0x15161a, transparent: true, opacity: 0.75 });
+    for (const v of strung.values()) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      g.computeBoundingSphere();
+      this.wires.add(new THREE.LineSegments(g, cable));
+    }
+    this.wires.name = 'wires';
 
     buildLampMap(city.bounds, [...this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })), ...low]);
   }

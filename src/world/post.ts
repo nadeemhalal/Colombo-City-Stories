@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { PHONE } from '../ui/device';
+import { wet } from './weather';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -88,6 +90,92 @@ const SmoothShader = {
       gl_FragColor = vec4(s.x / w, z, s.y / w, 1.0);
     }`,
 };
+
+// Wet streets mirror what stands on them. Each shining dot (the ground writes its shine into alpha) follows the
+// reflected ray across the picture until it passes behind something, at half size. Misses keep the sky's reflection.
+const MirrorShader = {
+  uniforms: { ...lens, tDiffuse: { value: null as THREE.Texture | null }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uCam: { value: new THREE.Matrix4() } },
+  vertexShader: QUAD,
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec3 uUp; uniform mat4 uCam;
+    ${LENS}
+    float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+    void main() {
+      gl_FragColor = vec4(0.0);
+      float shine = 1.0 - texture2D(tDiffuse, vUv).a;
+      if (shine < 0.03) return;
+      float z = far(vUv);
+      if (z > 140.0) return;
+      vec3 p = vec3((vUv * 2.0 - 1.0) * uTan * z, -z), I = normalize(p);
+      vec2 cell = mod(floor(gl_FragCoord.xy), 4.0), w = (uCam * vec4(p, 1.0)).xz;
+      float n = (mod((cell.x * 4.0 + cell.y) * 7.0, 16.0) + 0.5) / 16.0;
+      float rough = 1.0 - smoothstep(0.45, 0.95, shine), fade = 1.0 - smoothstep(12.0, 40.0, z);
+      // standing water is smooth; wet tar breaks the picture up into long streaks
+      vec2 bump = (vec2(n2(w * 9.0), n2(w * 9.0 + 31.0)) - 0.5) * (0.012 + 0.09 * rough) * fade;
+      vec3 X = normalize(cross(uUp, vec3(0.0, 0.0, 1.0)) + 1e-4), N = normalize(uUp + X * bump.x + cross(X, uUp) * (bump.y + (n - 0.5) * 0.1 * rough));
+      vec3 R = reflect(I, N);
+      if (dot(R, uUp) < 0.0) R -= 2.0 * dot(R, uUp) * uUp;
+      float t = 0.12 + 0.01 * z, was = 0.0, hit = 0.0; vec2 q = vUv;
+      for (int i = 0; i < 24; i++) {
+        vec3 a = p + R * t;
+        if (a.z > -0.1) break;
+        q = a.xy / (uTan * -a.z) * 0.5 + 0.5;
+        if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) break;
+        float d = -a.z - far(q);
+        if (d > 0.0 && d < 0.4 + (t - was) * 1.6) { hit = 1.0; break; }
+        was = t; t *= 1.0 + 0.24 + 0.12 * n; t += 0.04;
+      }
+      if (hit < 0.5) return;
+      for (int i = 0; i < 5; i++) {
+        float m = (was + t) * 0.5; vec3 a = p + R * m;
+        q = a.xy / (uTan * -a.z) * 0.5 + 0.5;
+        if (-a.z > far(q)) t = m; else was = m;
+      }
+      if (far(q) > 2500.0) return;
+      float c = max(dot(-I, uUp), 0.0), f = 0.08 + 0.92 * pow(1.0 - c, 4.0);
+      vec2 e = smoothstep(vec2(0.0), vec2(0.07), q) * smoothstep(vec2(0.0), vec2(0.07), 1.0 - q);
+      float k = f * shine * e.x * e.y * (1.0 - smoothstep(90.0, 140.0, z));
+      vec4 s = texture2D(tDiffuse, q);
+      if (!(s.r + s.g + s.b < 1000.0)) return;
+      gl_FragColor = vec4(min(s.rgb, vec3(3.5)) * k, k);
+    }`,
+};
+const MirrorOnShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uPx: { value: new THREE.Vector2() } },
+  vertexShader: QUAD,
+  // soft reads that cover the four by four dots of the pattern above, twice as tall: wet tar smears light downwards
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uPx;
+    void main() { vec4 s = vec4(0.0); for (int i = 0; i < 8; i++) s += texture2D(tDiffuse, vUv + (vec2(i & 1, i >> 1) * 2.0 - vec2(1.0, 3.0)) * uPx); gl_FragColor = s * 0.125; }`,
+};
+
+/** lays the reflections over the picture; switched off when the streets are dry */
+class MirrorPass extends Pass {
+  half = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  find = new THREE.ShaderMaterial(MirrorShader);
+  lay = new THREE.ShaderMaterial({ ...MirrorOnShader, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  private quad = new FullScreenQuad(this.find);
+  constructor(private camera: THREE.PerspectiveCamera) { super(); this.needsSwap = false; this.enabled = false; }
+  setSize(w: number, h: number) { this.half.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.lay.uniforms.uPx.value.set(1 / this.half.width, 1 / this.half.height); }
+  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
+    if (!read.depthTexture) return;
+    const u = this.find.uniforms;
+    u.tDepth.value = read.depthTexture; u.tDiffuse.value = read.texture;
+    u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
+    u.uCam.value = this.camera.matrixWorld;
+    const clears = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.half);
+    this.quad.material = this.find; this.quad.render(renderer);
+    // let go of the picture before drawing on it
+    u.tDepth.value = u.tDiffuse.value = null;
+    this.lay.uniforms.tDiffuse.value = this.half.texture;
+    renderer.setRenderTarget(read);
+    this.quad.material = this.lay; this.quad.render(renderer);
+    renderer.autoClear = clears;
+  }
+}
 
 // Colour grade in linear HDR, before tone mapping: the shading above, haze that glows towards the sun, a little
 // more contrast and saturation, warm tropical highlights by day, cooler shadows at night, and a soft vignette.
@@ -179,6 +267,7 @@ export class Post {
   composer: EffectComposer;
   bloom: UnrealBloomPass;
   grade: GradePass;
+  mirror: MirrorPass;
   fxaa: ShaderPass;
   private w = 1;
   private h = 1;
@@ -192,6 +281,8 @@ export class Post {
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(scene, camera));
+    this.mirror = new MirrorPass(camera);
+    this.composer.addPass(this.mirror);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(this.w / 2, this.h / 2), 0.2, 0.55, 2.5);
     const pick = this.bloom.materialHighPassFilter, read = 'vec4 texel = texture2D( tDiffuse, vUv );';
     if (!pick.fragmentShader.includes(read)) console.warn('bloom shader changed: broken pixels are not filtered');
@@ -231,16 +322,17 @@ export class Post {
   /** night: 0 day .. 1 night; sun: the way to it, and its light (black when it is down) */
   update(night: number, sun: THREE.Vector3, light: THREE.Color) {
     this.look(sun, light);
+    this.mirror.enabled = wet.uWet.value > 0.03 && this.grade.shading;
     // by day the bloom is barely visible, so skip the pass and save its cost
     this.bloom.enabled = night > 0.12;
     // only real light sources (lamp heads, lit signs) should glow, not lit walls or vehicles
-    this.bloom.strength = 0.04 + 0.16 * night;
-    this.bloom.threshold = 3.4 - 0.9 * night;
-    this.bloom.radius = 0.3;
+    this.bloom.strength = 0.04 + 0.2 * night;
+    this.bloom.threshold = 3.4 - 1.5 * night;
+    this.bloom.radius = 0.45;
     const u = this.grade.uniforms;
-    u.uSat.value = 1.04 + 0.12 * night;
+    u.uSat.value = 1.02 - 0.02 * night;
     u.uContrast.value = 1.13 - 0.05 * night;
-    (u.uWarm.value as THREE.Vector3).set(1.05, 1.0, 0.92).lerp(new THREE.Vector3(1.08, 0.98, 0.9), night);
+    (u.uWarm.value as THREE.Vector3).set(1.05, 1.0, 0.92).lerp(new THREE.Vector3(1.06, 0.99, 0.92), night);
     (u.uShadowTint.value as THREE.Vector3).set(1.0, 1.0, 1.02).lerp(new THREE.Vector3(0.9, 0.98, 1.12), night);
     u.uVignette.value = 0.26 + 0.04 * night;
   }
@@ -248,7 +340,7 @@ export class Post {
   private v = new THREE.Vector3();
   private look(sun: THREE.Vector3, light: THREE.Color) {
     const c = this.camera, P = c.projectionMatrix.elements;
-    for (const u of [this.grade.uniforms, this.grade.shade.uniforms]) {
+    for (const u of [this.grade.uniforms, this.grade.shade.uniforms, this.mirror.find.uniforms]) {
       u.uTan.value.set(1 / P[0], 1 / P[5]);
       u.uZ.value.set(P[10], P[14]);
       u.uFlip.value = this.renderer.capabilities.reversedDepthBuffer ? 1 : 0;

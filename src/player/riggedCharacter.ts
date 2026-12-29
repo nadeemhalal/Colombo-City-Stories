@@ -108,12 +108,8 @@ const LOCO = [
 /** bones the punch overrides (the legs keep walking underneath) */
 const UPPER = /spine|chest|neck|head|clavicle|shoulder|upperarm|lowerarm|forearm|arm|hand|finger|thumb|index|middle|ring|pinky/i;
 
-/** bones whose skin is covered by each piece of clothing (Rigify "DEF-" names, other rigs mostly match) */
-const SHIRT = /spine|chest|shoulder|clavicle|upper_?arm/i;
-const LOWER = /hips|pelvis|thigh|shin|calf|upper_?leg|lower_?leg/i;
-const SHOE = /foot|toe|ball/i;
-/** meshes that are never dressed */
-const NOT_CLOTHED = /hair|eye|brow|lash|teeth|tongue|beard/i;
+/** hair and eyes; everything else that isn't clothes is skin */
+const NOT_SKIN = /hair|eye|brow|lash|teeth|tongue|beard/i;
 
 const damp =(cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
@@ -128,7 +124,7 @@ export class RiggedCharacter implements PlayerFigure {
   private bones = new Map<string, THREE.Object3D>();
   /** the head's turn in the model's rest pose (facing straight ahead), and fingers closed into a fist */
   private restHead = new THREE.Quaternion();
-  private fist: [THREE.Object3D, THREE.Quaternion][] = [];
+  private fist: [THREE.Object3D, THREE.Quaternion, THREE.Quaternion][] = [];
 
   fall: FallPose | null = null;
   swim: number | null = null;
@@ -142,6 +138,11 @@ export class RiggedCharacter implements PlayerFigure {
   private mixer: THREE.AnimationMixer;
   private model: THREE.Object3D;
   private baseY = 0;
+  /** how the bones are turned in the rest pose, and how high the ankles are */
+  private rest = new Map<string, THREE.Quaternion>();
+  private ankleY = 0.08;
+  /** 0 while punching, back to 1 after: how far the arms hang loose */
+  private slack = 1;
   private hips: THREE.Object3D | null = null;
   private standHipY = 0;
   private tmp = new THREE.Vector3();
@@ -150,75 +151,9 @@ export class RiggedCharacter implements PlayerFigure {
   private phase = 0;
   private punchT = 0;
   private punchSide = 0;
-  /** clothing colours, shared by every dressed mesh */
-  private cloth = {
-    uShirt: { value: new THREE.Color() },
-    uLower: { value: new THREE.Color() },
-    uShoe: { value: new THREE.Color() },
-    uFabric: { value: null as THREE.Texture | null },
-    uUseFabric: { value: 0 },
-    uFabricScale: { value: 1 },
-  };
-
-  /**
-   * Paint clothes onto a bare base body: each vertex is shirt, trousers or shoe according to the
-   * bones it follows (torso and upper arms = short-sleeved shirt, hips and legs = trousers,
-   * feet = shoes). Works on any body rigged to the same skeleton, and recolours instantly.
-   */
-  private dress(mesh: THREE.SkinnedMesh) {
-    const g = mesh.geometry;
-    const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
-    if (!si || !sw) return;
-    const region = mesh.skeleton.bones.map((b) => (SHIRT.test(b.name) ? 0 : LOWER.test(b.name) ? 1 : SHOE.test(b.name) ? 2 : -1));
-    const cloth = new Float32Array(si.count * 3);
-    for (let v = 0; v < si.count; v++) {
-      for (let k = 0; k < 4; k++) {
-        const w = sw.getComponent(v, k);
-        const r = region[si.getComponent(v, k)];
-        if (w > 0 && r >= 0) cloth[v * 3 + r] += w;
-      }
-    }
-    g.setAttribute('aCloth', new THREE.BufferAttribute(cloth, 3));
-    // fabric pattern repeats per metre of the body, whatever units the model was built in
-    g.computeBoundingBox();
-    const bb = g.boundingBox!;
-    const hGeom = Math.max(bb.max.y - bb.min.y, bb.max.z - bb.min.z);
-    this.cloth.uFabricScale.value = (HEIGHT / Math.max(hGeom, 1e-4)) * 2.4;
-
-    const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-    mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.cloth);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>
-          attribute vec3 aCloth;
-          varying vec3 vCloth;
-          varying vec3 vClothP;`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vCloth = aCloth;
-          vClothP = position;`);
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-          varying vec3 vCloth;
-          varying vec3 vClothP;
-          uniform vec3 uShirt;
-          uniform vec3 uLower;
-          uniform vec3 uShoe;
-          uniform sampler2D uFabric;
-          uniform float uUseFabric;
-          uniform float uFabricScale;`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          {
-            vec3 cw = smoothstep(0.38, 0.62, vCloth);
-            vec3 shirtC = uShirt;
-            if (uUseFabric > 0.5) shirtC = texture2D(uFabric, vec2(vClothP.x + vClothP.z, vClothP.y) * uFabricScale).rgb;
-            diffuseColor.rgb = mix(diffuseColor.rgb, shirtC, cw.x);
-            diffuseColor.rgb = mix(diffuseColor.rgb, uLower, cw.y);
-            diffuseColor.rgb = mix(diffuseColor.rgb, uShoe, cw.z);
-          }`);
-    };
-    mat.customProgramCacheKey = () => 'player-cloth';
-    mesh.material = mat;
-  }
+  /** the clothes' materials, by the names hero.py gives them */
+  private wear: Partial<Record<'Shirt' | 'Trousers' | 'Shoes' | 'Soles' | 'Trim', THREE.MeshStandardMaterial>> = {};
+  private palm: THREE.Texture | null = null;
 
   /** Loads the model; resolves to null if the file is missing or broken, so the caller can fall back. */
   static async load(url: string): Promise<RiggedCharacter | null> {
@@ -258,30 +193,33 @@ export class RiggedCharacter implements PlayerFigure {
       // skinned bounds don't follow the animation; the figure is always near the camera anyway
       m.frustumCulled = false;
       m.renderOrder = -15; // with the interiors: before their doorway sheets
-      const sk = m as THREE.SkinnedMesh;
-      const dressed = sk.isSkinnedMesh && !NOT_CLOTHED.test(`${m.name} ${(m.material as THREE.Material).name}`);
-      if (dressed) this.dress(sk);
+      const cloth = /^MI_(Shirt|Trousers|Shoes|Soles|Trim)$/.exec((m.material as THREE.Material).name)?.[1] as keyof RiggedCharacter['wear'] | undefined;
+      if (cloth) this.wear[cloth] = m.material as THREE.MeshStandardMaterial;
+      const skin = !cloth && !NOT_SKIN.test(`${m.name} ${(m.material as THREE.Material).name}`);
       const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
       for (const mt of mats) {
         if (!mt.isMeshStandardMaterial) continue;
         // the hairstyle textures are neutral grey, meant to be tinted
         if (/hair|brow|beard/i.test(`${m.name} ${mt.name}`)) mt.color.setHex(HAIR_TINT);
         // skin: the pack's roughness map reads glossy and washed out under the tropical sun
-        if (dressed) { mt.roughnessMap = null; mt.metalnessMap = null; mt.roughness = 0.66; mt.metalness = 0; mt.color.setHex(SKIN_TINT); }
+        if (skin) { mt.roughnessMap = null; mt.metalnessMap = null; mt.roughness = 0.66; mt.metalness = 0; mt.color.setHex(SKIN_TINT); }
         addLampLight(mt);
         addIndoorLight(mt, indoor.player);
       }
     });
 
+    this.root.updateMatrixWorld(true);
     this.bones.get('head')?.getWorldQuaternion(this.restHead);
-    // closed hands for holding handlebars, borrowed from the middle of the punch
+    for (const [n, b] of this.bones) this.rest.set(n, b.getWorldQuaternion(new THREE.Quaternion()));
+    this.ankleY = this.bones.get('foot_l')?.getWorldPosition(this.tmp).y ?? this.ankleY;
+    // closed hands for holding handlebars, borrowed from the middle of the punch, and open ones
     const punch = clips.find((c) => CLIP_NAMES.punchL[0].test(c.name));
     for (const t of punch?.tracks ?? []) {
       const [bone, prop] = t.name.split('.');
       const b = this.bones.get(bone.toLowerCase());
       if (b && prop === 'quaternion' && /^(index|middle|ring|pinky|thumb)_/i.test(bone)) {
         const i = Math.floor(t.times.length * 0.4) * 4, v = t.values.slice(i, i + 4);
-        this.fist.push([b, new THREE.Quaternion(v[0], v[1], v[2], v[3])]);
+        this.fist.push([b, new THREE.Quaternion(v[0], v[1], v[2], v[3]), b.quaternion.clone()]);
       }
     }
 
@@ -320,11 +258,21 @@ export class RiggedCharacter implements PlayerFigure {
   setOutfit(i: number) {
     this.outfit = ((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length;
     const o = OUTFITS[this.outfit];
-    this.cloth.uShirt.value.setHex(o.shirt);
-    this.cloth.uUseFabric.value = o.print === 'palm' ? 1 : 0;
-    if (o.print === 'palm') this.cloth.uFabric.value = palmFabric();
-    this.cloth.uLower.value.setHex(o.lower);
-    this.cloth.uShoe.value.setHex(o.sneakers ? 0xf0f0ec : o.slipper);
+    const { Shirt, Trousers, Shoes, Soles } = this.wear;
+    if (Shirt) {
+      if (o.print === 'palm' && !this.palm) {
+        this.palm = palmFabric().clone();
+        this.palm.wrapS = this.palm.wrapT = THREE.RepeatWrapping;
+        this.palm.repeat.setScalar(3.4); // the cloth's own coordinates are in metres
+        this.palm.anisotropy = 4;
+      }
+      const map = o.print === 'palm' ? this.palm : null;
+      if (Shirt.map !== map) { Shirt.map = map; Shirt.needsUpdate = true; }
+      Shirt.color.setHex(map ? 0xffffff : o.shirt);
+    }
+    Trousers?.color.setHex(o.lower);
+    Shoes?.color.setHex(o.sneakers ? 0xe4e2dc : o.slipper);
+    Soles?.color.setHex(o.sneakers ? 0xf4f3ee : 0x2a2522);
     return o;
   }
 
@@ -405,12 +353,68 @@ export class RiggedCharacter implements PlayerFigure {
     if (this.fall) { this.sprawl(this.fall); return; }
     if (this.swim !== null) { this.swimming(this.swim, dt); return; }
     this.crawl = 0;
+    this.relax(this.seated || !onGround ? 0 : this.w.idle ?? 0, onGround && !this.seated ? (this.w.walk ?? 0) : 0, dt);
     if (this.rod !== null) this.holdRod(this.rod);
     this.holdPhone(this.rod === null ? this.phone : null);
     if (this.hips && sitW > 0.001) {
       this.root.updateMatrixWorld(true);
       const hipY = this.hips.getWorldPosition(this.tmp).y - this.root.getWorldPosition(new THREE.Vector3()).y;
       this.model.position.y = this.baseY + (this.standHipY - hipY) * sitW;
+    }
+  }
+
+  /**
+   * The library's idle is a fighter's: feet wide, knees bent, elbows out. Standing, bring the feet under
+   * the hips and let the arms hang; walking, keep the elbows closer in.
+   */
+  private relax(stand: number, walk: number, dt: number) {
+    this.slack = damp(this.slack, this.punchT > 0 ? 0 : 1, this.punchT > 0 ? 25 : 8, dt);
+    if (stand + walk < 0.01 || !this.hips) return;
+    const B = (n: string) => this.bones.get(n), hips = this.hips, w = smooth(Math.min(1, stand));
+    this.root.updateMatrixWorld(true);
+    const own = (o: THREE.Object3D) => this.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+    const world = (x: number, y: number, z: number) => this.root.localToWorld(new THREE.Vector3(x, y, z));
+    const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).transformDirection(this.root.matrixWorld);
+    const facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    // loose hands, not fists
+    for (const [b, q, open] of this.fist) b.quaternion.slerp(open.clone().slerp(q, /thumb/.test(b.name) ? 0.25 : 0.3), Math.min(1, stand + walk) * this.slack);
+    if (w > 0.01) {
+      const h = own(hips), feet = new Map<string, THREE.Vector3>();
+      for (const k of ['l', 'r']) { const f = B(`foot_${k}`); if (f) feet.set(k, own(f)); }
+      this.model.position.add(new THREE.Vector3(0.012 - h.x, this.standHipY - 0.012 - h.y, -0.02 - h.z).multiplyScalar(w));
+      this.model.updateMatrixWorld(true);
+      // square the hips and the back to where he is facing
+      for (const n of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01']) {
+        const b = B(n), q = this.rest.get(n);
+        if (b && q) this.setWorldTurn(b, b.getWorldQuaternion(new THREE.Quaternion()).slerp(facing.clone().multiply(q), w * 0.72));
+      }
+      for (const [k, side] of [['l', 1], ['r', -1]] as const) {
+        const th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`), at = feet.get(k), q = this.rest.get(`foot_${k}`);
+        if (!th || !calf || !foot || !at || !q) continue;
+        at.lerp(new THREE.Vector3(0.098 * side, this.ankleY, side > 0 ? 0.0 : -0.04), w);
+        this.reach(th, calf, foot, world(at.x, at.y, at.z), dir(0.18 * side, 0, 1));
+        const turned = facing.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.2 * side)).multiply(q);
+        this.setWorldTurn(foot, foot.getWorldQuaternion(new THREE.Quaternion()).slerp(turned, w));
+      }
+    }
+    for (const [k, side] of [['l', 1], ['r', -1]] as const) {
+      const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`), mid = B(`middle_01_${k}`), idx = B(`index_01_${k}`), pinky = B(`pinky_01_${k}`);
+      if (!ua || !la || !hand || !mid || !idx || !pinky || this.slack < 0.01) continue;
+      const v = w * this.slack, p = own(hand), s = own(ua);
+      p.x += (side * 0.255 - p.x) * 0.6 * walk * (1 - w) * this.slack;
+      p.lerp(new THREE.Vector3(s.x + 0.075 * side, s.y - 0.453, s.z + 0.05), v);
+      this.reach(ua, la, hand, world(p.x, p.y, p.z), dir(0.35 * side, 0, -1));
+      if (v > 0.01) {
+        // fingers down, thumb forward
+        const q0 = hand.quaternion.clone(), at = hand.getWorldPosition(new THREE.Vector3()), at2 = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+        this.aim(hand, at2(mid), at.clone().addScaledVector(dir(0.02 * side, -1, 0.16), 1));
+        const axis = at2(mid).sub(at).normalize(), flat = (v: THREE.Vector3) => v.addScaledVector(axis, -v.dot(axis));
+        const have = flat(at2(idx).sub(at2(pinky))), want = flat(dir(-0.35 * side, 0, 1));
+        const ang = Math.atan2(have.clone().cross(want).dot(axis), have.dot(want));
+        this.setWorldTurn(hand, new THREE.Quaternion().setFromAxisAngle(axis, ang).multiply(hand.getWorldQuaternion(new THREE.Quaternion())));
+        const q1 = hand.quaternion.clone();
+        hand.quaternion.copy(q0).slerp(q1, v);
+      }
     }
   }
 

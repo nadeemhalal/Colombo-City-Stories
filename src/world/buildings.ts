@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SURFACE_GLSL, TILE as REPEAT, signSheet, useTextures } from './surfaceTextures';
 import { addLampLight } from './lamplight';
+import { wet } from './weather';
 import type { Building, CityData, Flat } from '../types';
 import { BUILDING_STYLES, ROAD_TYPES } from '../types';
 import { MeshBuilder, chunkedInstances } from './geom';
@@ -18,10 +19,10 @@ const DETAIL_OUT = PHONE ? DETAIL_IN + 140 : 760; // and drop it again beyond th
 // Colombo street colours: whitewash and cream, sun-faded pastels, ochre, terracotta, mint and
 // sky blue; colonial buildings in buff, cream and red brick.
 const PALETTES: Record<string, number[]> = {
-  plain: [0xeeeae0, 0xe9dfc4, 0xd8c7a0, 0xdcd6c8, 0xcfc9bd, 0xe6e0d2, 0xbfbcb4, 0xe4d6b6],
-  pastel: [0xd9a95b, 0xc4734f, 0xe2a58f, 0xb9d8c2, 0x9fcfcf, 0xa9c6dd, 0xeedc8e, 0xc8b7d6, 0xe8b9a0, 0x9cc7a4],
+  plain: [0xf1eee6, 0xece6d8, 0xe3dccb, 0xe9e7e1, 0xd9d7d0, 0xf0eadb, 0xcfd0cd, 0xe8dfca],
+  pastel: [0xe2cda6, 0xc98a66, 0xe6cdb9, 0xd2dccb, 0xcbdadb, 0xcfd9e3, 0xeee2bd, 0xdcd8cc, 0xdcb596, 0xf0ece2],
   glass: [0x8fa3b3, 0x6f8494, 0xa9b6bf, 0x5d6f7c, 0x7f97a6, 0xb4bcc2],
-  colonial: [0xefe6cf, 0xe3cf9f, 0xd2b07a, 0xf3eddc, 0xb8613f, 0xe8d8a8, 0xc9d6c4],
+  colonial: [0xf1ead8, 0xe8d9b4, 0xd9bd8e, 0xf5f0e2, 0xa9573b, 0xeadfb9, 0xd5dccd],
   house: [0xf2efe6, 0xe8dcc0, 0xd7e3d0, 0xe9d6c4, 0xf0e2a8, 0xdfe7ea, 0xe8cfc0, 0xb9d8c2, 0xe2a58f, 0xa9c6dd],
 };
 const TILE = [0xb5583b, 0xa64d33, 0xc0663f, 0x9c4a35];
@@ -33,7 +34,7 @@ const TILE = [0xb5583b, 0xa64d33, 0xc0663f, 0x9c4a35];
 // on shops and signs, their width in metres
 const ROOF = 0, FACADE = 1, PARAPET = 2, TILES = 3, SHEET = 4, BALC = 5, SHOP = 6, SIGN = 7;
 /** window bay width and floor height by aSeed.y style; the shader uses the same numbers */
-const BAY = [2.9, 2.9, 3.2, 4.2, 1.5], FLOOR = [3.4, 3.6, 3.4, 3.4, 3.6];
+const BAY = [2.9, 2.9, 3.2, 4.2, 1.5, 1.5], FLOOR = [3.4, 3.6, 3.4, 3.4, 3.6, 3.6];
 /** upper floors are stretched so a whole number of them fits; returns that number and the stretch */
 function floors(h: number, fh = 3.4) {
   const n = Math.max(0, Math.round((h - fh) / fh));
@@ -91,6 +92,8 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   // small parts for the chunk being built: x, y, z, along x, along z, width, height, depth, kind (0 box, 1 air conditioner), colour
   let trim: number[] = [];
   const WHITE = new THREE.Color(1, 1, 1), STEEL = new THREE.Color(0x3b3d40), PALE = new THREE.Color(0xd3cec2);
+  let look = -1;
+  const lookCol = new THREE.Color();
   let tanks: { x: number; y: number; z: number; blue: boolean; s: number }[] = [];
 
   // road centre lines on a coarse grid, to find which walls face a street and how much pavement is in front
@@ -164,6 +167,9 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     const A = area(b.p);
     const shop = style === 'plain' && b.h < 18 && !b.hotel;
     const flats = (style === 'plain' || style === 'house') && b.h >= 13 && b.h < 40 && A > 120 && !b.hotel;
+    // how its street front is built: 0 glass in a frame, 1 bands under deep slabs, 2 upright fins, 3 a concrete grid; -1 windows in a wall
+    look = style === 'plain' && !tower && !b.hotel && b.h > 6 && !(flats && r2 < 0.75) ? (r3 < 0.24 ? 0 : r3 < 0.46 ? 1 : r3 < 0.68 ? 2 : r3 < 0.86 ? 3 : -1) : -1;
+    lookCol.setHex([0xf4f2ec, 0xf4f2ec, 0xe2ded4, 0x54585c, 0x9c5a3c, 0xc7a77c][Math.floor(hash(i + 4.4) * 6)]);
 
     // small houses (and some low colonial buildings) get red clay tile hip roofs
     const hip = !b.holes?.length && n <= 12 && A < 360 && b.h < 11 &&
@@ -190,7 +196,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       }
     }
     // concrete sunshade ledges over each floor's windows, typical of Sri Lankan buildings
-    if ((style === 'plain' || style === 'house') && b.h < 26 && b.h > 3.2) ledges(mb, b.p, b.h, ledgeCol, seed);
+    if (look < 0 && (style === 'plain' || style === 'house') && b.h < 26 && b.h > 3.2) ledges(mb, b.p, b.h, ledgeCol, seed);
   }
 
   // one vertical quad from (ax,az) to (bx,bz), outward normal (nx,nz), u = distance along the wall
@@ -233,6 +239,29 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       if (st === 0 && L > 6 && h < 40) trim.push(ax + tx * 0.2 + nx * 0.06, h / 2, az + tz * 0.2 + nz * 0.06, tx, tz, 0.1, h, 0.1, 0, 0xb9b4a8);
     }
     return bay0 + Math.max(1, n);
+  }
+  /** a solid bar standing out from a wall, from s0 to s1 along it: its face, both ends, top and underside */
+  function bar(mb: MeshBuilder, ax: number, az: number, tx: number, tz: number, nx: number, nz: number, s0: number, s1: number, y0: number, y1: number, d: number, c: THREE.Color, seed: number[], ends = true) {
+    const x0 = ax + tx * s0, z0 = az + tz * s0, x1 = ax + tx * s1, z1 = az + tz * s1, ox = nx * d, oz = nz * d;
+    quad(mb, x0 + ox, z0 + oz, x1 + ox, z1 + oz, y0, y1, nx, nz, c, PARAPET, seed);
+    if (ends) { quad(mb, x0, z0, x0 + ox, z0 + oz, y0, y1, -tx, -tz, c, PARAPET, seed); quad(mb, x1, z1, x1 + ox, z1 + oz, y0, y1, tx, tz, c, PARAPET, seed); }
+    if (s1 - s0 > y1 - y0) {
+      flat(mb, [[x0, y1, z0], [x1, y1, z1], [x1 + ox, y1, z1 + oz], [x0 + ox, y1, z0 + oz]], 1, c, ROOF, seed);
+      flat(mb, [[x0, y0, z0], [x1, y0, z1], [x1 + ox, y0, z1 + oz], [x0 + ox, y0, z0 + oz]], -1, c, ROOF, seed);
+    }
+  }
+  /** the street front above the shops, with real depth to it */
+  function front(mb: MeshBuilder, ax: number, az: number, bx: number, bz: number, y0: number, h: number, nx: number, nz: number, c: THREE.Color, seed: number[], bay0: number) {
+    const L = Math.hypot(bx - ax, bz - az);
+    if (look < 0 || L < 3.5 || h - y0 < 2.4) return facade(mb, ax, az, bx, bz, y0, h, nx, nz, c, seed, bay0);
+    const st = look === 0 ? 1 : look === 2 ? 0 : 5, s = [seed[0], st], fh = FLOOR[st], fl = floors(h, fh), tx = (bx - ax) / L, tz = (bz - az) / L;
+    const bay = facade(mb, ax, az, bx, bz, y0, h, nx, nz, c, s, bay0), B = (...a: [number, number, number, number, number, boolean?]) => bar(mb, ax, az, tx, tz, nx, nz, a[0], a[1], a[2], a[3], a[4], lookCol, s, a[5] ?? true);
+    const level = (f: number) => fh + f * fh * fl.s, foot = Math.max(3.42, y0);
+    if (look === 0) { B(0, 0.45, foot, h + 0.5, 0.5); B(L - 0.45, L, foot, h + 0.5, 0.5); B(0.45, L - 0.45, h - 0.15, h + 0.5, 0.5, false); B(0.45, L - 0.45, foot, foot + 0.3, 0.5, false); return bay; }
+    const d = look === 1 ? 0.75 : look === 2 ? 0.4 : 0.6;
+    for (let f = 0; f <= fl.n; f++) if (look !== 2 || !f || f === fl.n) B(0, L, Math.max(foot, level(f) - 0.12), Math.max(foot, level(f) - 0.12) + (look === 1 ? 0.2 : 0.26), d);
+    if (look > 1) { const n = Math.max(1, Math.round(L / (look === 2 ? BAY[0] : 3))), w = look === 2 ? 0.16 : 0.2; for (let k = 0; k <= n; k++) { const m = Math.max(w / 2, Math.min(L - w / 2, (k / n) * L)); B(m - w / 2, m + w / 2, foot, h, d); } }
+    return bay;
   }
   /** a projecting concrete lip along the top of a parapet */
   function coping(mb: MeshBuilder, ax: number, az: number, bx: number, bz: number, y: number, nx: number, nz: number, c: THREE.Color, seed: number[]) {
@@ -316,19 +345,20 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         continue;
       }
       const plots = plotsAlong(L, bi, k);
+      if (h > 3.4 && look >= 0) bay = front(mb, ax, az, bx, bz, 3.4, h, nx, nz, base, seed, bay);
       for (let pi = 0; pi + 1 < plots.length; pi++) {
         const s0 = plots[pi], s1 = plots[pi + 1];
         const hr = hash(bi * 7.3 + k * 11.1 + pi * 1.7), hr2 = hash(bi * 3.1 + k * 5.3 + pi * 9.1);
         const x0 = ax + tx * s0, z0 = az + tz * s0, x1 = ax + tx * s1, z1 = az + tz * s1;
-        if (hr < 0.45) plotCol.copy(base).offsetHSL((hr2 - 0.5) * 0.06, 0, (hr - 0.22) * 0.12);
+        if (hr < 0.72 || look >= 0) plotCol.copy(base).offsetHSL((hr2 - 0.5) * 0.06, 0, (hr - 0.22) * 0.12);
         else {
           const pal = hr2 < 0.55 ? PALETTES.pastel : PALETTES.plain;
           plotCol.setHex(pal[Math.floor(hash(hr * 91 + hr2) * pal.length)]).offsetHSL(0, -0.03, (hr2 - 0.5) * 0.06);
         }
         // false front: each shop's parapet a different height
-        const pTop = h + 0.6 + hr2 * 1.7;
+        const pTop = h + (look >= 0 ? 0.9 : 0.6 + hr2 * 1.7);
         shopUnit(mb, x0, z0, x1, z1, Math.min(h, 3.4), nx, nz, plotCol, hash(hr * 57 + hr2 * 13));
-        if (h > 3.4) bay = facade(mb, x0, z0, x1, z1, 3.4, h, nx, nz, plotCol, seed, bay);
+        if (h > 3.4 && look < 0) bay = facade(mb, x0, z0, x1, z1, 3.4, h, nx, nz, plotCol, seed, bay);
         quad(mb, x0, z0, x1, z1, h, pTop, nx, nz, plotCol, PARAPET, seed, u + s0);
         // side returns, so steps between neighbouring parapets aren't paper thin
         for (const [ex, ez, sgn] of [[x0, z0, -1], [x1, z1, 1]] as const) {
@@ -473,7 +503,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
             shopUnit(mb, ax + tx * plots[p], az + tz * plots[p], ax + tx * plots[p + 1], az + tz * plots[p + 1], 3.4, nx, nz, c, hash(shops * 7.3 + k * 11.1 + p * 1.7));
           }
         }
-        bay = facade(mb, ax, az, bx, bz, street ? 3.4 : y0, h, nx, nz, c, seed, bay);
+        bay = (street ? front : facade)(mb, ax, az, bx, bz, street ? 3.4 : y0, h, nx, nz, c, seed, bay);
       }
       if (parapet) {
         quad(mb, ax, az, bx, bz, h, top, nx, nz, c, PARAPET, seed, u); // outside
@@ -578,6 +608,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     shader.uniforms.uNight = uNight;
     shader.uniforms.uSun = uSun;
     shader.uniforms.uSigns = signSheet();
+    shader.uniforms.uWet = wet.uWet;
     const samplers = useTextures(shader.uniforms, ['plaster', 'tiles']);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -588,7 +619,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         vRel = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; vFace = normal;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight; uniform vec4 uSun; uniform sampler2D uSigns;
+        uniform float uNight, uWet; uniform vec4 uSun; uniform sampler2D uSigns;
         varying vec4 vWall; varying vec2 vSeed; varying vec3 vRel; varying vec3 vFace;
         ${samplers}
         ${SURFACE_GLSL}
@@ -619,7 +650,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
           float at = a / wide + h21(vec2(row, k)) * 9.0, it = floor(at);
           float r = h21(vec2(it, row + k * 17.0));
           float hue = h21(vec2(shop, 6.0)) + (h21(vec2(it * 1.7, row + k * 5.0)) - 0.5) * mix(0.12, 1.0, mixed);
-          vec3 g = hsv(fract(hue), mix(0.25, 0.75, h21(vec2(it, k + 3.0))), 0.35 + 0.55 * r) * step(fy, 0.4 + 0.45 * r) * step(0.1, fract(at)) * step(0.08, h21(vec2(it + 5.0, row)));
+          vec3 g = hsv(fract(hue), mix(0.12, 0.5, h21(vec2(it, k + 3.0))), 0.25 + 0.5 * r) * step(fy, 0.4 + 0.45 * r) * step(0.1, fract(at)) * step(0.08, h21(vec2(it + 5.0, row)));
           return mix(g + vec3(0.05), vec3(0.42, 0.34, 0.25), step(fy, 0.09));
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -640,9 +671,9 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         if (tag > 2.5 && tag < 3.5) surf(tex_tiles, nor_tiles, fp, fc, fdx, fdy, ${REPEAT.tiles.toFixed(1)}, 0.6);
         else if (tag < 3.5 || (tag > 4.5 && tag < 6.5)) surf(tex_plaster, nor_plaster, fp, fc, fdx, fdy, ${REPEAT.plaster.toFixed(1)}, 0.6);
         // plaster stains are softened so freshly painted walls don't all look derelict
-        diffuseColor.rgb *= tag > 2.5 && tag < 3.5 ? sCol : mix(vec3(1.0), sCol, 0.62);
+        diffuseColor.rgb *= tag > 2.5 && tag < 3.5 ? sCol : mix(vec3(1.0), sCol, 0.34);
         // weathered plaster: broad blotches and fine grain
-        float blotch = vnoise(vWall.xy * vec2(0.35, 0.5) + vSeed.x * 50.0);
+        float blotch = mix(0.7, vnoise(vWall.xy * vec2(0.35, 0.5) + vSeed.x * 50.0), 0.55);
         float grain = vnoise(vWall.xy * 6.0);
         if (tag > 3.5 && tag < 4.5) {
           // corrugated sheet awning: ridges across the width, rust and dirt
@@ -706,10 +737,21 @@ export function buildBuildings(city: CityData): BuildingMeshes {
               gLit += col * vec3(1.0, 0.93, 0.8) * (0.09 + 0.55 * uNight * min(lampOn, 1.0));
               col *= 0.75 * exp(-t * 0.75);
               gFace = fN;
+              if (sr > 0.5) {
+                col = mix(col, vec3(0.3, 0.26, 0.2) * exp(-t * 0.4), 0.82) * 0.8;
+                // a glazed shop: aluminium frame, a door, and the street mirrored in the panes
+                float panes = max(2.0, floor(W / 1.35)), px1 = m.x / W * panes, e = abs(fract(px1) - 0.5) * W / panes, half1 = W / panes * 0.5;
+                float bar = max(step(half1 - 0.035, e), max(step(m.y, 0.12), step(2.28, m.y)));
+                float door = step(abs(floor(px1) - floor(panes * 0.5)), 0.1);
+                bar = max(bar, door * step(abs(m.y - 1.05), 0.03));
+                col = mix(col * 0.8, vec3(0.32, 0.33, 0.34), bar);
+                gLit *= 1.0 - bar;
+                gWin = (1.0 - bar) * 0.75;
+              }
             }
             float a = clamp(-d0 / max(px, 1e-4), 0.0, 1.0);
             diffuseColor.rgb = mix(diffuseColor.rgb, col, a);
-            gLit *= a;
+            gLit *= a; gWin *= a;
             sNor = vec3(0.0, 0.0, 1.0);
           }
         } else if (tag > 4.5) {
@@ -766,12 +808,12 @@ export function buildBuildings(city: CityData): BuildingMeshes {
             diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.05, f.y)) * step(1.0, cell.y);
           } else if (ribbon) {
             vec3 spandrel = mix(vec3(0.86, 0.86, 0.84), vec3(0.55, 0.58, 0.6), step(0.5, bldg));
-            diffuseColor.rgb = spandrel * (0.92 + 0.08 * grain);
+            if (style < 4.5) diffuseColor.rgb = spandrel * (0.92 + 0.08 * grain);
           } else if (!curtain) {
             // a raised plaster band around the window, and mould streaks running down from the sill
             float band = step(d0, 0.09) * on;
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.85, 0.82) * (0.85 + 0.15 * bldg), band * 0.8);
-            float streak = step(abs(m.x - gC.x), gH.x - 0.12) * (1.0 - smoothstep(box.y - 0.4, box.y, f.y)) * step(f.y, box.y) * step(0.55, h21(id + 3.0)) * on;
+            float streak = 0.4 * step(abs(m.x - gC.x), gH.x - 0.12) * (1.0 - smoothstep(box.y - 0.4, box.y, f.y)) * step(f.y, box.y) * step(0.55, h21(id + 3.0)) * on;
             diffuseColor.rgb *= 1.0 - 0.22 * streak * (0.5 + 0.5 * vnoise(vec2(vWall.x * 9.0, 0.0)));
           }
 
@@ -794,11 +836,13 @@ export function buildBuildings(city: CityData): BuildingMeshes {
               float edge = -opening(p), fw = curtain ? 0.0 : ribbon ? 0.03 : 0.06;
               float across = ribbon ? abs(fract(p.x / size.x) - 0.5) * size.x : abs(p.x - gC.x);
               bool frame = edge < fw || (ribbon ? across > size.x * 0.5 - 0.04 : !curtain && (across < 0.03 || abs(p.y - gC.y - gH.y * 0.45) < 0.025));
-              if (frame) col = colonial ? vec3(0.78, 0.76, 0.7) : ribbon ? vec3(0.2) : mix(vec3(0.8), vec3(0.3, 0.22, 0.15), step(0.6, bldg));
+              // big panes are held by slim uprights, with a dark band where the floor meets the glass
+              if (curtain) { frame = abs(p.x - gC.x) < 0.03 || edge < 0.035 || abs(p.y - 0.95) < 0.025; }
+              if (frame) col = curtain ? vec3(0.1, 0.11, 0.12) : colonial ? vec3(0.78, 0.76, 0.7) : ribbon ? vec3(0.2) : mix(vec3(0.8), vec3(0.3, 0.22, 0.15), step(0.6, bldg));
               else {
                 win = 1.0;
                 gGlass = curtain || ribbon ? 1.0 : 0.0;
-                col = gGlass > 0.5 ? mix(vec3(0.18, 0.28, 0.34), vec3(0.42, 0.55, 0.62), r * 0.5) : mix(vec3(0.07, 0.09, 0.11), vec3(0.2, 0.26, 0.3), r * 0.6);
+                col = gGlass > 0.5 ? mix(vec3(0.07, 0.115, 0.14), vec3(0.13, 0.19, 0.22), r * 0.6) : mix(vec3(0.05, 0.065, 0.08), vec3(0.12, 0.155, 0.18), r * 0.6);
                 // curtains drawn part of the way across some windows
                 float drawn = h21(id + 9.3) * gH.x * 1.2 - 0.15;
                 if (gGlass < 0.5 && h21(id + 6.1) > 0.45 && gH.x - across < drawn) {
@@ -832,7 +876,15 @@ export function buildBuildings(city: CityData): BuildingMeshes {
           diffuseColor.rgb *= 0.92;
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.12, gWin);`)
+        roughnessFactor = mix(roughnessFactor, 0.09, gWin);
+        diffuseColor.rgb *= 1.0 - 0.18 * uWet * (1.0 - gWin);`)
+      // glass mirrors the street and the sky across from it
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularColor = mix(material.specularColor, vec3(0.09), gWin);`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #ifdef USE_ENVMAP
+        radiance *= 1.0 + 5.0 * gWin;
+        #endif`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 bump = vec3(sNor.xy * (1.0 - gWin), sNor.z); // window glass stays flat

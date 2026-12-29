@@ -81,6 +81,23 @@ export class Sound {
     this.engFilter.frequency.setTargetAtTime(350 + rpm * 900, t, 0.05);
   }
 
+  private wash: GainNode | null = null;
+  /** falling rain, 0 to 1; duller from inside a vehicle or a house */
+  rain(level: number, inside: boolean) {
+    if (!this.ctx || !this.master || (!level && !this.wash)) return;
+    const ctx = this.ctx;
+    if (!this.wash) {
+      const n = ctx.sampleRate * 3, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.004 ? 1 : 0.4);
+      const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter();
+      src.buffer = buf; src.loop = true; low.type = 'lowpass'; low.frequency.value = 5200; high.type = 'highpass'; high.frequency.value = 500;
+      this.wash = ctx.createGain(); this.wash.gain.value = 0;
+      src.connect(low).connect(high).connect(this.wash).connect(this.master);
+      src.start();
+    }
+    this.wash.gain.setTargetAtTime(level * (inside ? 0.09 : 0.2), ctx.currentTime, 0.4);
+  }
+
   private air: { gain: GainNode; band: BiquadFilterNode; chop: GainNode; lfo: OscillatorNode; depth: GainNode } | null = null;
   /** rotor, propeller, jet, or water along a hull; power 0..1, null when neither flying nor afloat */
   aircraft(kind: 'heli' | 'plane' | 'jet' | 'sea' | null, power: number) {

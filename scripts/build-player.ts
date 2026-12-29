@@ -1,8 +1,8 @@
 /**
- * Builds public/models/player.glb: one rigged body, optional extra rigged parts (hair), and only the
+ * Builds scripts/blender/body.glb (hero.py dresses it into public/models/player.glb): one rigged body, optional extra rigged parts (hair), and only the
  * animation clips the game uses, with textures shrunk for the web.
  *
- *   npm run model -- --anims <animations.glb> [--body <character.gltf|.glb>] [--part <hair.gltf>]... [--out public/models/player.glb]
+ *   npm run model -- --anims <animations.glb> [--body <character.gltf|.glb>] [--part <hair.gltf>]... [--out scripts/blender/body.glb]
  *
  * --anims: a glb with the clips. Bones are matched to the body by name; Rigify "DEF-" names (as in
  *          the Quaternius Universal Animation Library) are mapped to Unreal-style names (pelvis,
@@ -33,7 +33,7 @@ const argAll = (name: string) => args.flatMap((a, i) => (a === `--${name}` ? [ar
 const animsPath = arg('anims');
 const bodyPath = arg('body');
 const parts = argAll('part');
-const outPath = arg('out') ?? 'public/models/player.glb';
+const outPath = arg('out') ?? 'scripts/blender/body.glb';
 if (!animsPath) { console.error('Usage: npm run model -- --anims <file.glb> [--body <file>] [--part <file>]... [--out <file>]'); process.exit(1); }
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);

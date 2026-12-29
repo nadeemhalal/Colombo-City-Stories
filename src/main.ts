@@ -9,6 +9,9 @@ import { buildBuildings } from './world/buildings';
 import { cullByDistance } from './world/geom';
 import { Trees } from './world/trees';
 import { ContactShadows } from './world/contactShadows';
+import { Beams } from './world/beams';
+import { plantStreets } from './world/streetTrees';
+import { Weather, wet as damp } from './world/weather';
 import { mendRoads, RoadIndex } from './world/roads';
 import { PHONE } from './ui/device';
 import { Sight } from './world/sight';
@@ -179,6 +182,8 @@ async function main() {
   const env = new Environment(scene, renderer);
   plantLimits(city, mask);
   const growth = new Growth(city);
+  // (after that, as trees in the pavement don't turn a paved street green)
+  plantStreets(city, collision, tarmac, mask, [...placeList, ...siteList]);
   const ground = buildGround(city, mask);
   const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
   const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
@@ -201,9 +206,11 @@ async function main() {
   const portCity = buildPortCity(city, footbridge, decks, collision, mask);
   scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, portCity.lights);
-  scene.add(lamps.group);
+  scene.add(lamps.group, lamps.wires);
   const contact = new ContactShadows();
-  scene.add(contact.mesh);
+  let footLift = 0;
+  const beams = new Beams(), weather = new Weather(scene);
+  scene.add(contact.mesh, beams.mesh);
   const planes = new Planes();
   scene.add(planes.group);
   let quality = detectQuality(renderer);
@@ -1472,6 +1479,10 @@ async function main() {
       character.root.rotation.set(0, ridePose.h + (Math.PI / 2) * riding.side, 0);
     } else {
       character.root.position.copy(player.pos);
+      // the streets are drawn a little above the flat ground he walks on
+      const lift = player.swimming ? 0 : Math.max(0, 1 - Math.abs(player.pos.y) / 0.05) * (tarmac.on(player.pos.x, player.pos.z) ? 0.072 : 0.042);
+      footLift += (lift - footLift) * (1 - Math.exp(-14 * dt));
+      character.root.position.y += footLift;
       character.root.rotation.set(-(character.dive ?? 0) * 0.8, player.facing, 0, 'YXZ');
     }
     character.root.updateMatrixWorld();
@@ -1565,10 +1576,19 @@ async function main() {
     for (const tk of parked) contact.add(tk.pos.x, tk.pos.z, tk.heading, tk.type.width / 2, tk.type.len / 2, 0.6, tk.pos.y);
     emergency.shade((x, z, h, w, l) => contact.add(x, z, h, w, l, 0.6, 0));
     for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45, p.y);
-    if (!driving && !rides.on && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2));
+    if (!driving && !rides.on && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2), footLift - 0.08);
     else if (onDeck && free) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5, player.pos.y);
     contact.end();
 
+    {
+      const p = player.pos, roofed = camera.position.y < 0 || collision.pointBlocked(p.x, p.y + 3.5, p.z);
+      weather.update(paused ? 0 : dt, camera.position, env.horizon, env.night, roofed, driving || riding || rides.on ? 2.6 : 0.5);
+      sound.rain(paused || camera.position.y < 0 ? 0 : damp.uRain.value, roofed || !!driving);
+      env.cloud = weather.cloud;
+      beams.begin(THREE.MathUtils.smoothstep(env.night, 0.35, 0.8));
+      for (const a of traffic.agents) if (a.edge >= 0 && Math.hypot(a.x - p.x, a.z - p.z) < 150 && VEHICLE_TYPES[a.type].name !== 'bicycle') beams.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].len / 2 + 0.2, a.y);
+      beams.end();
+    }
     env.update(minutes, dayOfYear, player.pos, camera.position);
     buildings.setNight(env.night);
     buildings.setSun(env.sunDir);
@@ -1578,7 +1598,7 @@ async function main() {
     trees.update(focus.x, focus.z, windT += dt);
     grass.update(focus.x, focus.z, windT, player.pos.y > 12 ? 0 : quality === 'high' ? 46 : PHONE ? 20 : 30);
     skyUniforms.uDrift.value.set(windT * 0.0011, windT * 0.0006);
-    skyUniforms.uCover.value = 0.5 + 0.09 * Math.sin(dayOfYear * 2.3 + minutes / 170);
+    skyUniforms.uCover.value = 0.5 + 0.09 * Math.sin(dayOfYear * 2.3 + minutes / 170) + 0.25 * weather.cloud;
     cullByDistance(fine, focus.x, focus.z, 700 + Math.max(0, camera.position.y) * 5);
     cullByDistance(trees.far, focus.x, focus.z, 650, 180);
     cullByDistance(furniture.group, focus.x, focus.z, 1200, 200);
@@ -1589,6 +1609,7 @@ async function main() {
     // building stand-ins this far out are lost in the haze
     cullByDistance(buildings.group, focus.x, focus.z, 4500);
     cullByDistance(lamps.group, focus.x, focus.z, 700);
+    cullByDistance(lamps.wires, focus.x, focus.z, PHONE ? 90 : 170);
     lamps.update(dt, env.night, player.pos);
     planes.update(dt, player.pos, env.night);
     setVehicleNight(THREE.MathUtils.smoothstep(env.night, 0.3, 0.8));
@@ -1740,7 +1761,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

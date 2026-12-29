@@ -80,7 +80,8 @@ const jobs: Record<string, () => Promise<unknown>> = {
   atlas,
   trees: () => script('trees.py', 'meshes', join(OUT, 'trees.glb')),
   tuktuk: () => Promise.all([script('tuktuk.py', 'full', join(OUT, 'tuktuk.glb')), script('tuktuk.py', 'traffic', join(OUT, 'tuktuk-traffic.glb'))]),
-  people: () => script('people.py', join(OUT, 'player.glb'), join(OUT, 'people.bin')),
+  people: () => script('people.py', 'scripts/blender/body.glb', join(OUT, 'people.bin')),
+  hero: () => script('hero.py', 'scripts/blender/body.glb', join(OUT, 'player.glb')),
   vehicles,
 };
 const single = Object.fromEntries(VEHICLES.map((v) => [v, () => vehicle(v)]));

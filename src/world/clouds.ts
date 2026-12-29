@@ -9,10 +9,12 @@ export const skyUniforms = {
   uDrift: { value: new THREE.Vector2() },
   uSunCol: { value: new THREE.Color(1, 1, 1) },
   uCover: { value: 0.5 },
+  /** 0 fair .. 1 closed over with rain clouds */
+  uOver: { value: 0 },
 };
 
 export const CLOUD_GLSL = /* glsl */ `
-  uniform sampler2D uCloud; uniform vec2 uDrift; uniform vec3 uSunCol; uniform float uCover;
+  uniform sampler2D uCloud; uniform vec2 uDrift; uniform vec3 uSunCol; uniform float uCover, uOver;
   float heap(vec2 q) {
     float big = texture2D(uCloud, q * 0.23).g;
     float puff = texture2D(uCloud, q).r;
