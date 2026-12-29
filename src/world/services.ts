@@ -21,15 +21,17 @@ const POLICE: Entry[] = [
   { n: 'Foreshore Police Station', x: 1603, z: -1639 }, { n: 'Bluemendhal Police Station', x: 2737, z: -2614 }, { n: 'Modara Police Station', x: 2822, z: -3341 },
   { n: 'Mattakkuliya Police Station', x: 4093, z: -4558 }, { n: 'City Traffic Police', x: 4214, z: -2944, minor: true }, { n: 'Peliyagoda Police Station', x: 4772, z: -2297 },
 ];
+/** the real ones' names stay out of the game, as with the supermarkets */
+const WARD = 'Colombo Hospital';
 const HOSPITALS: Entry[] = [
-  { n: 'National Hospital of Sri Lanka', x: 2789, z: 1792, free: true, er: true }, { n: 'Lady Ridgeway Hospital', x: 3678, z: 1878, free: true }, { n: 'Castle Street Hospital for Women', x: 4620, z: 2777, free: true },
-  { n: 'De Soysa Hospital for Women', x: 3031, z: 1650, free: true }, { n: 'National Eye Hospital', x: 2479, z: 1791, free: true }, { n: 'National Dental Hospital', x: 2564, z: 1924, free: true },
-  { n: 'Colombo South Teaching Hospital', x: 3703, z: 7384, free: true, er: true }, { n: 'Maligawatta Government Hospital', x: 3149, z: 269, free: true, er: true }, { n: 'Rajagiriya Ayurvedic Hospital', x: 5031, z: 2552, free: true, minor: true },
-  { n: 'Police Hospital', x: 3834, z: 4749, free: true, er: true }, { n: 'Army Hospital', x: 3648, z: 3832, free: true, er: true }, { n: 'Air Force Hospital', x: 4479, z: 1635, free: true },
-  { n: 'Asiri Hospital', x: 3487, z: 4581 }, { n: 'Asiri Surgical Hospital', x: 4077, z: 4443 }, { n: 'Asiri Central Hospital', x: 2531, z: 1590 }, { n: 'Durdans Hospital', x: 1166, z: 3591 },
-  { n: 'Nawaloka Hospital', x: 1188, z: 1551 }, { n: 'Lanka Hospitals', x: 3642, z: 4982 }, { n: 'Ninewells Hospital', x: 4396, z: 4385 }, { n: 'Kings Hospital', x: 4028, z: 4379 },
-  { n: 'Royal Hospital', x: 2322, z: 6492 }, { n: 'Joseph Fraser Memorial Hospital', x: 2450, z: 4353 }, { n: 'McCarthy Private Hospital', x: 2977, z: 2297 }, { n: 'Western Hospital', x: 4731, z: 2546 },
-  { n: 'Park Hospital', x: 3284, z: 5255 }, { n: 'Winlanka Hospital', x: 4730, z: 7359 }, { n: 'Sulaiman Hospital', x: 2540, z: -810 }, { n: 'Golden Key Hospital', x: 5176, z: 2693 },
+  { n: WARD, x: 2789, z: 1792, free: true, er: true }, { n: WARD, x: 3678, z: 1878, free: true }, { n: WARD, x: 4620, z: 2777, free: true },
+  { n: WARD, x: 3031, z: 1650, free: true }, { n: WARD, x: 2479, z: 1791, free: true }, { n: WARD, x: 2564, z: 1924, free: true },
+  { n: WARD, x: 3703, z: 7384, free: true, er: true }, { n: WARD, x: 3149, z: 269, free: true, er: true }, { n: WARD, x: 5031, z: 2552, free: true, minor: true },
+  { n: WARD, x: 3834, z: 4749, free: true, er: true }, { n: WARD, x: 3648, z: 3832, free: true, er: true }, { n: WARD, x: 4479, z: 1635, free: true },
+  { n: WARD, x: 3487, z: 4581 }, { n: WARD, x: 4077, z: 4443 }, { n: WARD, x: 2531, z: 1590 }, { n: WARD, x: 1166, z: 3591 },
+  { n: WARD, x: 1188, z: 1551 }, { n: WARD, x: 3642, z: 4982 }, { n: WARD, x: 4396, z: 4385 }, { n: WARD, x: 4028, z: 4379 },
+  { n: WARD, x: 2322, z: 6492 }, { n: WARD, x: 2450, z: 4353 }, { n: WARD, x: 2977, z: 2297 }, { n: WARD, x: 4731, z: 2546 },
+  { n: WARD, x: 3284, z: 5255 }, { n: WARD, x: 4730, z: 7359 }, { n: WARD, x: 2540, z: -810 }, { n: WARD, x: 5176, z: 2693 },
 ];
 
 export interface Site {
@@ -102,6 +104,9 @@ export function prepareServices(city: CityData): Site[] {
     b.n = e.n;
     out.push(best);
   });
+  // the map data has the real names on buildings, a road and a roundabout
+  for (const b of city.buildings) if (b.n) { if (/hospital/i.test(b.n) && !/dutch/i.test(b.n)) b.n = WARD; else if (/nawaloka/i.test(b.n)) b.n = b.n.replace(/\s*(by )?nawaloka/i, ''); }
+  for (const r of city.roads) if (r.n) { if (/hospital.*inside road/i.test(r.n)) r.n = 'Hospital Road'; else if (/nawaloka/i.test(r.n)) r.n = r.n.replace(/nawaloka/i, 'Hospital'); }
   return out;
 }
 
