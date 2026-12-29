@@ -34,6 +34,7 @@ import { buildTownHall, prepareTownHall } from './world/townHall';
 import { buildRedMosque, prepareRedMosque } from './world/redMosque';
 import { buildFortStation, prepareFortStation } from './world/fortStation';
 import { buildTemples, prepareTemples } from './world/temples';
+import { buildIndependenceHall, prepareIndependenceHall } from './world/independenceHall';
 import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
@@ -137,6 +138,7 @@ async function main() {
   prepareRedMosque(city);
   prepareFortStation(city);
   prepareTemples(city);
+  prepareIndependenceHall(city);
   prepareHome(city);
   const fuelList = prepareStations(city);
   const placeList = preparePlaces(city);
@@ -186,13 +188,13 @@ async function main() {
   const landmarks = buildLandmarks(city, collision);
   const itc = buildItc(city, collision);
   const towers = buildTowers(collision);
-  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision), fortStation = buildFortStation(collision), temples = buildTemples(collision);
+  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision), fortStation = buildFortStation(collision), temples = buildTemples(collision), independence = buildIndependenceHall(collision);
   const malls = buildMalls(collision, city.buildings.some((b) => b.n === 'One Galle Face'));
   const fort = buildFort(collision), hotel = buildGalleFaceHotel(collision);
   const home = buildHome(city, collision);
   const kalyani = buildKalyani(city, decks, collision);
   const portCity = buildPortCity(city, footbridge, decks, collision, mask);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
+  scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, portCity.lights);
   scene.add(lamps.group);
   const contact = new ContactShadows();
@@ -282,7 +284,7 @@ async function main() {
   await nextFrame();
   const grass = new Grass(city, growth, tarmac, collision, mask);
   scene.add(grass.mesh);
-  peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots]);
+  peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
   traffic.furniture = furniture;
   const sight = new Sight(collision);
   traffic.sight = peds.sight = sight;
@@ -1550,6 +1552,7 @@ async function main() {
     redMosque.update(env.night);
     fortStation.update(env.night);
     temples.update(env.night);
+    independence.update(env.night);
     fort.update(env.night);
     malls.update(env.night);
     hotel.update(env.night);

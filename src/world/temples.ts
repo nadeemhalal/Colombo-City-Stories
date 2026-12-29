@@ -54,14 +54,14 @@ export function prepareTemples(city: CityData) {
 }
 
 // finishes, drawn in the shader
-const PLAIN = 0, TILE = 1, LACE = 2, LATTICE = 3, PLANK = 4, PAVE = 5, PLASTER = 6, WOOD = 7, FLOOR = 8, GOLD = 9, MURAL = 10, GLOW = 11, STONE = 12;
-const C = (h: number) => new THREE.Color(h);
+export const PLAIN = 0, TILE = 1, LACE = 2, LATTICE = 3, PLANK = 4, PAVE = 5, PLASTER = 6, WOOD = 7, FLOOR = 8, GOLD = 9, MURAL = 10, GLOW = 11, STONE = 12;
+export const C = (h: number) => new THREE.Color(h);
 const WHITE = C(0xeceae3), BLUE = C(0x2f4c7c), RIDGE = C(0x4a6796), TIMBER = C(0x4b2c1e), DARK = C(0x2b1c15), DECKING = C(0x7a5a44), BLACK = C(0x25262a), OCHRE = C(0xe4ae45), CREAM = C(0xe9c46d), GILT = C(0xd9a02e), BRICK = C(0x9c7a5e), GREY = C(0x9b978e), RUST = C(0x8a5240), RED = C(0xb0202c), SKY = C(0x1f4fa0);
 type V3 = [number, number, number];
 const O4 = [0, 0, 0, 0];
 
 /** a smooth lump: the statues are made of these */
-function blob(mb: MeshBuilder, c: V3, r: V3, col: THREE.Color, fin = PLAIN, su = 8, sv = 5) {
+export function blob(mb: MeshBuilder, c: V3, r: V3, col: THREE.Color, fin = PLAIN, su = 8, sv = 5) {
   const b = mb.count;
   for (let j = 0; j <= sv; j++) for (let i = 0; i <= su; i++) {
     const a = (i / su) * Math.PI * 2, t = (j / sv) * Math.PI, x = Math.sin(t) * Math.sin(a), y = -Math.cos(t), z = Math.sin(t) * Math.cos(a), l = Math.hypot(x / r[0], y / r[1], z / r[2]);
@@ -74,7 +74,7 @@ function blob(mb: MeshBuilder, c: V3, r: V3, col: THREE.Color, fin = PLAIN, su =
   }
 }
 /** a round tapering limb from a to b */
-function limb(mb: MeshBuilder, a: V3, b: V3, r0: number, r1: number, col: THREE.Color, fin = PLAIN, seg = 6) {
+export function limb(mb: MeshBuilder, a: V3, b: V3, r0: number, r1: number, col: THREE.Color, fin = PLAIN, seg = 6) {
   const v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), s = new THREE.Vector3(0, 0, 1).cross(v);
   if (s.lengthSq() < 0.01) s.set(1, 0, 0).cross(v);
   s.normalize();
@@ -86,7 +86,7 @@ function limb(mb: MeshBuilder, a: V3, b: V3, r0: number, r1: number, col: THREE.
   for (let i = 0; i < seg; i++) { const q = ((i + 0.5) / seg) * Math.PI * 2, n: V3 = [s.x * Math.cos(q) + t.x * Math.sin(q), s.y * Math.cos(q) + t.y * Math.sin(q), s.z * Math.cos(q) + t.z * Math.sin(q)], k = o + i * 2; mb.triFacing(k, k + 1, k + 3, ...n); mb.triFacing(k, k + 3, k + 2, ...n); }
 }
 /** something turned on a lathe, standing at (x, z): [radius, height] from the bottom up */
-function lathe(mb: MeshBuilder, x: number, z: number, line: [number, number][], seg: number, col: THREE.Color, fin = PLAIN, turn = 0) {
+export function lathe(mb: MeshBuilder, x: number, z: number, line: [number, number][], seg: number, col: THREE.Color, fin = PLAIN, turn = 0) {
   for (let i = 0; i + 1 < line.length; i++) {
     const [r0, y0] = line[i], [r1, y1] = line[i + 1], len = Math.hypot(r1 - r0, y1 - y0) || 1, nr = (y1 - y0) / len, ny = (r0 - r1) / len;
     for (let s = 0; s < seg; s++) {
@@ -98,8 +98,8 @@ function lathe(mb: MeshBuilder, x: number, z: number, line: [number, number][], 
   }
 }
 
-const IVORY = C(0xffffff), SHADE = C(0xb9b9b9);
-type Figure = 'seated' | 'standing' | 'reclining' | 'lion' | 'dagoba';
+export const IVORY = C(0xffffff), SHADE = C(0xb9b9b9);
+export type Figure = 'seated' | 'standing' | 'reclining' | 'lion' | 'dagoba' | 'guard' | 'pillar' | 'statesman';
 /** statues in white, looking along +z, about life size; each copy brings its own colour */
 function figure(kind: Figure): THREE.BufferGeometry {
   const mb = new MeshBuilder(true, { aFin: 3 }), W = IVORY, f = STONE;
@@ -141,7 +141,7 @@ function figure(kind: Figure): THREE.BufferGeometry {
 }
 
 /** drawing and solid-making tools for one site */
-function tools(F: Frame, collision: Collision) {
+export function tools(F: Frame, collision: Collision) {
   const L: Frame = { ...F, ox: 0, oz: 0 }, main = new MeshBuilder(true, { aFin: 3 }), thin = new MeshBuilder(true, { aFin: 3 });
   const P = (u: number, y: number, d: number): V3 => [px(L, u, d), y, pz(L, u, d)];
   const quad = (c: V3[], n: V3, fin: number, col: THREE.Color, us = O4, vs = O4, mb = main) => {
@@ -163,7 +163,7 @@ function tools(F: Frame, collision: Collision) {
   const turned = (u: number, d: number, line: [number, number][], seg: number, col: THREE.Color, fin = PLAIN, turn = 0) => lathe(main, px(L, u, d), pz(L, u, d), line, seg, col, fin, turn + Math.atan2(L.dx, L.dz));
   const bar = (a: V3, b: V3, r: number, col: THREE.Color, fin = PLAIN, seg = 4) => limb(thin, P(...a), P(...b), r, r, col, fin, seg);
   /** a hipped roof, a little flatter towards its eaves: tiles over, rafters under, ribs along the hips, lace below the edge */
-  const hip = (u0: number, u1: number, d0: number, d1: number, y: number, rise: number, lace: number, col = BLUE, crown = true) => {
+  const hip = (u0: number, u1: number, d0: number, d1: number, y: number, rise: number, lace: number, col = BLUE, crown = true, ridge = RIDGE) => {
     const half = Math.min(u1 - u0, d1 - d0) / 2, ring = ([[0, 0], [0.3, 0.2], [1, 1]] as const).map(([t, f]) => { const s = half * t; return { a: u0 + s, b: u1 - s, c: d0 + s, e: d1 - s, y: y + rise * f }; });
     let v = 0;
     for (let i = 0; i < 2; i++) {
@@ -172,14 +172,14 @@ function tools(F: Frame, collision: Collision) {
         quad([at(f, a0, p.y, o0), at(f, a1, p.y, o0), at(f, b1, q.y, o1), at(f, b0, q.y, o1)], [f.dx * no, ny, f.dz * no], TILE, col, [a0, a1, b1, b0], [v, v, v + l, v + l]);
         quad([at(f, a0, p.y - 0.14, o0), at(f, a1, p.y - 0.14, o0), at(f, b1, q.y - 0.14, o1), at(f, b0, q.y - 0.14, o1)], [-f.dx * no, -ny, -f.dz * no], WOOD, TIMBER, [a0, a1, b1, b0], [v, v, v + l, v + l]);
       }
-      for (const [s, t] of [['a', 'c'], ['a', 'e'], ['b', 'c'], ['b', 'e']] as const) bar([p[s], p.y + 0.03, p[t]], [q[s], q.y + 0.03, q[t]], 0.12, RIDGE, PLAIN, 6);
+      for (const [s, t] of [['a', 'c'], ['a', 'e'], ['b', 'c'], ['b', 'e']] as const) bar([p[s], p.y + 0.03, p[t]], [q[s], q.y + 0.03, q[t]], 0.12, ridge, PLAIN, 6);
       // (solid in steps, for whoever lands on it and for the camera)
       for (const k of i ? [0, 0.34, 0.67] : [0]) { const g = w * k; solid(p.a + g, p.b - g, p.c + g, p.e - g, p.y + (q.y - p.y) * (k + (i ? 0.17 : 0.5)), p.y + (q.y - p.y) * k - 0.15); }
       v += l;
     }
     const top = ring[2], um = [top.a, top.b], dm = [top.c, top.e];
-    if (um[1] - um[0] > 0.3 || dm[1] - dm[0] > 0.3) bar([um[0], top.y + 0.05, dm[0]], [um[1], top.y + 0.05, dm[1]], 0.16, RIDGE, PLAIN, 6);
-    if (crown) turned((um[0] + um[1]) / 2, (dm[0] + dm[1]) / 2, [[0.3, top.y - 0.1], [0.3, top.y + 0.15], [0.14, top.y + 0.25], [0.24, top.y + 0.5], [0.12, top.y + 0.72], [0.05, top.y + 0.8], [0.12, top.y + 1], [0, top.y + 1.35]], 8, RIDGE);
+    if (um[1] - um[0] > 0.3 || dm[1] - dm[0] > 0.3) bar([um[0], top.y + 0.05, dm[0]], [um[1], top.y + 0.05, dm[1]], 0.16, ridge, PLAIN, 6);
+    if (crown) turned((um[0] + um[1]) / 2, (dm[0] + dm[1]) / 2, [[0.3, top.y - 0.1], [0.3, top.y + 0.15], [0.14, top.y + 0.25], [0.24, top.y + 0.5], [0.12, top.y + 0.72], [0.05, top.y + 0.8], [0.12, top.y + 1], [0, top.y + 1.35]], 8, ridge);
     if (lace) for (const [f, a0, a1, o] of [[N, u0, u1, -d0], [Z, u0, u1, d1], [W, d0, d1, -u0], [E, d0, d1, u1]] as const) panel(f, a0, a1, y - lace, y + 0.06, o, LACE, WHITE, thin);
   };
   /** a tiled roof with a ridge along u (or along d), open or closed at its ends */
@@ -206,19 +206,19 @@ function tools(F: Frame, collision: Collision) {
     turned(u, d, [...spire, k(0.02, 3)], 12, WHITE, PLASTER); turned(u, d, [k(0.02, 3), k(0.05, 3.04), k(0.03, 3.12), k(0, 3.24)], 8, GILT, GOLD);
     if (hit) { post(u, d, r, y + 0.7 * r); post(u, d, r * 0.75, y + 1.5 * r); post(u, d, r * 0.25, y + 3 * r); }
   };
-  const marks: Record<Figure, { m: THREE.Matrix4; c: THREE.Color }[]> = { seated: [], standing: [], reclining: [], lion: [], dagoba: [] };
+  const marks: Record<Figure, { m: THREE.Matrix4; c: THREE.Color }[]> = { seated: [], standing: [], reclining: [], lion: [], dagoba: [], guard: [], pillar: [], statesman: [] };
   /** a statue at (u, d) with its foot at y, looking towards (du, dd) */
   const put = (kind: Figure, u: number, d: number, y: number, du: number, dd: number, size: number, col: THREE.Color) =>
     marks[kind].push({ m: new THREE.Matrix4().compose(new THREE.Vector3(...P(u, y, d)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(L.ux * du + L.dx * dd, L.uz * du + L.dz * dd)), new THREE.Vector3(size, size, size)), c: col });
   const spots: Spot[] = [], stand = (u: number, d: number, y: number, du: number, dd: number) => spots.push({ x: px(F, u, d), z: pz(F, u, d), y, h: Math.atan2(F.ux * du + F.dx * dd, F.uz * du + F.dz * dd) });
-  const finish = (name: string, mat: THREE.Material, shapes: Record<Figure, THREE.BufferGeometry>) => {
+  const finish = (name: string, mat: THREE.Material, shapes: Partial<Record<Figure, THREE.BufferGeometry>>) => {
     const g = new THREE.Group();
     g.name = name;
     for (const b of [main, thin]) { if (!b.count) continue; const m = new THREE.Mesh(b.build(), mat); m.castShadow = b === main; m.receiveShadow = true; g.add(m); }
     for (const k of Object.keys(marks) as Figure[]) {
       const l = marks[k];
       if (!l.length) continue;
-      const m = new THREE.InstancedMesh(shapes[k], mat, l.length);
+      const m = new THREE.InstancedMesh(shapes[k]!, mat, l.length);
       l.forEach((q, i) => { m.setMatrixAt(i, q.m); m.setColorAt(i, q.c); });
       m.computeBoundingSphere();
       m.castShadow = m.receiveShadow = true;
@@ -471,10 +471,8 @@ function gangaramaya(collision: Collision) {
   return { T, signs };
 }
 
-export function buildTemples(collision: Collision) {
-  const group = new THREE.Group(), uNight = { value: 0 };
-  group.name = 'temples';
-  if (!here) return { group, spots: [] as Spot[], update(_night: number) {} };
+/** every finish above in one material */
+export function templeMaterial(uNight: { value: number }) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = uNight;
@@ -539,6 +537,14 @@ export function buildTemples(collision: Collision) {
   };
   mat.customProgramCacheKey = () => 'temples';
   addLampLight(mat);
+  return mat;
+}
+
+export function buildTemples(collision: Collision) {
+  const group = new THREE.Group(), uNight = { value: 0 };
+  group.name = 'temples';
+  if (!here) return { group, spots: [] as Spot[], update(_night: number) {} };
+  const mat = templeMaterial(uNight);
   const shapes = { seated: figure('seated'), standing: figure('standing'), reclining: figure('reclining'), lion: figure('lion'), dagoba: figure('dagoba') };
   const lake = seemaMalaka(collision), { T: town, signs } = gangaramaya(collision);
   const b = town.finish('gangaramaya', mat, shapes);
