@@ -73,7 +73,11 @@ function nightSkyDome() {
   return mesh;
 }
 
-const STEP = Math.cos((0.3 * Math.PI) / 180);
+/** sine of the lowest the light comes from by day */
+const LOWEST = 0.2;
+/** how far the sun goes before the light follows, straight overhead. Less the lower it is, as the same turn then
+ *  moves the shadows much further: near sunset it follows all the time, or the shade of a tower would jump by metres */
+const STEP = (0.3 * Math.PI) / 180;
 
 export class Environment {
   nightSky = nightSkyDome();
@@ -103,7 +107,7 @@ export class Environment {
   private skyForEnv = new Sky();
   private envRT: THREE.WebGLRenderTarget | null = null;
   private lastEnvMinute = -1e9;
-  /** where the light comes from. It moves in small steps, not every frame, or all the shadow edges would shimmer */
+  /** where the light comes from. By day it moves in small steps, not every frame, or all the shadow edges would shimmer */
   private lightDir = new THREE.Vector3();
   /** a corner of the shadow map's dots near the player: when the light steps, the grid turns about it instead of jumping */
   private anchor = new THREE.Vector3();
@@ -174,7 +178,12 @@ export class Environment {
     // (the moon stays where it is all night)
     const lightDir = this.lightDir;
     if (!sunUp) lightDir.set(0.45, 0.75, -0.48).normalize();
-    else if (lightDir.dot(this.sunDir) < STEP) { lightDir.copy(this.sunDir); this.anchor.copy(this.sun.target.position); }
+    else {
+      // shadows get no longer than this: with a sun right on the horizon they would be endless and race over the ground
+      const to = this.tmpL.copy(this.sunDir), flat = Math.hypot(to.x, to.z);
+      if (to.y < LOWEST && flat > 1e-6) { const k = Math.sqrt(1 - LOWEST * LOWEST) / flat; to.set(to.x * k, LOWEST, to.z * k); }
+      if (lightDir.angleTo(to) > STEP * to.y * to.y) { lightDir.copy(to); this.anchor.copy(this.sun.target.position); }
+    }
     this.sunColor.setRGB(1, 0.93 - low * 0.33, 0.84 - low * 0.52);
     if (!sunUp) this.sunColor.setRGB(0.58, 0.68, 1.0);
     this.sun.color.copy(this.sunColor);
