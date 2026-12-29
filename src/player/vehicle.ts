@@ -124,6 +124,9 @@ export class Vehicle {
     this.group.add(this.body);
   }
 
+  /** looked out of by the person at the handlebars: the tuk-tuk's dark windscreen is left out */
+  clear(on: boolean) { ((this.body.material as THREE.Material).userData.pane.value as THREE.Vector4).set(on && this.type.name === 'tuktuk' ? 0.52 : 0, 1.19, 1.74, 1.1); }
+
   get ridePose(): RidePose | null { return RIDE[this.type.name] ?? null; }
 
   get mass() { return this.type.mass; }

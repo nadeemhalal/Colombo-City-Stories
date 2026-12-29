@@ -11,6 +11,9 @@ export class FollowCamera {
   driveDist = 6.5;
   /** set while diving: how high the water stands, and the floor under it */
   under: { top: number; floor: (x: number, z: number) => number } | null = null;
+  /** through his own eyes: the camera turns with the vehicle instead of swinging round behind it */
+  first = false;
+  private was: number | null = null;
   private cur = 4.6;
   sensitivity = 0.0024;
   invertY = false;
@@ -23,11 +26,15 @@ export class FollowCamera {
    * vehicle: when driving, pass the vehicle heading and speed; the camera swings
    * back behind the vehicle a moment after you stop moving the mouse.
    */
-  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean }) {
+  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean; /** where the eyes rest, looking ahead */ down?: number }) {
     const look = input.lookAxis();
     this.yaw -= input.mouseDX * this.sensitivity + look.yaw * 2.2 * dt;
     this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
-    this.pitch = THREE.MathUtils.clamp(this.pitch, -0.5, 1.25);
+    this.pitch = THREE.MathUtils.clamp(this.pitch, this.first ? -1.2 : -0.5, 1.25);
+    // just got in: look ahead
+    if (this.first && vehicle && this.was === null) { this.yaw = vehicle.heading + Math.PI; this.pitch = vehicle.down ?? 0.06; }
+    if (this.first && vehicle && this.was !== null) this.yaw += Math.atan2(Math.sin(vehicle.heading - this.was), Math.cos(vehicle.heading - this.was));
+    this.was = this.first && vehicle ? vehicle.heading : null;
     this.sinceMouse = input.mouseDX || input.mouseDY || look.yaw || look.pitch ? 0 : this.sinceMouse + dt;
     if (input.wheel) {
       if (vehicle) this.driveDist = THREE.MathUtils.clamp(this.driveDist + input.wheel * 0.8, 3, 18);
@@ -42,11 +49,11 @@ export class FollowCamera {
       height = 1.7 + (vehicle.size ?? 0) * 0.45;
       dist = this.driveDist + (vehicle.size ?? 0) * 1.9;
       if (this.sinceMouse > 1.2 && (Math.abs(vehicle.speed) > 1.5 || vehicle.still)) {
-        const behind = vehicle.heading + (vehicle.speed < 0 ? 0 : Math.PI);
+        const behind = vehicle.heading + (vehicle.speed < 0 && !this.first ? 0 : Math.PI);
         let d = behind - this.yaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         this.yaw += d * (1 - Math.exp(-2.5 * dt));
-        this.pitch += (0.22 - (vehicle.climb ?? 0) - this.pitch) * (1 - Math.exp(-1.5 * dt));
+        this.pitch += ((this.first ? vehicle.down ?? 0.06 : 0.22 - (vehicle.climb ?? 0)) - this.pitch) * (1 - Math.exp(-1.5 * dt));
       }
     }
 

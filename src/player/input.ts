@@ -22,6 +22,8 @@ export class Input {
   autoRun = false;
   /** the thumb stick on a touch screen, -1 to 1 */
   stick = { f: 0, r: 0 };
+  /** the phone turned like a wheel (null: not in use) */
+  tilt: { r: number; f: number; climb: number } | null = null;
   /** played with fingers: there is no mouse to capture */
   touch = false;
 
@@ -70,7 +72,7 @@ export class Input {
   axis() {
     const f = (this.isDown('KeyW') || this.autoRun ? 1 : 0) - (this.isDown('KeyS') ? 1 : 0);
     const r = (this.isDown('KeyD') ? 1 : 0) - (this.isDown('KeyA') ? 1 : 0);
-    return { f: f || this.stick.f, r: r || this.stick.r };
+    return { f: f || this.stick.f || (this.tilt?.f ?? 0), r: r || (this.tilt ? this.tilt.r : this.stick.r) };
   }
 
   /** on foot: walk instead of running */

@@ -86,7 +86,7 @@ export class Aircraft {
 
   /** one step of flight; returns how hard it hit something (0 = nothing), or 100 for the water */
   fly(dt: number, input: Input, collision: Collision, mask: LandMask, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }): number {
-    const { f, r } = input.axis(), up = input.isDown('Space') ? 1 : 0, down = input.isDown('KeyC') || input.isDown('ControlLeft') ? 1 : 0, was = this.pos.y;
+    const { f, r } = input.axis(), tip = input.tilt?.climb ?? 0, up = input.isDown('Space') ? 1 : Math.max(0, tip), down = input.isDown('KeyC') || input.isDown('ControlLeft') ? 1 : Math.max(0, -tip), was = this.pos.y;
     let turn = -r, hit = 0;
     // past the edge of the map the nose swings back towards the city by itself
     const cx = (bounds.minX + bounds.maxX) / 2, cz = (bounds.minZ + bounds.maxZ) / 2, M = 2200;
@@ -102,7 +102,7 @@ export class Aircraft {
       this.spin = Math.min(1, this.spin + dt / 2.4);
       const fly = this.spin > 0.8, S = SPEC.heli;
       const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
-      const want = this.onGround ? 0 : f > 0 ? S.max : f * 14;
+      const want = this.onGround ? 0 : f > 0 ? S.max * f : f * 14;
       this.throttle = Math.max(f, up);
       const k = 1 - Math.exp(-(f ? 0.55 : 0.8) * dt);
       this.vx += (hx * want - this.vx) * k; this.vz += (hz * want - this.vz) * k;
@@ -133,7 +133,7 @@ export class Aircraft {
       if (!this.onGround) this.speed -= Math.sin(-this.pitch) * 6 * dt;
       const flying = this.speed > S.lift, v = Math.max(1, Math.abs(this.speed));
       let nose = 0;
-      if (this.onGround) nose = up && flying ? 0.24 : 0;
+      if (this.onGround) nose = up > 0.25 && flying ? 0.24 : 0;
       else nose = up * S.climb - down * S.climb * 0.9;
       if (this.pos.y > CEILING[this.kind]) nose = Math.min(nose, 0);
       const slow = Math.max(0, S.stall - this.speed);

@@ -411,13 +411,16 @@ body.shooting #finder { display: block; position: fixed; inset: 0; z-index: 8; p
 #finder .shutter { width: 66px; height: 66px; border-radius: 50%; background: #fff; border: 5px solid rgba(0, 0, 0, 0.4); background-clip: padding-box; }
 #finder.flash::before { content: ''; position: absolute; inset: 0; background: #fff; animation: shot 0.35s both; }
 @keyframes shot { from { opacity: 0.85; } to { opacity: 0; } }
-body.shooting #hud, body.shooting #touch .stick:not(.on), body.shooting #touch .pad, body.shooting #touch .act, body.shooting #touch .more, body.shooting #touch .phone { visibility: hidden; }
+body.shooting #hud, body.shooting #touch .stick:not(.on), body.shooting #touch .pad, body.shooting #touch .act, body.shooting #touch .more, body.shooting #touch .phone, body.shooting #touch .view, body.shooting #touch .tilt { visibility: hidden; }
 #fade { position: fixed; inset: 0; z-index: 9; background: #000; display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity 0.6s; font-size: 25px; text-align: center; padding: 30px; }
 #fade.show { opacity: 1; }
-#touch .phone { position: absolute; right: calc(12px + var(--r)); top: calc(62px + var(--t)); width: 44px; height: 44px; font-size: 19px; }
+#touch .phone { position: absolute; right: calc(12px + var(--r)); top: calc(60px + var(--t)); width: 44px; height: 44px; font-size: 19px; }
+#touch .view, #touch .tilt { position: absolute; right: calc(12px + var(--r)); top: calc(109px + var(--t)); width: 44px; height: 40px; font-size: 12px; }
+#touch .tilt { display: none; top: calc(153px + var(--t)); }
+#touch .tilt.show { display: block; }
 body.touch #phone-key { display: none; }
 body.touch #phone { right: calc(8px + var(--r)); bottom: calc(6px + var(--b)); height: min(610px, calc(100dvh - 12px)); }
-body.touch.phoning #touch .pad, body.touch.phoning #touch .act, body.touch.phoning #touch .more, body.touch.phoning #touch .phone { display: none; }
+body.touch.phoning #touch .pad, body.touch.phoning #touch .act, body.touch.phoning #touch .more, body.touch.phoning #touch .phone, body.touch.phoning #touch .view, body.touch.phoning #touch .tilt { display: none; }
 @media (max-height: 520px) { #phone .big { font-size: 32px; margin: 4px 0 10px; } #phone .apps { gap: 9px 6px; } #phone .pad button { height: 34px; } #phone .face.big { width: 48px; height: 48px; font-size: 22px; margin: 2px auto; } }
 #phone .ep .gauge { height: 7px; border-radius: 4px; background: #10141a; margin: 8px 0 5px; overflow: hidden; }
 #phone .ep .gauge i { display: block; height: 100%; background: #18d6c0; }

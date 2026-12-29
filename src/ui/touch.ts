@@ -6,7 +6,7 @@ import { PHONE } from './device';
 // needs no second set of controls.
 
 export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'ride' | 'cab' | 'boat' | 'fish' | 'swim';
-export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean; /** the key the big button presses */ key?: string }
+export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean; /** steering by turning the phone (null: not possible here) */ tilt: boolean | null; first: boolean; /** the key the big button presses */ key?: string }
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
@@ -22,6 +22,7 @@ const BUTTONS: Record<TouchMode, Button[]> = {
   fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],
   swim: [{ code: 'KeyC', label: 'Dive', big: true }, { code: 'Space', label: 'Up', big: true }],
 };
+const GO: Button = { code: 'KeyW', label: 'Go', big: true };
 /** keep getting a finger's movements after it slides off; it may already be gone */
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* lifted */ } };
 const REACH = 52; // px from the middle of the stick to its edge
@@ -30,6 +31,11 @@ export class TouchControls {
   /** fingers are in use (a laptop with a touch screen switches over when it is touched, and back on a key press) */
   active = false;
   onPause = () => {};
+  onView = () => {};
+  onTilt = () => {};
+  private view = document.createElement('button');
+  private tilt = document.createElement('button');
+  private tilted = false;
   private root = document.createElement('div');
   private stick = document.createElement('div');
   private knob = document.createElement('i');
@@ -68,6 +74,11 @@ export class TouchControls {
     call.type = 'button'; call.className = 'phone'; call.setAttribute('aria-label', 'Phone'); call.textContent = '📱';
     call.addEventListener('click', key('KeyP'));
     root.append(call);
+    for (const [b, name, text, go] of [[this.view, 'view', 'View', () => this.onView()], [this.tilt, 'tilt', 'Tilt', () => this.onTilt()]] as const) {
+      b.type = 'button'; b.className = name; b.textContent = text;
+      b.addEventListener('click', go);
+      root.append(b);
+    }
     item('Map', key('KeyM')); item('Pause and settings', () => this.onPause()); item('Back home', key('KeyR'));
     item('An hour later', key('BracketRight')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG'));
     item('Jobs', key('KeyK')); item('Stories', key('KeyL')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
@@ -153,7 +164,7 @@ export class TouchControls {
   release() {
     this.letGo();
     this.looks.clear();
-    for (const l of Object.values(BUTTONS)) for (const b of l) this.input.hold(b.code, false);
+    for (const l of [...Object.values(BUTTONS), [GO]]) for (const b of l) this.input.hold(b.code, false);
     this.pad.querySelectorAll('.held').forEach((b) => b.classList.remove('held'));
   }
 
@@ -163,10 +174,15 @@ export class TouchControls {
       this.root.classList.toggle('show', playing);
       if (!playing) { this.release(); this.menu.classList.remove('open'); }
     }
-    if (s.mode !== this.mode) {
+    this.view.classList.toggle('held', s.first);
+    this.tilt.classList.toggle('show', s.tilt !== null);
+    this.tilt.classList.toggle('held', !!s.tilt);
+    if (s.mode !== this.mode || !!s.tilt !== this.tilted) {
       this.release();
-      this.mode = s.mode;
-      this.pad.replaceChildren(...BUTTONS[s.mode].map((b) => {
+      this.mode = s.mode; this.tilted = !!s.tilt;
+      // with the phone as the wheel, the right thumb works the pedals
+      const pedals = s.tilt && (s.mode === 'drive' || s.mode === 'boat') ? [GO] : [];
+      this.pad.replaceChildren(...[...pedals, ...BUTTONS[s.mode]].map((b) => {
         const el = document.createElement('button');
         el.type = 'button'; el.textContent = b.label;
         if (b.big) el.className = 'big';

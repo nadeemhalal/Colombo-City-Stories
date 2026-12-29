@@ -53,6 +53,10 @@ export interface PlayerFigure {
   rod?: number | null;
   /** the mobile phone: looking at it, at the ear, or held out for a selfie */
   phone?: PhonePose | null;
+  /** seen through his own eyes: the head is not drawn */
+  headless?: boolean;
+  /** the middle of his head, in his own space */
+  headAt?(out: THREE.Vector3): boolean;
   outfit: number;
   setOutfit(i: number): Outfit;
   punch(): boolean;
@@ -388,6 +392,7 @@ export class RiggedCharacter implements PlayerFigure {
       a?.setEffectiveWeight(e * 20);
       if (t >= 1) { this.punchT = 0; a?.setEffectiveWeight(0); }
     }
+    this.bones.get('head')?.scale.setScalar(this.headless ? 0.001 : 1);
     this.mixer.update(dt);
 
     // seated clips put the hips at chair height above the feet; lift the body so the hips sit
@@ -407,6 +412,15 @@ export class RiggedCharacter implements PlayerFigure {
       const hipY = this.hips.getWorldPosition(this.tmp).y - this.root.getWorldPosition(new THREE.Vector3()).y;
       this.model.position.y = this.baseY + (this.standHipY - hipY) * sitW;
     }
+  }
+
+  headless = false;
+  headAt(out: THREE.Vector3) {
+    const h = this.bones.get('head');
+    if (!h) return false;
+    // the bone starts at the top of the neck
+    this.root.worldToLocal(h.getWorldPosition(out)).y += 0.1;
+    return true;
   }
 
   /** turn a bone so that the point `from` on it swings round to `to` (world space) */

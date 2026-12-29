@@ -22,10 +22,13 @@ const pixel = (rgb: number[], colorSpace: THREE.ColorSpace) => {
 const PLAIN = pixel([162, 162, 162], THREE.SRGBColorSpace); // MID in sRGB
 const FLAT = pixel([128, 128, 255], THREE.NoColorSpace);
 
+/** underfoot and close to the camera all the time: worth their full size everywhere */
+const CLOSE = ['asphalt', 'pavement', 'grass'];
+
 /** half as wide and half as high on a phone, whose screen can't show the difference: a quarter of the memory */
-function forPhone(t: THREE.Texture) {
+function forPhone(t: THREE.Texture, whole: boolean) {
   const im = t.image as HTMLImageElement;
-  if (!PHONE || im.width < 1024) return;
+  if (!PHONE || whole || im.width < 1024) return;
   const c = document.createElement('canvas');
   c.width = im.width / 2; c.height = im.height / 2;
   const g = c.getContext('2d');
@@ -46,7 +49,7 @@ function uniform(file: string, colour: boolean) {
     cache.set(file, u);
     const slot = u;
     new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${file}.webp`, (t) => {
-      forPhone(t);
+      forPhone(t, CLOSE.includes(file));
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = colour ? 8 : 2;
