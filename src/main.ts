@@ -270,14 +270,14 @@ async function main() {
   // traffic and tuk-tuks
   setLoading('Starting the traffic and people…', 0.82);
   await nextFrame();
-  await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`)]);
+  await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`), buildings.loadKit(`${import.meta.env.BASE_URL}models/`)]);
   const graph = new RoadGraph(city);
   const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
   const saved = loadPlace(), startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
   const traffic = new Traffic(graph, startPos.clone());
   scene.add(traffic.group);
   const peds = new Pedestrians(city, collision, startPos.clone(), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : [], [...CAST, ...STAFF]);
-  const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; };
+  const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; buildings.setLow(quality === 'low'); };
   crowdDetail();
   scene.add(peds.group);
   setLoading('Opening the lobbies…', 0.88);

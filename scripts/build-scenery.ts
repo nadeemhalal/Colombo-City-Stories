@@ -1,7 +1,7 @@
 // Rebuilds the modelled scenery in public/models from the Blender scripts in scripts/blender.
 //
 //   npm run scenery            everything
-//   npm run scenery -- trees   just the trees (or: atlas, tuktuk, people, vehicles, or one vehicle: car, bus ...)
+//   npm run scenery -- trees   just the trees (or: atlas, facades, tuktuk, people, vehicles, or one vehicle: car, bus ...)
 //
 // Needs Blender 5 (https://www.blender.org). Set BLENDER to its path if it is not in the usual place.
 // The game itself never needs Blender: the built files are committed.
@@ -80,6 +80,7 @@ const jobs: Record<string, () => Promise<unknown>> = {
   atlas,
   trees: () => script('trees.py', 'meshes', join(OUT, 'trees.glb')),
   tuktuk: () => Promise.all([script('tuktuk.py', 'full', join(OUT, 'tuktuk.glb')), script('tuktuk.py', 'traffic', join(OUT, 'tuktuk-traffic.glb'))]),
+  facades: () => script('facades.py', join(OUT, 'facades.glb')),
   people: () => script('people.py', 'scripts/blender/body.glb', join(OUT, 'people.bin')),
   hero: () => script('hero.py', 'scripts/blender/body.glb', join(OUT, 'player.glb')),
   vehicles,

@@ -216,6 +216,22 @@ def arm_weight(p):
 # parts of the body; the shorts painted on the model are always under clothes
 head_m = body.pick(lambda v: v.y > 1.47 or v.y > 1.33 and abs(v.x) < 0.125 and arm_weight(v) < 0.05)
 bust = body.pick(lambda v: 0.93 < v.y < 1.47 and arm_weight(v) < 0.995 and abs(v.x) < 0.25)
+
+
+def tuck(v):
+    """the nape and the shoulders draw in under the collar, so no skin comes through the shirt"""
+    k = (1 - smooth(v.y, 1.41, 1.442)) * max(smooth(-v.z, 0.02, 0.05), smooth(abs(v.x), 0.055, 0.075))
+    front = (1 - smooth(v.y, 1.395, 1.425)) * smooth(v.z, -0.01, 0.02)  # and the breastbone; open shirts show the bust part
+    if front > 0:
+        v = Vector((v.x, v.y, v.z - 0.014 * front))
+    r = math.hypot(v.x, v.z + 0.035)
+    if k <= 0 or r < 0.05:
+        return v
+    q = lerp(1, max(0.05 / r, 0.8), k)
+    return Vector((v.x * q, v.y - 0.01 * k, -0.035 + (v.z + 0.035) * q))
+
+
+head_m = head_m.moved(tuck)
 arm_all = body.pick(lambda v: along(v)[0] > 0.0 and along(v)[1] < 0.16 and v.y > 0.8 and (abs(v.x) > 0.21 or along(v)[1] < 0.088))
 arm = arm_all.pick(lambda v: along(v)[0] < 0.455)
 hand = arm_all.pick(lambda v: along(v)[0] > 0.425)
@@ -497,6 +513,16 @@ def clip(s, inside):
 
 def open_up(s, f, lip=0.012):
     s, rim = clip(s, lambda v: f(v) >= 1)
+    # ease the edge into an even curve
+    side = {}
+    for a, b in rim_of(s.f):
+        if a in rim and b in rim:
+            side.setdefault(a, []).append(b)
+            side.setdefault(b, []).append(a)
+    for _ in range(4):
+        new = {i: s.p[i] * 0.5 + (s.p[k[0]] + s.p[k[1]]) * 0.25 for i, k in side.items() if len(k) == 2}
+        for i, v in new.items():
+            s.p[i] = v
     n = normals(s)
     m = {}
     for i in rim:
@@ -513,7 +539,9 @@ def neckline(s, rx=0.074, rz=0.068, dip=0.0):
         if v.y < 1.2:
             return 9
         z = v.z + 0.034
-        return math.hypot(v.x / rx, z / (rz + (dip if z > 0 else 0)))
+        # the cloth runs nearly straight up beside the neck, so there the height decides where it ends
+        top = 1.422 - (rx - 0.074) * 0.9 - dip * 0.7 * smooth(z, 0, 0.05)
+        return math.hypot(v.x / rx, z / (rz + (dip if z > 0 else 0))) - (v.y - top) * 14
     return hole(s, f)
 
 
@@ -591,6 +619,9 @@ part('eyes', eyes_f, FIXED, (760, 260, 0), FEMALE, w_head, ao=0.3)
 plain = lambda s: Shape(s.p, s.f)
 part('brows', plain(brows), HAIRC, (300, 60, 0), MALE, w_head, ao=0)
 part('brows', plain(brows_f), HAIRC, (300, 60, 0), FEMALE + 4, w_head, ao=0)
+# skin under the blouse lies a little deeper than the skin in its opening, or it would come through at the shoulders
+bn = normals(bust)
+bust = Shape([v - n * 0.011 * smooth(math.hypot(v.x / 0.1, (v.z + 0.034) / 0.09), 1.0, 1.25) * smooth(v.y, 1.15, 1.22) for v, n in zip(bust.p, bn)], bust.f, bust.t)
 part('bust', bust, SKIN, (1000, 420, 90), top('saree vest longSaree'), w_top, ao=0.6)
 part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse kurta longSaree'), w_arm, ao=0.6)
 part('hand', hand, SKIN, (1500, 320, 44), 0, w_arm, ao=0.5)
@@ -776,15 +807,21 @@ part('border', gold, FIXED, (170, 86, 0), top('saree'), w_pallu, rgb=0xc79a3a)
 
 
 def collar():
-    out = []
+    out, on = [], [shirt.tree(), tee.tree()]
     for s in both:
         def f(u, v):
             a = lerp(math.pi * 0.5 * 0.86, -math.pi * 0.5, u)  # from the throat round to the nape
-            r = 0.07 + 0.022 * v
-            y = 1.432 + 0.012 * u - 0.032 * v - 0.028 * v * (1 - u) ** 3
+            r = 0.063 + 0.034 * v
+            y = 1.452 + 0.012 * u - 0.032 * v - 0.028 * v * (1 - u) ** 3
             return V((s * math.cos(a) * r * 1.02, y - 0.018 * (1 - u) ** 2, -0.032 + math.sin(a) * r * 1.02 + 0.004))
         n, m = 14, 3
         p = [f(i / n, j / m) for i in range(n + 1) for j in range(m + 1)]
+        for _ in range(3):  # it lies on the shirt, never in it
+            for tr in on:
+                for i, v in enumerate(p):
+                    a, nn, _f, d = tr.find_nearest(v, 0.08)
+                    if a is not None and (v - a).dot(nn) < 0.006:
+                        p[i] = a + nn * 0.006
         q = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(n) for j in range(m)]
         out += [Shape(p, q if s < 0 else [x[::-1] for x in q]), Shape([v.copy() for v in p], [x[::-1] for x in q] if s < 0 else q)]
     return add(*out)
