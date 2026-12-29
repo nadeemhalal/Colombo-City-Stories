@@ -52,7 +52,7 @@ export const STORIES: Story[] = [
     'Wolvendaal means “valley of the wolves” in Dutch. But Sri Lanka has no wolves!',
     'It was marsh and scrub in those days, and jackals used to howl there at night. The story goes that the Dutch heard them and thought: wolves.',
     'So the church they finished there in 1757 is named after an animal that never set foot in it.'] },
-  { id: 'redmosque', title: 'The red and white landmark', where: 'Red Mosque, Pettah', x: 996, z: -405, pages: [
+  { id: 'redmosque', title: 'The red and white landmark', where: 'Red Mosque, Pettah', x: 974.9, z: -404.6, pages: [
     'The Red Mosque in Pettah, Jami Ul-Alfar, was finished in 1909 by the Indian Muslim traders of the area.',
     'People say sailors coming in to the harbour looked for its red and white stripes to know they had reached Colombo.',
     'Domes, arches, a clock tower, and every bit of it striped or chequered. Photographers come from all over the world. We just walk past it to buy cloth.'] },
