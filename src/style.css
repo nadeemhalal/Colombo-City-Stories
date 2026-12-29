@@ -140,7 +140,16 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #card-title { font-weight: 700; font-size: 17px; }
 #card-info { font-size: 14px; opacity: 0.9; margin-top: 3px; }
 
-#minimap { position: absolute; left: 18px; bottom: 18px; border-radius: 50%; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+/* his health, under the map; and the bars over people who have been hurt */
+#life { position: absolute; left: 18px; bottom: 6px; width: 200px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+#life b { color: #7fe39a; }
+#life i { flex: 1; height: 7px; border-radius: 4px; background: rgba(10, 16, 22, 0.62); overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28); }
+#life u { display: block; height: 100%; transform-origin: left; background: #4fc76a; transition: transform 0.25s; }
+#life.hit i { box-shadow: 0 0 0 2px #ff7a63; }
+#bars { position: absolute; inset: 0; overflow: hidden; }
+#bars .hp { display: none; position: absolute; left: 0; top: 0; width: 46px; height: 5px; border-radius: 3px; background: rgba(10, 16, 22, 0.66); overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+#bars .hp u { display: block; height: 100%; transform-origin: left; }
+#minimap { position: absolute; left: 18px; bottom: 24px; border-radius: 50%; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
 #prompt {
   position: absolute; left: 50%; top: 62%; transform: translateX(-50%); background: var(--panel); padding: 8px 16px;
   border-radius: 20px; font-size: 15px; opacity: 0; transition: opacity 0.2s;
@@ -250,6 +259,7 @@ body.touch #prompt, body.touch #mousehint, body.touch #help, body.touch #start .
 body.touch #start .t { display: inline; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { margin: 16px; padding: 22px; }
+body.touch #life { left: calc(12px + var(--l)); top: calc(119px + var(--t)); bottom: auto; width: 104px; font-size: 11px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
 body.touch #loc { left: calc(126px + var(--l)); top: calc(12px + var(--t)); max-width: 40vw; }
 body.touch #loc-road { font-size: 16px; }
@@ -322,7 +332,7 @@ body.talking #talk { display: block; }
 body.talking #card, body.talking #prompt, body.talking #mousehint { visibility: hidden; }
 /* beside the small map, not under it */
 @media (max-width: 1040px) { body:not(.touch) #card { left: 300px; width: auto; right: 16px; max-width: none; transform: translate(0, 20px); } body:not(.touch) #card.show { transform: none; } }
-@media (max-width: 1140px) { body.talking:not(.touch) #minimap { visibility: hidden; } }
+@media (max-width: 1140px) { body.talking:not(.touch) :is(#minimap, #life) { visibility: hidden; } }
 /* on a phone the conversation takes the place of the stick and buttons */
 body.touch.talking #touch .stick, body.touch.talking #touch .pad, body.touch.talking #touch .act { display: none; }
 body.touch #talk { bottom: calc(12px + var(--b)); max-height: 74dvh; overflow-y: auto; touch-action: pan-y; }

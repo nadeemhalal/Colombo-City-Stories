@@ -15,6 +15,7 @@ const KINDS = {
   sport: ['Stadiums', '#3a7d2c', 'M7 4h10v1.6h3v2.6a4 4 0 0 1-3.6 4 5 5 0 0 1-3.2 2.5v2.5h2.9V20H7.9v-2.8h2.9v-2.5a5 5 0 0 1-3.2-2.5A4 4 0 0 1 4 8.2V5.600h3zM5.600 7.200v1a2.300 2.300 0 0 0 1.400 2.100V7.200zM18.400 7.200H17v3.100a2.300 2.300 0 0 0 1.400-2.100z'],
   office: ['Government and offices', '#3d4f6d', 'M6 4h12v16h-4.4v-3.400h-3.200V20H6zM8.400 6.600v2h2.200v-2zM13.400 6.600v2h2.200v-2zM8.400 10.200v2h2.200v-2zM13.400 10.200v2h2.200v-2z'],
   study: ['Schools and university', '#5a4fb0', 'M12 5l10 4.500-10 4.500L2 9.500zM6 12.800l6 2.700 6-2.700v3.700c-1.600 1.500-3.600 2.200-6 2.200s-4.400-.7-6-2.200z'],
+  police: ['Police stations', '#1b3f9c', 'M12 3.200l7.500 2.600v5.400c0 4.700-3 8.100-7.500 9.800-4.500-1.700-7.500-5.100-7.500-9.800V5.800zM12 7.300l-1.300 2.700-2.900.4 2.100 2-.5 2.900 2.600-1.400 2.600 1.400-.5-2.900 2.100-2-2.900-.4z'],
   hospital: ['Hospitals', '#d3302f', 'M9.800 4.500h4.400v5.300h5.300v4.400h-5.300v5.300H9.800v-5.300H4.500V9.800h5.300z'],
   bridge: ['Bridges', '#4b7285', 'M3 15.200h18v2.300h-2.400V20h-2.200v-2.500H7.600V20H5.400v-2.500H3zM5.400 5h2.200v1.800c2 3.400 6.800 3.400 8.800 0V5h2.200v9h-2.200V9.900c-2.500 2.500-6.300 2.500-8.800 0V14H5.400z'],
   train: ['Railway stations', '#44505e', 'M7.500 4h9A2.500 2.500 0 0 1 19 6.500v7.700a2.500 2.500 0 0 1-2 2.400l1.800 2.900h-2.300l-1.700-2.800H9.200l-1.700 2.800H5.200L7 16.600a2.500 2.500 0 0 1-2-2.400V6.500A2.500 2.500 0 0 1 7.500 4zM7.200 6.600v4h9.600v-4zM8.600 12.400a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zM15.400 12.400a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z'],
@@ -87,7 +88,7 @@ const NAMED: [MapKind, number, RegExp, RegExp?][] = [
   ['church', 7, /church|cathedral of christ/i],
   ['kovil', 7, /kovil/i],
   ['museum', 5, /maritime museum|natural history|planetarium|economic history/i],
-  ['office', 6, /^president's house$|^supreme courts|^police station|police station$/i],
+  ['office', 6, /^president's house$|^supreme courts/i],
   ['study', 8, /^(ananda college|gothami balika vidyalaya|mahanama college auditorium|royal college senior hostel|international school|vidura primary school|chundikuli girls college|st\.joseph's college chapel)$/i],
 ];
 
@@ -97,6 +98,7 @@ export function mapPlaces(city: CityData, shops: { x: number; z: number; name: s
   const add = (p: MapPlace, apart: number) => { if (!out.some((q) => q.kind === p.kind && Math.hypot(q.x - p.x, q.z - p.z) < apart)) out.push(p); };
   for (const l of city.landmarks) out.push({ x: l.x, z: l.z, name: l.n, kind: landmarkKind(l.id), rank: FIRST.has(l.id) ? 0 : 1, id: l.id });
   for (const s of city.trains?.stations ?? []) add({ x: s.x, z: s.z, name: `${s.n} Railway Station`, kind: 'train', rank: 2 }, 250);
+  for (const q of shops) if (q.kind === 'police' || q.kind === 'hospital') out.push({ x: q.x, z: q.z, name: q.name, kind: q.kind, rank: 3 });
   for (const b of city.buildings) {
     if (!b.n) continue;
     for (const [kind, rank, yes, no] of NAMED) {
@@ -108,7 +110,7 @@ export function mapPlaces(city: CityData, shops: { x: number; z: number; name: s
     }
   }
   const KIND: Record<string, MapKind> = { super: 'super', meat: 'meat', fish: 'fish', office: 'office', fuel: 'fuel', charge: 'charge' };
-  for (const q of shops) out.push({ x: q.x, z: q.z, name: q.name, kind: KIND[q.kind] ?? 'office', rank: q.kind === 'office' ? 2 : q.kind === 'fuel' || q.kind === 'fish' ? 4 : 5 });
+  for (const q of shops) if (q.kind !== 'police' && q.kind !== 'hospital') out.push({ x: q.x, z: q.z, name: q.name, kind: KIND[q.kind] ?? 'office', rank: q.kind === 'office' ? 2 : q.kind === 'fuel' || q.kind === 'fish' ? 4 : 5 });
   for (const q of stands) out.push({ x: q.x, z: q.z, name: `Bus job: ${q.name}`, kind: 'bus', rank: 3 });
   for (const q of city.busStations ?? []) add({ x: q.x, z: q.z, name: /^\d+$/.test(q.n) ? `Bus stand (${q.n})` : q.n, kind: 'bus', rank: 5 }, 150);
   for (const p of pads) out.push({ x: p.x, z: p.z, name: p.name ? `Helipad: ${p.name}` : 'Helipad', kind: 'heli', rank: 3 });

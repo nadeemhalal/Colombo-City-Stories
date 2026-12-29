@@ -34,6 +34,8 @@ export interface Hire {
 
 export interface Agent {
   hire: Hire | null;
+  /** a police car or ambulance in a hurry: others pull over, it does not wait at lights */
+  siren: boolean;
   type: number;
   inst: number;
   edge: number;
@@ -155,7 +157,7 @@ export class Traffic {
       for (let i = 0; i < counts[ti]; i++) {
         c.setHex(t.colors[Math.floor(rand() * t.colors.length)]);
         mesh.setColorAt(i, c); c.toArray(this.paint[ti], i * 3);
-        const a: Agent = { hire: null, type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
+        const a: Agent = { hire: null, siren: false, type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
           x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
           path: [], d: 0, tail: -1, ends: false, jct: [], rx: 0, rz: 0, shift: 0, shiftTo: 0, bias: t.twoWheel ? 0.35 + rand() * 0.45 : 0, thinkT: rand(),
           ox: 0, oz: 0, lean: 0, braking: 0, signal: 0 };
@@ -243,7 +245,7 @@ export class Traffic {
   /** back to driving about */
   dismiss(a: Agent) {
     if (!a.hire) return;
-    a.hire = null; a.dwell = 0;
+    a.hire = null; a.siren = false; a.dwell = 0;
     if (a.edge < 0) return;
     // it may have been going nowhere further
     if (a.ends) { a.ends = false; this.extend(a); }
@@ -380,7 +382,7 @@ export class Traffic {
     const out = { type: a.type, inst: a.inst, color: c.getHex(), x: a.x, y: a.y, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
     this.release(a);
     a.edge = -1;
-    a.hire = null;
+    a.hire = null; a.siren = false;
     a.crashT = 0; a.tilt = 0; a.spin = 0; a.cvx = a.cvz = 0;
     return out;
   }
@@ -555,6 +557,8 @@ export class Traffic {
     return i;
   }
 
+  /** the player, driving with a siren on */
+  wailer: { x: number; z: number; heading: number } | null = null;
   private release(a: Agent) {
     for (const j of a.jct) if (j.held) { this.holders.get(j.n)?.delete(a); j.held = false; }
   }
@@ -853,7 +857,8 @@ export class Traffic {
     for (const o of extraObstacles) this.putCircle(o.x, o.z, o.r, Math.hypot(o.x - player.x, o.z - player.z) < 0.6 ? -2 : -1, o.y ?? 0);
     if (!this.ridden) this.putCircle(player.x, player.z, playerR, -2, player.y);
 
-    const P = { x: 0, z: 0, dx: 0, dz: 1 };
+    const P = { x: 0, z: 0, dx: 0, dz: 1 }, wail: { x: number; z: number; heading: number }[] = this.agents.filter((a) => a.siren && a.edge >= 0 && a.speed > 1);
+    if (this.wailer) wail.push(this.wailer);
     for (let me = 0; me < this.agents.length; me++) {
       const a = this.agents[me];
       const away = a.edge < 0 ? Infinity : Math.hypot(a.x - player.x, a.z - player.z);
@@ -868,7 +873,7 @@ export class Traffic {
       if (a.crashT > 0) { this.slide(a, dt); continue; }
       if (dt <= 0) continue;
       const e = g.edges[a.edge], over = (0.5 - AXLE) * t.len, nose = a.d + over;
-      let want = Math.min(t.maxSpeed, e.speed) * a.factor;
+      let want = a.siren ? Math.min(t.maxSpeed * 1.7, e.speed * 1.75) : Math.min(t.maxSpeed, e.speed) * a.factor;
 
       // be slow enough by the time each bend starts
       for (const q of a.path) {
@@ -884,7 +889,8 @@ export class Traffic {
       let red = false;
       if (fu && sl) {
         const lt = fu.light(sl), front = sl.s - a.s - over;
-        if (lt !== Light.Green && front > -0.5 && !(lt === Light.Amber && front < a.speed * 1.1 + 0.5)) {
+        if (a.siren) { if (lt !== Light.Green && front > 0 && front < 24) want = Math.min(want, 8); }
+        else if (lt !== Light.Green && front > -0.5 && !(lt === Light.Amber && front < a.speed * 1.1 + 0.5)) {
           stop = Math.min(stop, front - 0.3);
           red = true;
           waiting = front < 25;
@@ -921,7 +927,9 @@ export class Traffic {
       let look = 9 + a.speed * 1.4 + brakeDist;
       if (j && j.dIn - nose < 4) look = Math.max(look, j.dOut + t.len + 2 - nose);
       const slack = t.twoWheel ? 0.12 : 0.2;
-      const lead = this.scan(a, me, look, a.shiftTo, slack, a.ghostT > 0);
+      // (nobody watching: a police car or ambulance gets on with it)
+      const alone = a.siren && !this.sight?.sees(a.x, a.z, t.len / 2, FAR);
+      const lead = alone ? { gap: Infinity, v: 0, who: -3 } : this.scan(a, me, look, a.shiftTo, slack, a.ghostT > 0);
       if (a.hire) {
         // there, or as near as whoever called it leaves room for
         a.hire.there = a.speed < 0.8 && (told < 2.5 || (told < 14 && lead.who === -2));
@@ -930,7 +938,8 @@ export class Traffic {
       const byPlayer = lead.who === -2;
 
       // junctions: the main road plans ahead, side roads and right turns wait at the line until it is free
-      if (j && !red) {
+      if (j && a.siren) want = Math.min(want, Math.max(alone ? 11 : j.minor ? 6 : 8, Math.sqrt(36 + 3.8 * Math.max(0, j.dIn - nose))));
+      else if (j && !red) {
         const d = j.dIn - nose;
         const yields = (j.minor && !sl) || j.turn > 0.6;
         if (yields) want = Math.min(want, Math.max(2.6, Math.sqrt(2.6 * 2.6 + 2 * 1.9 * Math.max(0, d))));
@@ -978,11 +987,20 @@ export class Traffic {
         a.shiftTo = to;
       }
 
+      // somebody with a siren coming up behind: over to the side and slow down
+      if (!a.siren && wail.length && !a.hire) for (const q of wail) {
+        const dx = a.x - q.x, dz = a.z - q.z, qx = Math.sin(q.heading), qz = Math.cos(q.heading), ahead = dx * qx + dz * qz;
+        if (ahead < -2 || ahead > 45 || Math.abs(dx * qz - dz * qx) > 8 || Math.abs(Math.sin(a.heading) * qx + Math.cos(a.heading) * qz) < 0.5) continue;
+        a.shiftTo = Math.max(a.shiftTo, Math.min(1.8, e.w / 2 - g.laneOffset(a.edge, a.lane) - t.width / 2 - 0.1));
+        if (ahead < 20 && Math.cos(a.heading - q.heading) > 0) want = Math.min(want, 2.2);
+      }
+      // and it goes by on the crown of the road
+      if (a.siren) a.shiftTo = told > 26 && lead.gap < 40 ? -1.5 : lead.gap === Infinity || told <= 26 ? 0 : a.shiftTo;
       // pull in to the kerb to stop
       if (told < 28) a.shiftTo = Math.max(0, Math.min(1.6, e.w / 2 - g.laneOffset(a.edge, a.lane) - t.width / 2 - 0.15));
 
       // smooth car following: keep about a second behind, brake for what is slower
-      const brake = 3, pull = t.twoWheel ? 2.4 : t.len > 6 ? 1.2 : 1.9;
+      const brake = 3, pull = a.siren ? 3.2 : t.twoWheel ? 2.4 : t.len > 6 ? 1.2 : 1.9;
       const ratio = a.speed / Math.max(want, 0.1);
       let acc = pull * (1 - ratio * ratio * ratio * ratio);
       acc = Math.max(acc, -3.2);
@@ -1000,17 +1018,17 @@ export class Traffic {
 
       // truly stuck (not at a light, not because of the player): slip through, or start afresh if nobody is watching
       a.ghostT -= dt;
-      if (a.speed < 0.2 && !waiting && !byPlayer) {
+      if (a.speed < (a.siren ? 4 : 0.2) && !waiting && !byPlayer) {
         a.stopT += dt;
         if (!a.hire && a.stopT > 12 && away > 40 && !this.sight?.sees(a.x, a.z, t.len / 2, FAR)) { this.release(a); a.edge = -1; continue; }
-        if (a.stopT > (a.hire ? 9 : 30)) {
+        if (a.stopT > (a.siren ? 1.6 : a.hire ? 9 : 30)) {
           a.stopT = 0;
-          a.ghostT = 2.5;
+          a.ghostT = a.siren ? 3.5 : 2.5;
         }
       } else a.stopT = 0;
 
       a.honkT -= dt;
-      if (byPlayer && lead.gap < 4 && a.speed < 1 && a.honkT <= 0) {
+      if (byPlayer && lead.gap < 4 && a.speed < 1 && a.honkT <= 0 && !a.siren && !(a.hire && a.hire.there)) {
         a.honkT = 3 + rand() * 4;
         this.onHonk(away, a.type);
       }

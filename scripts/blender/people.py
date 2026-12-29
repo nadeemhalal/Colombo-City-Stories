@@ -22,7 +22,7 @@ FIXED, SKIN, TOPC, LOWC, HAIRC, ACCENT, SHOE = range(7)
 LOWER = dict(trousers=0, shorts=1, sarong=2, longSkirt=3, kneeDress=4, sareeSkirt=5)
 TOP = dict(tshirt=0, shirt=1, hoodie=2, saree=3, vest=4, shortShirt=5, blouse=6, kurta=7, longSaree=8)
 HAIR = dict(none=0, short=1, long=2, bun=3, ponytail=4, curly=5, bob=6, buzz=7, swept=8, sleek=9)
-HEAD = dict(none=0, cap=1, sunhat=2, hijab=3)
+HEAD = dict(none=0, cap=1, sunhat=2, hijab=3, peaked=4)
 ACC = dict(backpack=1, shoulderBag=2, camera=4, phone=8, umbrella=16, sunglasses=32, shoppingBag=64, sandals=128, moustache=256, beard=512, watch=1024, scruff=2048)
 bits = lambda table, names: sum(1 << table[n] for n in names.split())
 lower = lambda names: 1 * 4096 + bits(LOWER, names)
@@ -1208,6 +1208,17 @@ part('peak', brim(0.1, lambda a: 0.105 + 0.085 * max(0, math.cos(a * 1.35)) ** 0
 hat = cap(lambda a, e: 0.02 + 0.01 * smooth(e, 0.4, 1.1), 32, 9, lambda a: 0.4, part_=False, k=0)
 hat.t = [(1, 1, 1)] * len(hat.p)
 part('hat', hat, ACCENT, (420, 180, 60), headwear('sunhat'), w_head)
+# the black belt that goes with it
+duty = loft([(0.956, 0.166, 0.13, 0.114), (0.96, 0.169, 0.133, 0.117), (0.998, 0.167, 0.131, 0.115), (1.002, 0.163, 0.127, 0.111)], 28)
+part('duty', duty, FIXED, (170, 80, 40), headwear('peaked'), rgb=0x101114, ao=0.3)
+# a police officer's cap: a dark band, a flat top wider than the head and tipped up at the front, a black peak
+def disc_rows(rows, n=30):
+    """rows: (height above the band, half width, half depth, tip)"""
+    return ring_shape([[HC + V((math.sin(i / n * math.tau) * a, 0.05 + h + tip * math.cos(i / n * math.tau), math.cos(i / n * math.tau) * b + 0.004)) for i in range(n)] for h, a, b, tip in rows])
+part('band', disc_rows([(-0.022, 0.0905, 0.112, 0.0), (0.02, 0.0925, 0.114, 0.0)]), FIXED, (240, 90, 40), headwear('peaked'), w_head, rgb=0x15161a, ao=0.3)
+part('crown', disc_rows([(0.019, 0.0915, 0.113, 0.0), (0.042, 0.115, 0.134, 0.012), (0.052, 0.118, 0.137, 0.016), (0.059, 0.109, 0.127, 0.018), (0.062, 0.05, 0.06, 0.012)]), ACCENT, (420, 160, 60), headwear('peaked'), w_head, ao=0.3)
+part('visor', brim(0.098, lambda a: 0.1 + 0.062 * max(0, math.cos(a * 1.35)) ** 0.6, HC.y + 0.04, -1.05, 1.05, lambda a, v: 0.02 * v + 0.02 * (math.sin(a) ** 2) * v), FIXED, (200, 80, 20), headwear('peaked'), w_head, rgb=0x0c0c0e, ao=0.2)
+part('badge', oriented(Shape([HC + V((x, 0.04 + y, 0.122)) for x, y in ((-0.013, 0.004), (0.013, 0.004), (0.016, 0.02), (0, 0.034), (-0.016, 0.02))] + [HC + V((x, 0.04 + y, 0.113)) for x, y in ((-0.013, 0.004), (0.013, 0.004), (0.016, 0.02), (0, 0.034), (-0.016, 0.02))], [(0, 1, 2, 3, 4), (0, 5, 6, 1), (1, 6, 7, 2), (2, 7, 8, 3), (3, 8, 9, 4), (4, 9, 5, 0)])), FIXED, (24, 12, 0), headwear('peaked'), w_head, rgb=0xc9b26a, ao=0)
 part('hatbrim', brim(0.1, lambda a: 0.215 + 0.006 * math.sin(a * 5), HC.y + 0.054, 0, math.tau, lambda a, v: 0.03 * v * v + 0.008 * v * math.sin(a * 3), 40), ACCENT, (520, 200, 60), headwear('sunhat'), w_head)
 part('hatband', loft([(HC.y + 0.052, 0.104, 0.126, 0.126, HC.z), (HC.y + 0.056, 0.105, 0.127, 0.127, HC.z), (HC.y + 0.076, 0.101, 0.121, 0.121, HC.z), (HC.y + 0.08, 0.098, 0.118, 0.118, HC.z)], 28, 2.0), FIXED, (170, 90, 0), headwear('sunhat'), w_head, rgb=0x2a2622)
 
@@ -1453,6 +1464,9 @@ if SHOW:
     white = {SKIN: (0.29, 0.125, 0.06), TOPC: (0.85, 0.86, 0.87), LOWC: (0.02, 0.022, 0.03), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
     for lv in range(3):
         print('PERSON manoj', lv, dressed(0, 0, 7, 8, 0, A['watch'] | A['scruff'], lv=lv, x=50 + lv, rgb=white))
+    khaki = {SKIN: (0.2, 0.09, 0.045), TOPC: (0.36, 0.25, 0.12), LOWC: (0.36, 0.25, 0.12), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.026, 0.06), SHOE: (0.01, 0.01, 0.01)}
+    for lv in range(3):
+        print('PERSON police', lv, dressed(0, 0, 1, 7, 4, A['moustache'], lv=lv, x=70 + lv, rgb=khaki))
     scene.render.engine = 'BLENDER_WORKBENCH'
     sh = scene.display.shading
     sh.light, sh.color_type, sh.show_backface_culling = 'STUDIO', 'VERTEX', True
@@ -1472,7 +1486,11 @@ if SHOW:
     shot('md', (54.0, 1.3, -7), (50.0, 1.1, 0), 1.6)
     for n, x in (('ma', 60.0), ('mb', 62.0), ('mc', 66.0), ('md', 64.0)) if 'mayor' in args else ():
         shot(n, *{'ma': ((x, 1.2, 9), (60, 0.9, 0), 2.9), 'mb': ((x, 1.7, 9), (60, 1.55, 0), 0.62), 'mc': ((x, 1.7, 6), (60, 1.4, 0), 1.0), 'md': ((x, 1.3, -7), (60, 1.1, 0), 1.6)}[n])
-    if 'manoj' in args or 'mayor' in args:
+    if 'police' in args:
+        shot('oa', (70.0, 1.2, 9), (70.0, 0.9, 0), 2.9)
+        shot('ob', (72.0, 1.75, 9), (70.0, 1.62, 0), 0.62)
+        shot('oc', (79.0, 1.7, 1), (70.0, 1.6, 0), 0.62)
+    if 'manoj' in args or 'mayor' in args or 'police' in args:
         sys.exit()
     shot('pa', (1.6, 1.3, 9), (1.12, 0.93, 0), 3.1)
     shot('pb', (4.6, 1.3, 9), (4.12, 0.93, 0), 3.1)

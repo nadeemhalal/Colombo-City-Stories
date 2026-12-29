@@ -7,6 +7,7 @@ import { read } from '../game/wallet';
 export interface Contact { id: string; name: string; role: string; number: string; color: string; /** not in the list until they have been in touch */ hidden?: boolean; /** what they say to a photo */ photo?: string }
 export const CONTACTS: Contact[] = [
   { id: 'police', name: 'Police emergency', role: 'Any time, day or night', number: '119', color: '#27477d' },
+  { id: 'ambulance', name: 'Ambulance', role: 'Suwa Seriya, free, day or night', number: '1990', color: '#1c9a56' },
   { id: 'dilani', name: 'Inspector Dilani', role: 'Dilani Jayasuriya, Colombo police', number: '000 555 0119', color: '#6a5a34', hidden: true, photo: 'Is this evidence? If not, please keep this line free.' },
   { id: 'amma', name: 'Amma', role: 'Home, Maradana', number: '000 555 0101', color: '#a8425a', photo: 'Very nice putha. You look thin.' },
   { id: 'grace', name: 'Grace ♥', role: 'Your wife, in the US', number: '000 555 0133', color: '#7a4a9a', photo: 'I’m saving this one. You look tired. You look like you.' },

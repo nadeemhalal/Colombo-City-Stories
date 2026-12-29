@@ -1,3 +1,4 @@
+import { livery } from './livery';
 import * as THREE from 'three';
 import { addLampLight } from '../world/lamplight';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -276,9 +277,12 @@ export async function loadVehicleModels(base: string) {
     const g = await loadModel(`${base}${file}.glb`);
     if (g) into.set(name, g);
   };
-  await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.map((t) => load(light, t.name, `${t.name}-traffic`))]);
+  await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.filter((t) => !t.service).map((t) => load(light, t.name, `${t.name}-traffic`))]);
+  // police cars and ambulances are ordinary ones in other colours
+  const dress = (into: Map<string, Part>, t: VehicleType) => { const g = t.service && into.get(t.service); if (g) into.set(t.name, livery(t.name, g)); };
+  for (const t of VEHICLE_TYPES) dress(light, t);
   void (async () => {
-    for (const t of VEHICLE_TYPES) if (!detailed.has(t.name)) await load(detailed, t.name, t.name);
+    for (const t of VEHICLE_TYPES) if (!t.service && !detailed.has(t.name)) await load(detailed, t.name, t.name);
   })();
 }
 
@@ -301,6 +305,9 @@ function withDriver(g: Part): Part {
 }
 /** the shape for the player to drive; `final` is false while the detailed one is still loading */
 export function drivenShape(t: VehicleType): { geo: Part; final: boolean } {
+  const plain = t.service && detailed.get(t.service);
+  // made the first time somebody gets into one
+  if (plain && !detailed.has(t.name)) detailed.set(t.name, livery(t.name, plain));
   const g = detailed.get(t.name);
   if (g) return { geo: g, final: true };
   // the light two-wheelers have a rider on them, so those fall back to the simple shape
@@ -601,6 +608,8 @@ export interface VehicleType {
   mass: number;
   /** two-wheelers fall over when hit */
   twoWheel?: boolean;
+  /** a police car or ambulance: the vehicle it is made from, in other colours (livery.ts) */
+  service?: 'car' | 'suv' | 'van';
 }
 
 export const VEHICLE_TYPES: VehicleType[] = [
@@ -624,7 +633,11 @@ export const VEHICLE_TYPES: VehicleType[] = [
     colors: [0x1a1a1a, 0x9c1c1c, 0x1f4f9c, 0x2f7a3a, 0xb8bcc0] },
   { name: 'escooter', label: 'e-scooter', geo: eScooter, bare: () => eScooter(false), len: 1.2, width: 0.55, maxSpeed: 6.5, weight: 0.04, mass: 0.09, twoWheel: true,
     colors: [0x1a1a1a, 0x2a9d8f, 0xe0b400, 0xe76f51] },
+  { name: 'policecar', label: 'police car', geo: () => livery('policecar', car()), service: 'car', len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.0143, mass: 1.35, colors: [0xffffff] },
+  { name: 'policejeep', label: 'police jeep', geo: () => livery('policejeep', suv()), service: 'suv', len: 4.9, width: 1.9, maxSpeed: 13, weight: 0.0143, mass: 2.1, colors: [0xffffff] },
+  { name: 'ambulance', label: 'ambulance', geo: () => livery('ambulance', van()), service: 'van', len: 4.8, width: 1.78, maxSpeed: 12, weight: 0.0143, mass: 2, colors: [0xffffff] },
 ];
+export const typeIndex = (name: string) => VEHICLE_TYPES.findIndex((v) => v.name === name);
 
 const uVehicleNight = { value: 0 };
 /** 0 day .. 1 night: head and tail lights glow */

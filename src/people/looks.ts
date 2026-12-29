@@ -15,7 +15,7 @@ export interface Look {
   /** what sort of person, for what they have to say */
   kind: Kind;
 }
-export type Kind = 'office' | 'casual' | 'sarong' | 'saree' | 'dress' | 'hijabi' | 'genz' | 'tourist' | 'elder';
+export type Kind = 'office' | 'casual' | 'sarong' | 'saree' | 'dress' | 'hijabi' | 'genz' | 'tourist' | 'elder' | 'police' | 'medic';
 
 type R = () => number;
 const pick = <T>(r: R, a: readonly T[]) => a[Math.floor(r() * a.length)];
@@ -61,7 +61,7 @@ export function dress(r: R, l: Look, kid: boolean) {
   if (skirt && l.top === TOP.hoodie) l.lower = LOWER.trousers;
   else if (skirt && l.top !== TOP.shirt) l.top = TOP.blouse;
   // thick hair doesn't fit under a hat
-  if ((l.head === HEAD.cap || l.head === HEAD.sunhat) && (l.hair === HAIR.short || l.hair === HAIR.curly)) l.hair = l.fem ? HAIR.bun : HAIR.buzz;
+  if (l.head !== HEAD.none && l.head !== HEAD.hijab && (l.hair === HAIR.short || l.hair === HAIR.curly)) l.hair = l.fem ? HAIR.bun : HAIR.buzz;
   if (SANDALS.includes(l.shoe) || l.shoe === GOLD) l.acc |= ACC.sandals;
   if (!kid && !l.fem) {
     const x = r();
@@ -188,6 +188,28 @@ const elder = (r: R, fem: boolean): Look => {
   return l;
 };
 
+/** a constable: khaki uniform, black belt and shoes, dark blue peaked cap */
+export const officer = (r: R, fem = false): Look => {
+  const l = base(r, fem); l.kind = 'police';
+  l.top = TOP.shirt; l.topC = l.lowerC = 0xa08a62; l.head = HEAD.peaked; l.accent = 0x1a2340; l.shoe = 0x141214;
+  l.hair = fem ? HAIR.bun : HAIR.buzz; l.height += 0.05; l.girth = 0.98 + r() * 0.1;
+  return l;
+};
+/** an ambulance paramedic: green shirt, dark trousers, the kit on a shoulder strap */
+export const paramedic = (r: R, fem = false): Look => {
+  const l = base(r, fem); l.kind = 'medic';
+  l.top = TOP.tshirt; l.topC = 0x1c9a56; l.lowerC = 0x23262c; l.shoe = 0x1a1614; l.hair = fem ? HAIR.ponytail : HAIR.buzz;
+  l.head = HEAD.cap; l.accent = 0xf2f2f0; l.acc |= ACC.shoulderBag;
+  return l;
+};
+/** a doctor in a white coat, or a nurse in white */
+export const medical = (r: R, fem = false): Look => {
+  const l = base(r, fem); l.kind = 'medic';
+  if (fem) { l.lower = LOWER.kneeDress; l.top = TOP.blouse; l.topC = l.lowerC = 0xf4f5f4; l.hair = HAIR.bun; l.shoe = 0xe8e8e8; }
+  else { l.top = TOP.shirt; l.topC = 0xf2f4f5; l.shoe = 0x241c18; }
+  return l;
+};
+
 /** someone out on their own, in Colombo's mix */
 export function soloLook(r: R): Look {
   const x = r();
@@ -202,7 +224,7 @@ export function soloLook(r: R): Look {
   if (x < 0.91) return tourist(r, chance(r, 0.5));
   return elder(r, chance(r, 0.5));
 }
-export const looks = { officeMan, casualMan, sarongMan, sareeLady, dressLady, officeWoman, hijabi, genz, tourist, elder };
+export const looks = { officer, paramedic, medical, officeMan, casualMan, sarongMan, sareeLady, dressLady, officeWoman, hijabi, genz, tourist, elder };
 
 /** children: heights 1.0 to 1.4 m */
 export function kidLook(r: R, school: boolean, fem: boolean): Look {

@@ -202,13 +202,14 @@ export class Sound {
     else note(1250, 0, 0.03, 0.02, 'sine');
   }
 
-  /** one wail of a police siren */
-  siren(volume = 1) {
+  /** one wail of a police siren, or the two tones of an ambulance */
+  siren(volume = 1, two = false) {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
     o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 1500;
-    o.frequency.setValueAtTime(620, t); o.frequency.linearRampToValueAtTime(1150, t + 0.5); o.frequency.linearRampToValueAtTime(620, t + 1.1);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07 * volume, t + 0.05); g.gain.setValueAtTime(0.07 * volume, t + 1.02); g.gain.linearRampToValueAtTime(0.0001, t + 1.12);
+    if (two) { o.type = 'square'; f.frequency.value = 1100; o.frequency.setValueAtTime(960, t); o.frequency.setValueAtTime(740, t + 0.55); }
+    else { o.frequency.setValueAtTime(620, t); o.frequency.linearRampToValueAtTime(1150, t + 0.5); o.frequency.linearRampToValueAtTime(620, t + 1.1); }
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime((two ? 0.04 : 0.07) * volume, t + 0.05); g.gain.setValueAtTime((two ? 0.04 : 0.07) * volume, t + 1.02); g.gain.linearRampToValueAtTime(0.0001, t + 1.12);
     o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + 1.14);
   }
 

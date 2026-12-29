@@ -31,12 +31,22 @@ const FIRST: Record<'m' | 'f' | 'mv' | 'fv' | 'h', string[]> = {
 export const nameOf = (p: Persona) => {
   if (p.special) return p.special === 'manoj' ? 'Manoj' : p.special === 'amma' ? 'Amma' : 'Mayor Vraîe';
   const l = FIRST[p.kind === 'hijabi' ? 'h' : p.kind === 'tourist' ? (p.fem ? 'fv' : 'mv') : p.fem ? 'f' : 'm'];
-  return l[(p.id * 7 + 3) % l.length];
+  return (p.kind === 'police' ? 'Constable ' : p.kind === 'medic' ? (p.fem ? 'Nurse ' : 'Doctor ') : '') + l[(p.id * 7 + 3) % l.length];
 };
 
 /** small talk: an opening, then [what you can answer, what they say to that] */
 type Chat = [string, [string, string], [string, string]];
 const CHAT: Record<Kind, Chat[]> = {
+  police: [
+    ['Three complaints this morning. Two were about a rooster. The same rooster.', ['Did you catch it?', 'It has a good lawyer.'], ['And the third?', 'The rooster’s owner. About the other two.']],
+    ['I stand here eight hours and people ask me one thing: where is the bus stop?', ['Where is it?', 'You’re doing it now also. Behind you, sir.'], ['Thank you for your work', 'You’re the first today. Go safely.']],
+    ['If you see something wrong, ring 119. Don’t be a hero. Heroes make a lot of paperwork.', ['I’ll remember that', 'Good. One, one, nine. My son could say it before he could say “Thaththa”.'], ['I drive carefully', 'Everybody tells me that. Usually beside a dented car.']],
+  ],
+  medic: [
+    ['A man came in with a fish hook in his thumb. The fish was still on it.', ['What did you do?', 'Took out the hook. He took the fish. Fair is fair.'], ['Is he all right?', 'He asked if we had any lime.']],
+    ['Drink water. I say it forty times a day. Colombo will dry you like a papadam.', ['I’ll drink some now', 'Good. King coconut also counts.'], ['Forty times?', 'Forty-one now.']],
+    ['One, nine, nine, zero. It’s free, day or night, and we come. Tell your family the number.', ['I will', 'That’s the best thing you’ll do today.'], ['How fast?', 'It depends on who is parked on the corner.']],
+  ],
   office: [
     ['I’ve been in meetings since eight. One of them was about having fewer meetings.', ['Did it work?', 'We’re meeting again on Thursday to find out.'], ['Quit and sell kottu', 'Don’t tempt me. My kottu is better than my spreadsheets.']],
     ['Two hours from Kottawa this morning. Two hours! I could have flown to India.', ['Try the train', 'The train is faster, but then you have to be brave. You’ve seen the doors.'], ['Move closer?', 'On my salary? I could afford a parking space. For one evening.']],
@@ -85,6 +95,7 @@ const CHAT: Record<Kind, Chat[]> = {
 };
 
 const HELLO: Record<Kind, string[]> = {
+  police: ['Yes, sir? Everything all right?', 'Ayubowan. Need any help?', 'Keep to the pavement, please. Yes, tell me.'], medic: ['Hello. Are you hurt, or only looking?', 'Yes? Sit down if you feel faint.'],
   office: ['Hello. Quick one, I’m on my break.', 'Yes? You look lost. Or I do.'], casual: ['Hey, how’s it going?', 'Hello, hello!', 'Ayubowan!'], sarong: ['Ah, hello, putha.', 'Come, come. Kohomada?'],
   saree: ['Ayubowan, child.', 'Vanakkam! Yes, tell me.', 'Hello, dear.'], dress: ['Hi there!', 'Hello! Lovely day to be out.'], hijabi: ['Hello! Salaam.', 'Hi! Can I help you?'], genz: ['Yo!', 'Hey, what’s up?', 'Machan! Do I know you?'],
   tourist: ['Hi! Do you live here?', 'Oh, hello! Everyone’s so friendly.'], elder: ['Ah, hello, my child.', 'Good to see somebody stop and talk.'],
