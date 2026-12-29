@@ -631,27 +631,23 @@ const uVehicleNight = { value: 0 };
 export const setVehicleNight = (v: number) => (uVehicleNight.value = v);
 export const vehicleMaterial = () => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
-  // seen by the person driving it: x to either side, y from and to, z on: no glass there (0 wide: all of it is drawn)
-  m.userData.pane = { value: new THREE.Vector4(0, 0, 0, 0) };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = uVehicleNight;
-    sh.uniforms.uPane = m.userData.pane;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aGlow; varying float vGlow; varying float vTint; varying vec3 vAt;
+        attribute float aGlow; varying float vGlow; varying float vTint;
         // x: closed in from the sky, y: rougher (+) or glossier (-), z: more metallic; all 0 on simple shapes
         attribute vec3 aSurf; varying vec3 vSurf;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vGlow = aGlow; vSurf = aSurf; vAt = position;`)
+        vGlow = aGlow; vSurf = aSurf;`)
       // only the white parts take the body colour; chrome, plates, stripes keep their own
       .replace('#include <color_vertex>', `#include <color_vertex>
         vTint = step(2.99, color.r + color.g + color.b);
         vColor.xyz = mix(color.xyz, vColor.xyz, vTint);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight; varying float vGlow; varying float vTint; varying vec3 vSurf; varying vec3 vAt; uniform vec4 uPane;`)
+        uniform float uNight; varying float vGlow; varying float vTint; varying vec3 vSurf;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        if (abs(vAt.x) < uPane.x && vAt.y > uPane.y && vAt.y < uPane.z && vAt.z > uPane.w) discard;
         diffuseColor.rgb *= 1.0 - 0.8 * vSurf.x;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + vSurf.y, 0.05, 1.0);`)
@@ -667,7 +663,7 @@ export const vehicleMaterial = () => {
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
         else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v5';
+  m.customProgramCacheKey = () => 'vehicle-glow-v4';
   addLampLight(m);
   return m;
 };

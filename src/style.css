@@ -418,6 +418,7 @@ body.shooting #hud, body.shooting #touch .stick:not(.on), body.shooting #touch .
 #touch .view, #touch .tilt { position: absolute; right: calc(12px + var(--r)); top: calc(109px + var(--t)); width: 44px; height: 40px; font-size: 12px; }
 #touch .tilt { display: none; top: calc(153px + var(--t)); }
 #touch .tilt.show { display: block; }
+#touch.tilting .stick { display: none; }
 body.touch #phone-key { display: none; }
 body.touch #phone { right: calc(8px + var(--r)); bottom: calc(6px + var(--b)); height: min(610px, calc(100dvh - 12px)); }
 body.touch.phoning #touch .pad, body.touch.phoning #touch .act, body.touch.phoning #touch .more, body.touch.phoning #touch .phone, body.touch.phoning #touch .view, body.touch.phoning #touch .tilt { display: none; }

@@ -21,11 +21,14 @@ export class Tilt {
   lean = 0;
   onRefused = () => {};
   private listening = false;
+  private asking = false;
   private last = -1e9;
   private rest: number | null = null;
   private up = { x: 0, y: 1, z: 0 };
 
   static get supported() { return typeof DeviceOrientationEvent !== 'undefined'; }
+  /** this phone does give readings */
+  get heard() { return this.last > 0; }
   /** readings are coming in */
   get live() { return this.on && performance.now() - this.last < 700; }
   /** how it is held now is level flight */
@@ -34,11 +37,13 @@ export class Tilt {
   /** iPhones ask the player first, and only from a tap */
   async start() {
     this.on = true;
-    if (this.listening) return;
+    if (this.listening || this.asking) return;
     const ask = (DeviceOrientationEvent as unknown as Asks).requestPermission;
     if (ask) {
+      this.asking = true;
       try { if ((await ask.call(DeviceOrientationEvent)) !== 'granted') { this.on = false; this.onRefused(); return; } }
       catch { return; } // not from a tap: the next one asks again
+      finally { this.asking = false; }
     }
     this.listening = true;
     window.addEventListener('deviceorientation', this.read);

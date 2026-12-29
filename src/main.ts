@@ -684,7 +684,7 @@ async function main() {
     rollOff(player.pos.x, player.pos.z, 0.6, hx * v, hz * v, sx / l, sz / l);
   };
   const takeOff = (a: Aircraft) => { tumble.active = false; blackout = 0; flying = a; player.vel.set(0, 0); follow.yaw = a.heading + Math.PI; };
-  const takeHelm = (b: Boat) => { sailing = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
+  const takeHelm = (b: Boat) => { b.castOff(mask, harbour.boats); sailing = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
   /** ashore if there is land beside the boat */
   const leaveBoat = () => {
     if (!sailing) return;
@@ -824,8 +824,9 @@ async function main() {
   const changeView = () => settings.change('first', !settings.s.first);
   touch.onView = changeView;
   touch.onTilt = () => {
-    settings.change('tilt', !settings.s.tilt); tilt.centre();
-    if (settings.s.tilt) wallet.toast(flying && flying.kind !== 'heli' ? 'Turn the phone to bank. Lean it back to climb, forward to dive.' : flying ? 'Turn the phone to turn. Lean it forward to fly ahead, back to slow down.' : 'Turn the phone like a wheel. Hold Go, or push the thumb stick up.', 6);
+    // chosen before, but this phone has not been asked yet: ask, rather than switch it off
+    settings.change('tilt', !settings.s.tilt || !tilt.heard); tilt.centre();
+    if (settings.s.tilt) wallet.toast(flying && flying.kind !== 'heli' ? 'Turn the phone to bank. Lean it back to climb, forward to dive. Hold Faster to take off.' : flying ? 'Turn the phone to turn. Lean it forward to fly ahead, back to slow down.' : 'Turn the phone like a wheel and hold Go. Once you have stopped, Brake turns into Reverse.', 6);
   };
   // the graphics driver gave up (it happens on phones short of memory): start again where he was, on Low
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -1025,7 +1026,8 @@ async function main() {
   let windT = 0;
   const skyTint = new THREE.Color();
   const eyes = new FirstPerson(camera, scene), eyeV = new THREE.Vector3(), sat = new THREE.Object3D();
-  let seenOut: Vehicle | null = null;
+  /** the vehicle he looks out of, not drawn meanwhile */
+  let unseen: Vehicle | null = null;
   let steered: unknown = null, eyesX = 0, eyesZ = 0;
   /** the pilot's eyes in each aircraft */
   const PILOT = { heli: [-0.3, 1.74, 0.75], plane: [0.24, 1.96, 0.1], jet: [0, 2.84, 3.15] };
@@ -1210,9 +1212,9 @@ async function main() {
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
     $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active);
     touch.update({
-      mode: flying ? flying.kind : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: promptText ? 'Enter' : 'KeyB',
+      mode: flying ? flying.kind : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, taxi: driving?.type.name === 'tuktuk' || !!busy,
-      tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt : null, first: ownEyes,
+      tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt && tilt.heard : null, first: ownEyes,
     }, started && !paused && !bigmap.open);
 
     // the phone as a wheel, or a flight stick. Getting in, or coming back from a break, sets what counts as level
@@ -1330,9 +1332,9 @@ async function main() {
     }
     const ridePose = riding?.train.pose[riding.car];
     const fly = flying as Aircraft | null, boat = sailing as Boat | null;
-    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0.08 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
+    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround, down: 0 } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
       : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
-      : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0 } : undefined;
+      : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0, down: trainJob.train ? 0 : 0.06 } : undefined;
     follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;
     follow.first = ownEyes && !player.swimming && !fishing.busy && !tumble.active && blackout <= 0 && !driving?.fallen;
     if (phone.app === 'camera' && input.wheel) { phone.wheel(input.wheel); input.wheel = 0; }
@@ -1395,34 +1397,35 @@ async function main() {
       character.root.rotation.set(-(character.dive ?? 0) * 0.8, player.facing, 0, 'YXZ');
     }
     character.root.updateMatrixWorld();
-    if (seenOut && seenOut !== driving) { seenOut.clear(false); seenOut = null; }
-    if (driving && driving !== seenOut && follow.first) { seenOut = driving; driving.clear(true); }
-    else if (driving && seenOut && !follow.first) { seenOut.clear(false); seenOut = null; }
+    if (unseen && !(follow.first && unseen === driving)) { unseen.show(true); unseen = null; }
     // through his own eyes, except where that would only be confusing: in the water, falling, at the end of a rod
     character.headless = false;
     if (follow.first && shot.k <= 0 && phone.app !== 'camera' && !bigmap.open) {
       const paced = Math.min(0.5, Math.hypot(player.pos.x - eyesX, player.pos.z - eyesZ));
       character.headless = true;
-      const head = () => { if (!character.headAt?.(eyeV)) eyeV.set(0, 1.6, 0); eyeV.z += driving?.h.leans ? -0.08 : 0.13; eyeV.y += driving?.type.name === 'tuktuk' ? -0.05 : driving?.h.leans ? 0.08 : 0.03; return eyeV; };
-      if (fly) eyes.see(follow, fly.group.position, fly.group.quaternion, eyeV.fromArray(PILOT[fly.kind]), fly.heading, fly.kind, -input.axis().r);
+      const head = () => { if (!character.headAt?.(eyeV)) eyeV.set(0, 1.6, 0); eyeV.z += driving?.h.leans ? -0.08 : 0.13; eyeV.y += driving?.h.leans ? 0.08 : 0.03; return eyeV; };
+      if (fly) { fly.group.visible = false; eyes.see(follow, fly.group.position, fly.group.quaternion, eyeV.fromArray(PILOT[fly.kind]), fly.heading, true); }
       else if (driving) {
         driving.frame(sat);
-        const [sx, sy, sz] = driving.h.seat, long = driving.type.len > 6;
-        if (driving.h.closed) eyes.see(follow, sat.position, sat.quaternion, eyeV.set(sx, sy + 1.6, sz + 0.1), driving.heading, long ? 'bus' : 'car', -driving.steer * 2);
-        else {
+        const [sx, sy, sz] = driving.h.seat;
+        if (driving.h.leans) {
           if (!character.ride) { sat.position.copy(character.root.position); sat.quaternion.copy(character.root.quaternion); }
-          eyes.see(follow, sat.position, sat.quaternion, head(), driving.heading, null, 0, 0, driving.h.leans ? 0.6 : 0);
+          eyes.see(follow, sat.position, sat.quaternion, head(), driving.heading, false, 0, 0.6);
+        } else {
+          if (!unseen) { unseen = driving; driving.show(false); }
+          character.root.visible = false;
+          eyes.see(follow, sat.position, sat.quaternion, eyeV.set(sx, sy + 1.6, sz + 0.1), driving.heading, true);
         }
       } else if (rides.on) {
         const long = VEHICLE_TYPES[rides.on.type].len > 6;
         eyes.see(follow, character.root.position, character.root.quaternion, long ? eyeV.set(0, 1.9, 2) : head(), rides.on.heading);
       } else if (boat) eyes.see(follow, character.root.position, character.root.quaternion, head(), boat.heading);
       else if (riding && ridePose) {
-        if (trainJob.train) eyes.see(follow, cabV.set(ridePose.x, 0, ridePose.z), null, eyeV.set(-0.55, 2.75, 9.05), ridePose.h, 'train');
+        if (trainJob.train) eyes.see(follow, cabV.set(ridePose.x, 0, ridePose.z), null, eyeV.set(-0.55, 2.75, 9.05), ridePose.h, true);
         else eyes.see(follow, character.root.position, null, eyeV.set(0, 1.62, 0), ridePose.h);
       } else {
         player.facing = follow.yaw + Math.PI;
-        eyes.see(follow, player.pos, null, eyeV.set(-Math.sin(follow.yaw) * 0.17, 1.62, -Math.cos(follow.yaw) * 0.17), null, null, 0, player.onGround ? paced : 0);
+        eyes.see(follow, player.pos, null, eyeV.set(-Math.sin(follow.yaw) * 0.17, 1.62, -Math.cos(follow.yaw) * 0.17), null, false, player.onGround ? paced : 0);
       }
       // looking over his shoulder, there is nothing of himself to see
       if (eyes.behind) character.root.visible = false;
@@ -1453,7 +1456,7 @@ async function main() {
     } else if (driving) $('drive-keys').textContent = 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out (jump out at speed)' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
 
     if (touch.active && !riding && !boat) {
-      $('drive-keys').textContent = !fly ? '' : `${fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : ' · stick up for speed, then Up'}`.replace(/^ · /, '');
+      $('drive-keys').textContent = !fly ? '' : `${fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : settings.s.tilt && tilt.heard && PHONE ? ' · hold Faster, then lean back' : ' · stick up for speed, then Up'}`.replace(/^ · /, '');
     }
 
     // the vehicle you're in is solid to traffic and people along its whole length (a bus is 11 m)

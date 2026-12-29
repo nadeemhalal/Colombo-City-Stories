@@ -22,7 +22,14 @@ const BUTTONS: Record<TouchMode, Button[]> = {
   fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],
   swim: [{ code: 'KeyC', label: 'Dive', big: true }, { code: 'Space', label: 'Up', big: true }],
 };
-const GO: Button = { code: 'KeyW', label: 'Go', big: true };
+/** with the phone as the wheel there is no thumb stick: buttons do what pushing it up and down did */
+const SLOW: Button = { code: 'Space', label: 'Brake', big: true }, GO: Button = { code: 'KeyW', label: 'Go', big: true };
+const TILTED: Partial<Record<TouchMode, Button[]>> = {
+  drive: [GO, SLOW, ...BUTTONS.drive.slice(1)],
+  boat: [GO, SLOW, ...BUTTONS.boat.slice(1)],
+  plane: [{ ...GO, label: 'Faster' }, { ...SLOW, label: 'Slower' }],
+  jet: [{ ...GO, label: 'Faster' }, { ...SLOW, label: 'Slower' }, BUTTONS.jet[2]],
+};
 /** keep getting a finger's movements after it slides off; it may already be gone */
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* lifted */ } };
 const REACH = 52; // px from the middle of the stick to its edge
@@ -101,7 +108,7 @@ export class TouchControls {
       e.preventDefault();
       menu.classList.remove('open');
       capture(root, e.pointerId);
-      if (this.stickId < 0 && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.3) {
+      if (!this.tilted && this.stickId < 0 && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.3) {
         // the stick comes to the thumb
         this.stickId = e.pointerId;
         this.ox = Math.max(REACH + 8, e.clientX); this.oy = Math.min(innerHeight - REACH - 8, e.clientY);
@@ -164,7 +171,8 @@ export class TouchControls {
   release() {
     this.letGo();
     this.looks.clear();
-    for (const l of [...Object.values(BUTTONS), [GO]]) for (const b of l) this.input.hold(b.code, false);
+    for (const l of [...Object.values(BUTTONS), [GO, SLOW]]) for (const b of l) this.input.hold(b.code, false);
+    this.input.hold('KeyS', false);
     this.pad.querySelectorAll('.held').forEach((b) => b.classList.remove('held'));
   }
 
@@ -180,24 +188,30 @@ export class TouchControls {
     if (s.mode !== this.mode || !!s.tilt !== this.tilted) {
       this.release();
       this.mode = s.mode; this.tilted = !!s.tilt;
-      // with the phone as the wheel, the right thumb works the pedals
-      const pedals = s.tilt && (s.mode === 'drive' || s.mode === 'boat') ? [GO] : [];
-      this.pad.replaceChildren(...[...pedals, ...BUTTONS[s.mode]].map((b) => {
+      this.root.classList.toggle('tilting', this.tilted);
+      this.pad.replaceChildren(...((this.tilted && TILTED[s.mode]) || BUTTONS[s.mode]).map((b) => {
         const el = document.createElement('button');
+        let code = b.code;
         el.type = 'button'; el.textContent = b.label;
         if (b.big) el.className = 'big';
+        if (b === SLOW) el.classList.add('slow');
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           capture(el, e.pointerId);
           const on = b.toggle ? !el.classList.contains('held') : true;
           el.classList.toggle('held', on);
-          this.input.hold(b.code, on);
+          // the brake only stops: backing up takes another press
+          code = b === SLOW && el.textContent === 'Reverse' ? 'KeyS' : b.code;
+          this.input.hold(code, on);
         });
-        const off = () => { if (!b.toggle) { el.classList.remove('held'); this.input.hold(b.code, false); } };
+        const off = () => { if (!b.toggle) { el.classList.remove('held'); this.input.hold(code, false); } };
         el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off);
         return el;
       }));
     }
+    // standing still, the brake backs up
+    const slow = this.pad.querySelector('.slow'), word = s.canLeave ? 'Reverse' : 'Brake';
+    if (slow && slow.textContent !== word && !slow.classList.contains('held')) slow.textContent = word;
     this.actKey = s.key ?? 'Enter';
     const text = s.prompt || (s.canLeave ? 'Get out' : '');
     if (this.act.textContent !== text) this.act.textContent = text;

@@ -177,6 +177,17 @@ export class Boat {
   }
   clear(mask: LandMask, others: Boat[]) { return !this.aground(this.pos.x, this.pos.z, this.heading, mask, others); }
 
+  /** moored against something: swing it round to the nearest way out */
+  castOff(mask: LandMask, others: Boat[]) {
+    const open = (x: number, z: number, h: number) => [0, 2, 4, 7, 11].every((d) => !this.aground(x + Math.sin(h) * d, z + Math.cos(h) * d, h, mask, others));
+    const { x, z } = this.pos;
+    // where it lies, or pushed off a few metres where it is hemmed in
+    for (let r = 0; r <= 12; r += 1.5) for (let i = 0; i <= 12; i++) for (const s of [1, -1]) for (let k = 0; k < (r ? 12 : 1); k++) {
+      const h = this.heading + (s * i * Math.PI) / 12, a = (k / 12) * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+      if (open(px, pz, h)) { this.pos.x = px; this.pos.z = pz; this.heading = h; this.yaw = 0; this.sync(0); return; }
+    }
+  }
+
   /** one step at the helm; returns how hard it hit something */
   sail(dt: number, input: Input, mask: LandMask, others: Boat[], limit: { minX: number; maxX: number; minZ: number; maxZ: number }): number {
     const S = this.spec, { f, r } = input.axis(), brake = input.isDown('Space');
