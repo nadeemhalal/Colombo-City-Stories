@@ -21,7 +21,6 @@
     <div id="loading">
       <div id="scenes"></div>
       <img class="logo" src="%BASE_URL%loading/logo.webp" width="1200" height="517" alt="Colombo City Stories" fetchpriority="high" />
-      <button id="music" type="button">♪ Play music</button>
       <div class="foot">
         <div class="bar"><i id="loading-bar"></i></div>
         <div id="loading-msg" role="status">Loading…</div>
@@ -29,76 +28,6 @@
       </div>
     </div>
     <div id="splash"><img src="%BASE_URL%loading/splash.webp" alt="Colombo City Stories" fetchpriority="high" /></div>
-    <!-- the theme music: from the title picture until he is out on the street -->
-    <script>
-      (function () {
-        var button = document.getElementById('music'), KEY = 'seeColombo.music', a = null, ctx = null, gain = null, on = false, going = false, over = false, tapped = false, want = true, vol = 1;
-        try {
-          want = localStorage.getItem(KEY) !== 'off';
-          var v = JSON.parse(localStorage.getItem('seeColombo.settings') || '{}').volume;
-          if (typeof v === 'number') vol = Math.min(1, Math.max(0, v));
-        } catch (e) { /* no storage: play it */ }
-        function show() { button.textContent = on ? '♪ Stop music' : going && tapped ? '♪ Music loading…' : '♪ Play music'; }
-        function set(to, secs) { if (gain) gain.gain.setTargetAtTime(to, ctx.currentTime, secs / 4); else if (a) a.volume = to; }
-        // browsers hold sound back until the first tap or key, so this is tried again at each one
-        function play() {
-          if (over || on || going || !want) return;
-          if (!a) {
-            // (not downloaded until it can be heard or the city is in, so as not to slow the city down)
-            a = new Audio(); a.preload = 'none'; a.src = '%BASE_URL%audio/theme.m4a'; a.loop = true;
-            // iPhones only let a page fade sound this way
-            try {
-              ctx = new AudioContext(); gain = ctx.createGain(); gain.gain.value = 0.55 * vol;
-              ctx.createMediaElementSource(a).connect(gain).connect(ctx.destination);
-            } catch (e) { if (!gain) a.volume = 0.55 * vol; }
-          }
-          wake();
-          going = true; show();
-          a.play().then(function () {
-            going = false;
-            if (over || !want || document.hidden) { if (a) a.pause(); show(); return; }
-            on = true; show();
-          }, function () { going = false; show(); });
-        }
-        function wake() { if (ctx && ctx.state !== 'running') ctx.resume().catch(function () {}); }
-        function first(e) { if (e.target !== button) { tapped = true; wake(); play(); } }
-        var taps = ['click', 'touchend', 'keydown'];
-        taps.forEach(function (k) { window.addEventListener(k, first, true); });
-        button.addEventListener('click', function (e) {
-          e.stopPropagation(); button.blur();
-          tapped = true;
-          want = !(on || going);
-          try { localStorage.setItem(KEY, want ? 'on' : 'off'); } catch (x) { /* only this time, then */ }
-          if (want) play(); else { a.pause(); on = going = false; show(); }
-        });
-        function hide() { if (!a || over) return; if (document.hidden) { a.pause(); on = false; show(); } else play(); }
-        document.addEventListener('visibilitychange', hide);
-        function stop() {
-          over = true; on = false;
-          taps.forEach(function (k) { window.removeEventListener(k, first, true); });
-          document.removeEventListener('visibilitychange', hide);
-          if (a) { a.pause(); a.removeAttribute('src'); a.load(); a = null; }
-          if (ctx) { ctx.close(); ctx = gain = null; }
-        }
-        window.theme = {
-          level: function (x) { vol = x; if (want) set(0.55 * x, 0.2); },
-          // the game has begun: play on through the opening words, then fade. Someone who first heard it
-          // with that very tap gets to hear the beat come in.
-          leave: function (busy) {
-            var t = setInterval(function () {
-              if (a && on && (busy() || a.currentTime < 20)) return;
-              if (going) return;
-              clearInterval(t); taps.forEach(function (k) { window.removeEventListener(k, first, true); });
-              want = false; set(0, 4); setTimeout(stop, 4500);
-            }, 250);
-          },
-          ready: function () { if (a && want) a.preload = 'auto'; },
-          stop: stop,
-          get playing() { return on; }, get state() { return ctx && ctx.state; }, get at() { return a ? a.currentTime : 0; }, get gain() { return gain ? gain.gain.value : a ? a.volume : 0; },
-        };
-        show(); play();
-      })();
-    </script>
     <!-- runs before the game's own code has downloaded, so the artwork is up straight away -->
     <script>
       (function () {
