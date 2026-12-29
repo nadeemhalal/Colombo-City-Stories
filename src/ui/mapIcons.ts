@@ -27,6 +27,8 @@ const KINDS = {
   charge: ['Charging points', '#12966f', 'M13.500 3L6 13.300h4.700L9.500 21 18 10.200h-5.200z'],
   plane: ['Airstrip', '#1d6fb8', 'M12 3c.9 0 1.400 1 1.400 2.300V9.400l7 4.300v2l-7-2.200v3.700l2 1.500V20L12 19l-3.400 1v-1.300l2-1.500v-3.700l-7 2.200v-2l7-4.300V5.300C10.600 4 11.100 3 12 3z'],
   heli: ['Helipads', '#6b7683', 'M7 5h2.800v5.600h4.400V5H17v14h-2.800v-5.600H9.800V19H7z'],
+  showroom: ['Car showrooms', '#1f1f24', 'M7.600 6h8.800a2 2 0 0 1 1.900 1.400l1.200 3.700a2 2 0 0 1 1 1.700V18h-2.600v-1.800H6.100V18H3.500v-5.200a2 2 0 0 1 1-1.700l1.200-3.700A2 2 0 0 1 7.600 6zM7.800 7.900l-.9 2.900h10.200l-.9-2.900zM6.900 12.600a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zM17.100 12.600a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z'],
+  race: ['Race track', '#c1121f', 'M5 3.500h1.800V21H5zM7.600 4.500h11.900v9.500H7.600zM9.600 6.400v1.900h2V6.400zM13.600 6.400v1.900h2V6.400zM11.600 8.300v1.900h2V8.300zM15.600 8.300v1.900h2V8.300zM9.600 10.200v1.900h2v-1.900zM13.600 10.200v1.900h2v-1.900z'],
   boat: ['Boats', '#0a9a88', 'M11.500 3.500v10H5zM13 6l5 7.500h-5zM3.500 15h17l-2.600 4.500H6.100z'],
 } as const;
 export type MapKind = keyof typeof KINDS;
@@ -81,10 +83,11 @@ const LANDMARKS: Partial<Record<MapKind, string>> = {
   bridge: 'kelanibridge kalyani portbridge',
   train: 'fortstation',
   plane: 'airfield',
+  race: 'circuit',
 };
 const kindOf = new Map(Object.entries(LANDMARKS).flatMap(([k, ids]) => ids.split(' ').map((id) => [id, k as MapKind] as const)));
 /** on the map however far out it is zoomed */
-const FIRST = new Set(['lotus', 'redmosque', 'gallefacegreen', 'independencehall', 'airfield', 'kalyani']);
+const FIRST = new Set(['lotus', 'redmosque', 'gallefacegreen', 'independencehall', 'airfield', 'kalyani', 'circuit']);
 export const landmarkKind = (id: string): MapKind => kindOf.get(id) ?? 'sight';
 
 // other places the map data knows by name
@@ -119,7 +122,7 @@ export function mapPlaces(city: CityData, shops: { x: number; z: number; name: s
       break;
     }
   }
-  const KIND: Record<string, MapKind> = { super: 'super', meat: 'meat', fish: 'fish', office: 'office', fuel: 'fuel', charge: 'charge' };
+  const KIND: Record<string, MapKind> = { super: 'super', meat: 'meat', fish: 'fish', office: 'office', fuel: 'fuel', charge: 'charge', showroom: 'showroom' };
   for (const q of shops) if (q.kind !== 'police' && q.kind !== 'hospital') out.push({ x: q.x, z: q.z, name: q.name, kind: KIND[q.kind] ?? 'office', rank: q.kind === 'office' ? 2 : q.kind === 'fuel' || q.kind === 'fish' ? 4 : 5 });
   for (const q of stands) out.push({ x: q.x, z: q.z, name: `Bus job: ${q.name}`, kind: 'bus', rank: 3 });
   for (const q of city.busStations ?? []) add({ x: q.x, z: q.z, name: /^\d+$/.test(q.n) ? `Bus stand (${q.n})` : q.n, kind: 'bus', rank: 5 }, 150);

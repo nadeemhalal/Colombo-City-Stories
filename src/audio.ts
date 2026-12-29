@@ -71,14 +71,57 @@ export class Sound {
   }
 
   /** on: player is in a vehicle. speed in m/s, throttle 0..1 */
-  engine(on: boolean, speed: number, throttle: number, tone = 1, loud = 1) {
+  engine(on: boolean, speed: number, throttle: number, tone = 1, loud = 1, /** how fast it turns, 0 to 1, where there are gears */ revs = -1) {
     if (!this.ctx || !this.engGain || !this.engOsc || !this.engLfo || !this.engFilter) return;
     const t = this.ctx.currentTime;
-    const rpm = 0.25 + Math.min(1, Math.abs(speed) / 16) * 0.6 + throttle * 0.15;
+    const rpm = revs >= 0 ? revs : 0.25 + Math.min(1, Math.abs(speed) / 16) * 0.6 + throttle * 0.15;
     this.engGain.gain.setTargetAtTime(on ? (0.07 + throttle * 0.05) * loud : 0, t, 0.08);
     this.engOsc.frequency.setTargetAtTime((38 + rpm * 70) * tone, t, 0.05);
     this.engLfo.frequency.setTargetAtTime((10 + rpm * 30) * tone, t, 0.05);
     this.engFilter.frequency.setTargetAtTime(350 + rpm * 900, t, 0.05);
+  }
+
+  private skid: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  /** tyres sliding, 0 to 1 */
+  squeal(level: number) {
+    if (!this.ctx || !this.master || (!level && !this.skid)) return;
+    const ctx = this.ctx;
+    if (!this.skid) {
+      const n = ctx.sampleRate, buf = ctx.createBuffer(1, n, n), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+      src.buffer = buf; src.loop = true; band.type = 'bandpass'; band.Q.value = 9; gain.gain.value = 0;
+      src.connect(band).connect(gain).connect(this.master);
+      src.start();
+      this.skid = { gain, band };
+    }
+    this.skid.gain.gain.setTargetAtTime(level * 0.42, ctx.currentTime, level ? 0.05 : 0.09);
+    this.skid.band.frequency.setTargetAtTime(880 + Math.random() * 160 + level * 200, ctx.currentTime, 0.05);
+  }
+
+  /** a pane of glass breaking, and the alarm after it */
+  glass(alarm = false) {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx, t = ctx.currentTime, n = Math.floor(ctx.sampleRate * 0.9), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (Math.exp((-9 * i) / n) + (Math.random() < 0.004 ? 0.9 : 0) * Math.exp((-3 * i) / n));
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'highpass'; f.frequency.value = 2600; g.gain.value = 0.5;
+    s.connect(f).connect(g).connect(this.master); s.start(t);
+    if (!alarm) return;
+    const o = ctx.createOscillator(), a = ctx.createGain();
+    o.type = 'square'; a.gain.value = 0;
+    for (let i = 0; i < 26; i++) { o.frequency.setValueAtTime(i % 2 ? 980 : 1320, t + 0.5 + i * 0.32); a.gain.setValueAtTime(0.022 * (1 - i / 30), t + 0.5 + i * 0.32); }
+    a.gain.setValueAtTime(0, t + 0.5 + 26 * 0.32);
+    o.connect(a).connect(this.master); o.start(t + 0.5); o.stop(t + 9.2);
+  }
+
+  /** the start lights */
+  beep(high: boolean) {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'square'; o.frequency.value = high ? 1040 : 520;
+    g.gain.setValueAtTime(0.06, t); g.gain.setValueAtTime(0.06, t + (high ? 0.6 : 0.16)); g.gain.linearRampToValueAtTime(0, t + (high ? 0.7 : 0.2));
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.8);
   }
 
   private wash: GainNode | null = null;

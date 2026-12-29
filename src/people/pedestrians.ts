@@ -838,6 +838,10 @@ export class Pedestrians {
     const g = this.graph;
     const cand = g.edgesNear(around.x, around.z, maxD);
     const t = { x: 0, z: 0 };
+    // out where there is hardly a pavement, not everybody has to crowd onto it
+    let room = 0;
+    for (const id of cand) if (g.live[id]) room += g.edges[id].len;
+    if (room < this.peds.length * 8 && this.peds.indexOf(p) * 8 > room) { p.edge = -1; return; }
     for (let tries = 0; tries < 10 && cand.length; tries++) {
       const id = cand[Math.floor(rand() * cand.length)];
       const e = g.edges[id];

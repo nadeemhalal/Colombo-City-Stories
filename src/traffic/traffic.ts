@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoadGraph } from './roadGraph';
-import { VEHICLE_TYPES, trafficShape, vehicleMaterial, type VehicleType } from './models';
+import { VEHICLE_TYPES, loadRare, rareShape, trafficShape, vehicleMaterial, type VehicleType } from './models';
 import { deckHeight } from '../world/decks';
 import type { Collision } from '../world/collision';
 import type { Sight } from '../world/sight';
@@ -65,6 +65,8 @@ export interface Agent {
   lean: number; braking: number; signal: number;
   /** the player has run into it and it hasn't got over it yet; seconds of driving off in a hurry */
   shaken: boolean; rush: number;
+  /** how far its wheels have turned, and the front ones are steered */
+  roll: number; wheel: number;
 }
 
 const COUNT = 140;
@@ -97,6 +99,39 @@ export class Traffic {
   private paint: Float32Array[] = [];
   private drawn: Int32Array[] = [];
   private near: number[] = [];
+  /** by vehicle drawn: how far its wheels have turned, and are steered */
+  private turns: THREE.InstancedBufferAttribute[] = [];
+  /** the same shape, with the turning of the wheels of these ones (others share the shape) */
+  private rolling(g: THREE.BufferGeometry, turns: THREE.InstancedBufferAttribute) {
+    const q = new THREE.BufferGeometry();
+    q.setIndex(g.index);
+    for (const k of Object.keys(g.attributes)) q.setAttribute(k, g.attributes[k]);
+    q.setAttribute('iRoll', turns);
+    q.userData = g.userData; q.boundingSphere = g.boundingSphere;
+    return q;
+  }
+
+  /** seconds until the next rare car turns up; one at a time */
+  rareT = 50;
+  private rares(dt: number, player: THREE.Vector3) {
+    if ((this.rareT -= dt) > 0) return;
+    const list = this.agents.filter((a) => VEHICLE_TYPES[a.type].rare);
+    if (list.some((a) => a.edge >= 0)) { this.rareT = 20; return; }
+    if (!this.nextRare) {
+      let pick = Math.random() * list.reduce((n, a) => n + VEHICLE_TYPES[a.type].rare!, 0);
+      this.nextRare = list.find((a) => (pick -= VEHICLE_TYPES[a.type].rare!) <= 0) ?? list[0];
+    }
+    const a = this.nextRare, t = VEHICLE_TYPES[a.type];
+    this.rareT = 2;
+    if (!rareShape(t)) { void loadRare(t); return; }
+    if (!this.fitted.has(a.type)) { this.fitted.add(a.type); this.meshes[a.type].geometry = this.rolling(trafficShape(t), this.turns[a.type]); }
+    new THREE.Color(t.colors[Math.floor(Math.random() * t.colors.length)]).toArray(this.paint[a.type], 0);
+    this.drawn[a.type][0] = -1;
+    this.spawn(a, player, 70, SPAWN_MAX, true);
+    if (a.edge >= 0) { this.nextRare = null; this.rareT = 90 + Math.random() * 150; }
+  }
+  private nextRare: Agent | null = null;
+  private fitted = new Set<number>();
   /** everything on the road this frame as circles, in a grid of linked lists */
   private cells = new Map<number, number>();
   private oN = 0;
@@ -142,9 +177,12 @@ export class Traffic {
       const l = this.inward.get(e.b);
       if (l) l.push(id); else this.inward.set(e.b, [id]);
     });
-    const counts = VEHICLE_TYPES.map((t) => Math.round(t.weight * COUNT));
+    const counts = VEHICLE_TYPES.map((t) => t.rare ? 1 : Math.round(t.weight * COUNT));
     VEHICLE_TYPES.forEach((t, ti) => {
-      const mesh = new THREE.InstancedMesh(trafficShape(t), vehicleMaterial(), counts[ti]);
+      const turns = new THREE.InstancedBufferAttribute(new Float32Array(counts[ti] * 2), 2);
+      turns.setUsage(THREE.DynamicDrawUsage);
+      this.turns.push(turns);
+      const mesh = new THREE.InstancedMesh(this.rolling(trafficShape(t), turns), vehicleMaterial(), counts[ti]);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // instances move every frame: the bounds are refreshed after each update so whole types out of view are skipped
@@ -162,8 +200,8 @@ export class Traffic {
         const a: Agent = { hire: null, siren: false, type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
           x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
           path: [], d: 0, tail: -1, ends: false, jct: [], rx: 0, rz: 0, shift: 0, shiftTo: 0, bias: t.twoWheel ? 0.35 + rand() * 0.45 : 0, thinkT: rand(),
-          ox: 0, oz: 0, lean: 0, braking: 0, signal: 0, shaken: false, rush: 0 };
-        this.spawn(a, start, 20, SPAWN_MAX);
+          ox: 0, oz: 0, lean: 0, braking: 0, signal: 0, shaken: false, rush: 0, roll: 0, wheel: 0 };
+        if (!t.rare) this.spawn(a, start, 20, SPAWN_MAX);
         this.agents.push(a);
       }
     });
@@ -892,13 +930,16 @@ export class Traffic {
     const P = { x: 0, z: 0, dx: 0, dz: 1 }, wail: { x: number; z: number; heading: number }[] = this.agents.filter((a) => a.siren && a.edge >= 0 && a.speed > 1);
     if (this.wailer) wail.push(this.wailer);
     wail.push(...this.wailers);
+    this.rares(dt, player);
     for (let me = 0; me < this.agents.length; me++) {
       const a = this.agents[me];
+      if (a.edge < 0 && VEHICLE_TYPES[a.type].rare) continue;
       const away = a.edge < 0 ? Infinity : Math.hypot(a.x - player.x, a.z - player.z);
       if (!(a.hire && a.edge >= 0) && away > DESPAWN && (jumped || away > 620 || !this.sight?.sees(a.x, a.z, VEHICLE_TYPES[a.type].len / 2, 620))) {
         // a few a frame: looking for hidden places takes time
         if (!jumped && ++this.tries > 5) { if (a.edge >= 0) { this.release(a); a.edge = -1; } continue; }
         this.release(a);
+        if (VEHICLE_TYPES[a.type].rare) { a.edge = -1; continue; }
         this.spawn(a, player, jumped ? 15 : SPAWN_MIN, SPAWN_MAX, !jumped);
         continue;
       }
@@ -1092,6 +1133,8 @@ export class Traffic {
         const h = Math.atan2(tx, tz), dh = Math.atan2(Math.sin(h - a.heading), Math.cos(h - a.heading));
         a.heading = h;
         const leanTo = t.twoWheel ? THREE.MathUtils.clamp((dh / dt) * a.speed * -0.09, -0.4, 0.4) : 0;
+        a.wheel += (THREE.MathUtils.clamp(t.twoWheel ? 0 : Math.atan((dh / move) * wb), -0.6, 0.6) - a.wheel) * Math.min(1, 10 * dt);
+        a.roll = (a.roll + Math.min(0.45, move / ((this.meshes[a.type].geometry.userData.wheel as number) || 0.32))) % (Math.PI * 2);
         a.lean += (leanTo - a.lean) * Math.min(1, 5 * dt);
         // two vehicles never go into each other: whoever would make it worse stays where they are
         if (!(a.ghostT > 0) && this.worse(a, me, wasAt)) { Object.assign(a, wasAt); a.speed = 0; }
@@ -1127,6 +1170,7 @@ export class Traffic {
       }
       const k = mesh.count++;
       mesh.setMatrixAt(k, this.m4);
+      this.turns[a.type].setXY(k, a.roll, a.wheel);
       if (this.drawn[a.type][k] !== a.inst) {
         this.drawn[a.type][k] = a.inst; repaint[a.type] = true;
         for (let c = 0; c < 3; c++) mesh.instanceColor!.array[k * 3 + c] = this.paint[a.type][a.inst * 3 + c];
@@ -1135,7 +1179,7 @@ export class Traffic {
     if (close) this.meshes.forEach((m, i) => { this.near[i] = m.count; });
     }
     this.meshes.forEach((m, i) => {
-      m.instanceMatrix.needsUpdate = true;
+      m.instanceMatrix.needsUpdate = this.turns[i].needsUpdate = true;
       const bx = box[i];
       const sphere = (m.boundingSphere ??= new THREE.Sphere());
       if (bx[0] > bx[2]) {

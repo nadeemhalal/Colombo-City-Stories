@@ -173,6 +173,7 @@ export function livery(name: string, src: Part): Part {
   box(-0.09, 0.09, top + 0.035, top + 0.12, bz - 0.09, bz + 0.09, 0xd8dade);
   BARS[name] = { y: top + 0.085, z: bz, w: w * 0.27, left, right };
   const made = new THREE.BufferGeometry();
+  made.userData = src.userData;
   for (const n of names) made.setAttribute(n, new THREE.BufferAttribute(new Float32Array(out[n]), size[n]));
   made.computeBoundingSphere();
   return made;

@@ -160,6 +160,7 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #speed.show { opacity: 1; }
 #speed-val { font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #speed small { font-size: 15px; margin-left: 4px; opacity: 0.85; }
+#speed #gear { display: inline-block; min-width: 1em; margin-left: 9px; font-size: 20px; font-weight: 800; text-align: center; color: #ffc928; opacity: 1; }
 #loc-height { font-size: 14px; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; color: #04ecce; }
 #loc-height:empty { display: none; }
 #air { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); display: none; align-items: center; gap: 9px; font-size: 13px; background: var(--panel); padding: 7px 14px; border-radius: 16px; }

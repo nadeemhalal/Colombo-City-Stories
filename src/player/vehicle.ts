@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Input } from './input';
 import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
-import { VEHICLE_TYPES, drivenShape, vehicleMaterial, type VehicleType } from '../traffic/models';
+import { VEHICLE_TYPES, drivenShape, helmet, loadRare, trafficShape, vehicleMaterial, type VehicleType } from '../traffic/models';
 import type { Circle } from '../traffic/traffic';
 import type { RidePose } from './riggedCharacter';
 
@@ -26,6 +26,9 @@ interface Handling {
   closed?: boolean;
   /** engine noise (not on a bicycle) */
   engine: boolean;
+  /** sideways hold of the tyres in m/s²: at speed it can turn no tighter than that */
+  grip?: number;
+  gears?: number;
   /** leans into corners like a two-wheeler instead of rolling out */
   leans?: boolean;
 }
@@ -44,6 +47,16 @@ const HANDLING: Record<string, Handling> = {
   moto: { wheelbase: 1.3, maxFwd: 26, maxRev: 1.5, accel: 6.5, brake: 10, half: 0.55, r: 0.42, seat: [0, -0.05, -0.03], engine: true, leans: true },
   bicycle: { wheelbase: 1.05, maxFwd: 8.5, maxRev: 1, accel: 2.6, brake: 6, half: 0.45, r: 0.36, seat: [0, -0.03, -0.13], engine: false, leans: true },
   escooter: { wheelbase: 0.84, maxFwd: 7, maxRev: 1, accel: 2.8, brake: 6, half: 0.36, r: 0.34, seat: [0, 0.18, -0.12], stand: true, engine: true, leans: true },
+  ferrari: { wheelbase: 2.63, maxFwd: 94.4, maxRev: 8, accel: 11.35, brake: 15, half: 1.3, r: 0.96, seat: [-0.4, -0.62, -0.05], engine: true, closed: true, grip: 30, gears: 7 }, // 340 km/h, 0 to 100 in 2.9 s
+  lamborghini: { wheelbase: 2.66, maxFwd: 97.2, maxRev: 8, accel: 11.28, brake: 15, half: 1.3, r: 0.98, seat: [-0.4, -0.66, -0.05], engine: true, closed: true, grip: 30, gears: 7 }, // 350 km/h, 0 to 100 in 2.9 s
+  porsche: { wheelbase: 2.45, maxFwd: 88.3, maxRev: 8, accel: 9.81, brake: 15, half: 1.3, r: 0.92, seat: [-0.38, -0.56, -0.05], engine: true, closed: true, grip: 30, gears: 7 }, // 318 km/h, 0 to 100 in 3.4 s
+  mercedes: { wheelbase: 2.63, maxFwd: 88.3, maxRev: 8, accel: 9.27, brake: 14, half: 1.32, r: 0.95, seat: [-0.38, -0.58, -0.35], engine: true, closed: true, grip: 28, gears: 7 }, // 318 km/h, 0 to 100 in 3.6 s
+  audi: { wheelbase: 2.65, maxFwd: 91.7, maxRev: 8, accel: 10.34, brake: 14, half: 1.25, r: 0.95, seat: [-0.4, -0.6, 0.0], engine: true, closed: true, grip: 29, gears: 7 }, // 330 km/h, 0 to 100 in 3.2 s
+  gtr: { wheelbase: 2.78, maxFwd: 87.5, maxRev: 8, accel: 11.53, brake: 14, half: 1.35, r: 0.95, seat: [-0.4, -0.46, -0.1], engine: true, closed: true, grip: 29, gears: 6 }, // 315 km/h, 0 to 100 in 2.9 s
+  mclaren: { wheelbase: 2.65, maxFwd: 94.7, maxRev: 8, accel: 11.74, brake: 15, half: 1.27, r: 0.95, seat: [-0.38, -0.6, 0.0], engine: true, closed: true, grip: 31, gears: 7 }, // 341 km/h, 0 to 100 in 2.8 s
+  rolls: { wheelbase: 3.54, maxFwd: 69.4, maxRev: 8, accel: 6.7, brake: 11, half: 1.8, r: 0.98, seat: [-0.42, -0.28, 0.1], engine: true, closed: true, grip: 20, gears: 8 }, // 250 km/h, 0 to 100 in 5.3 s
+  bugatti: { wheelbase: 2.71, maxFwd: 116.7, maxRev: 8, accel: 13.22, brake: 15, half: 1.27, r: 1.0, seat: [-0.4, -0.56, 0.0], engine: true, closed: true, grip: 29, gears: 7 }, // 420 km/h, 0 to 100 in 2.4 s
+  f1: { wheelbase: 3.3, maxFwd: 97.2, maxRev: 8, accel: 12.58, brake: 26, half: 1.7, r: 0.95, seat: [0, -0.62, -0.15], engine: true, closed: true, grip: 52, gears: 8 }, // 350 km/h, 0 to 100 in 2.6 s
 };
 
 /** range: metres on a full tank; tank: litres or units of electricity (0: none); repair: rupees to mend a wreck; tough: share of a knock that counts */
@@ -62,6 +75,16 @@ const CARE: Record<string, Care> = {
   moto: { range: 22000, tank: 1.5, repair: 1200, tough: 1.1 },
   bicycle: { range: 1, tank: 0, repair: 250, tough: 0.8 },
   escooter: { range: 9000, tank: 1, repair: 600, tough: 1 },
+  ferrari: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  lamborghini: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  porsche: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  mercedes: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  audi: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  gtr: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  mclaren: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  rolls: { range: 26000, tank: 12, repair: 15000, tough: 0.9 },
+  bugatti: { range: 20000, tank: 12, repair: 30000, tough: 0.9 },
+  f1: { range: 20000, tank: 12, repair: 30000, tough: 1.15 },
 };
 /** e-scooters, and some of the cars */
 export const isElectric = (name: string, n: number) => name === 'escooter' || (name === 'hatch' && n % 3 === 0) || (name === 'car' && n % 4 === 0);
@@ -91,6 +114,18 @@ export class Vehicle {
   readonly h: Handling;
   /** taken from traffic (rather than one of the hand-placed tuk-tuks) */
   taken = false;
+  /** on display in a showroom (see showrooms.ts) */
+  shown = false;
+  /** lent for a race (see race.ts) */
+  lent = false;
+  /** which gear it is in (0 none), how fast the engine turns (0 to 1), and how much the tyres are sliding (0 to 1) */
+  gear = 0; revs = 0; slip = 0;
+  private shiftT = 0;
+  /** the parts a frame's drive is split into, so that nothing is jumped over at speed */
+  steps = 1;
+  private turned = 0;
+  private last = new THREE.Vector3();
+  private hat: THREE.Mesh | null = null;
   /** somebody else is at the wheel (see chase.ts) */
   manned = false;
   /** a two-wheeler on its side after a hard crash: sliding, then lying there until someone picks it up */
@@ -122,6 +157,7 @@ export class Vehicle {
       const shape = drivenShape(this.type);
       geo = shape.geo;
       if (shape.final) geoCache.set(typeIndex, geo);
+      else if (this.type.rare) void loadRare(this.type).then((g) => { if (this.whole === geo) this.whole = this.body.geometry = g; });
     }
     this.whole = geo;
     const mat = vehicleMaterial();
@@ -130,7 +166,15 @@ export class Vehicle {
     this.body.castShadow = true;
     this.body.receiveShadow = true;
     this.group.add(this.body);
+    if (this.type.name === 'f1') { this.hat = new THREE.Mesh(helmet(), mat); this.hat.visible = false; this.body.add(this.hat); }
   }
+
+  /** a driver to be seen in it, where there is no roof to hide them */
+  set driver(on: boolean) { if (this.hat) this.hat.visible = on; }
+  /** as it is on the road: with its rider, for whoever isn't the player */
+  mount() { if (this.type.twoWheel || this.type.name === 'tuktuk') this.whole = this.body.geometry = trafficShape(this.type); this.driver = true; }
+  /** the brake lights */
+  set braking(on: boolean) { (this.body.material as THREE.Material).userData.brake.value = on ? 1 : 0; }
 
   /** drawn or not: seen from the driver's own eyes, it would only be in the way */
   show(on: boolean) { this.body.visible = on; }
@@ -210,7 +254,8 @@ export class Vehicle {
     this.heading = heading;
     this.speed = 0;
     this.fallen = this.sliding = this.rolling = false;
-    this.roll = this.pitch = 0;
+    this.roll = this.pitch = this.steer = this.slip = 0;
+    this.last.copy(this.pos);
     this.sync();
   }
 
@@ -303,6 +348,8 @@ export class Vehicle {
     // The motorbike answers the handlebars directly, as it first did
     const held = this.h.leans && this.type.name !== 'moto';
     if (held && v > 0.5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * (BIKE_TURN / (1 + BIKE_EASE * v))) / v));
+    // fast cars hold the road, but not more than their tyres can
+    if (this.h.grip && v > 5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * this.h.grip) / (v * v)));
     const target = -r * maxSteer;
     this.steer += (target - this.steer) * (1 - Math.exp(-(held ? 6 : 8) * dt));
     const yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
@@ -358,17 +405,48 @@ export class Vehicle {
     }
 
     this.climb(dt, collision);
+    const side = Math.abs(yawRate * this.speed), hold = this.h.grip ?? 18;
+    this.braking = (f < 0 && this.speed > 0.3) || brakeKey;
+    this.slip = this.type.name === 'bicycle' ? 0 : brakeKey && v > 7 ? 1 : Math.max(v > 9 ? THREE.MathUtils.clamp((side - hold * 0.8) / (hold * 0.5), 0, 0.8) : 0, f < 0 && this.speed > 18 ? 0.45 : 0, f > 0 && accel > 9 && v > 0.5 && v < 9 ? 0.7 : 0);
+    this.shiftGear(dt, f > 0);
 
     // body roll in corners (two-wheelers lean in), pitch under braking, for feel
     const lateral = yawRate * this.speed;
-    const rollT = this.h.leans
-      ? THREE.MathUtils.clamp(lateral * 0.07, -0.55, 0.55)
-      : THREE.MathUtils.clamp(-lateral * 0.025 * (HALF > 2 ? 0.5 : 1), -0.12, 0.12);
-    this.roll += (rollT - this.roll) * (1 - Math.exp(-6 * dt));
+    this.lean(dt, lateral);
     const pitchT = this.h.leans ? 0 : f > 0 && this.speed < maxFwd * 0.6 ? -0.025 : (f < 0 || brakeKey) && this.speed > 1 ? 0.04 : 0;
     this.pitch += (pitchT - this.pitch) * (1 - Math.exp(-5 * dt));
     this.sync();
     return impact;
+  }
+
+  /** how far it leans or rolls with this much sideways pull */
+  lean(dt: number, lateral: number) {
+    const rollT = this.h.leans
+      ? THREE.MathUtils.clamp(lateral * 0.07, -0.55, 0.55)
+      : THREE.MathUtils.clamp(-lateral * 0.025 * (this.h.grip ? 0.35 : this.h.half > 2 ? 0.5 : 1), -0.12, 0.12);
+    this.roll += (rollT - this.roll) * (1 - Math.exp(-6 * dt));
+  }
+
+  /** which gear, and how fast that lets the engine turn */
+  private shiftGear(dt: number, gas: boolean) {
+    const n = this.h.gears ?? (this.h.leans || this.type.name === 'tuktuk' ? 4 : 5), v = Math.max(0, this.speed), top = (g: number) => this.h.maxFwd * Math.pow(g / n, 1.25);
+    this.shiftT -= dt;
+    let g = Math.max(1, this.gear);
+    if (g < n && v > top(g) * 0.93) g++; else if (g > 1 && v < top(g - 1) * 0.72) g--;
+    if (g !== this.gear) { this.gear = g; this.shiftT = 0.16; }
+    const lo = g > 1 ? top(g - 1) * 0.5 : 0, to = Math.min(1, 0.22 + 0.78 * Math.max(0, (v - lo) / (top(g) - lo))) * (this.shiftT > 0 && gas ? 0.72 : 1);
+    this.revs += (Math.max(to, gas && v < 2 ? 0.45 : 0) - this.revs) * (1 - Math.exp(-14 * dt));
+  }
+
+  /** the wheels turn by as far as it has gone */
+  private spinWheels() {
+    const roll = (this.body.material as THREE.Material).userData.roll.value as THREE.Vector2, r = (this.whole.userData.wheel as number) || 0.32;
+    const by = ((this.pos.x - this.last.x) * Math.sin(this.heading) + (this.pos.z - this.last.z) * Math.cos(this.heading)) / r;
+    this.last.copy(this.pos);
+    // (no further than this in one picture, or they would seem to stand still or go backwards)
+    const most = 0.45 / this.steps;
+    if (Math.abs(by) < 40) this.turned = (this.turned + THREE.MathUtils.clamp(by, -most, most)) % (Math.PI * 2);
+    roll.set(this.turned, this.h.leans ? 0 : this.steer);
   }
 
   /** up and down the raised roads: everywhere else the ground is flat */
@@ -384,6 +462,7 @@ export class Vehicle {
     this.group.position.set(this.pos.x, this.pos.y + ROAD_Y + (this.fallen ? 0.2 * Math.min(1, Math.abs(this.roll)) : 0), this.pos.z);
     this.group.rotation.set(-Math.atan(this.slope), this.heading, 0, 'YXZ');
     this.body.rotation.set(this.pitch, 0, this.roll);
+    this.spinWheels();
   }
 }
 

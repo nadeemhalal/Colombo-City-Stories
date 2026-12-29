@@ -232,11 +232,50 @@ const FINISH: Record<string, { hex: number; rough?: number; metal?: number }> = 
 const detailed = new Map<string, Part>();
 const light = new Map<string, Part>();
 
+/**
+ * Finds the wheels of a model, so that they can turn: every tyre, and each loose piece that lies wholly inside one
+ * (rim, spokes, hub), but not the forks, mudguards and arches that reach outside it. Gives back their radius.
+ */
+function markWheels(parts: Part[], made: string[]): number {
+  interface Bit { part: number; name: string; lo: number[]; hi: number[]; verts: number[] }
+  const bits: Bit[] = [];
+  parts.forEach((g, k) => {
+    const p = g.getAttribute('position'), n = p.count, up = new Int32Array(n).map((_, i) => i), at = new Map<number, number>();
+    const root = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    // corners with several normals are there more than once
+    for (let i = 0; i < n; i++) {
+      const q = ((Math.round(p.getX(i) * 1000) + 8192) * 16384 + Math.round(p.getY(i) * 1000) + 8192) * 16384 + Math.round(p.getZ(i) * 1000) + 8192, w = at.get(q);
+      if (w === undefined) at.set(q, i); else up[root(i)] = root(w);
+    }
+    const ix = g.index, m = ix ? ix.count : n;
+    for (let i = 0; i < m; i += 3) { const a = root(ix ? ix.getX(i) : i); up[root(ix ? ix.getX(i + 1) : i + 1)] = a; up[root(ix ? ix.getX(i + 2) : i + 2)] = a; }
+    const own = new Map<number, Bit>();
+    for (let i = 0; i < n; i++) {
+      const r = root(i);
+      let b = own.get(r);
+      if (!b) { own.set(r, (b = { part: k, name: made[k], lo: [9, 9, 9], hi: [-9, -9, -9], verts: [] })); bits.push(b); }
+      b.verts.push(i);
+      const v = [p.getX(i), p.getY(i), p.getZ(i)];
+      for (let c = 0; c < 3; c++) { b.lo[c] = Math.min(b.lo[c], v[c]); b.hi[c] = Math.max(b.hi[c], v[c]); }
+    }
+    g.setAttribute('aWheel', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  });
+  const wheels = bits.filter((b) => b.name === 'tyre' && Math.abs(b.lo[1]) < 0.05 && b.hi[1] - b.lo[1] > 0.18 && Math.abs(b.hi[1] - b.lo[1] - b.hi[2] + b.lo[2]) < 0.05)
+    .map((b) => ({ r: (b.hi[1] - b.lo[1]) / 2, y: (b.hi[1] + b.lo[1]) / 2, z: (b.hi[2] + b.lo[2]) / 2, x: (b.hi[0] + b.lo[0]) / 2, x0: b.lo[0] - 0.06, x1: b.hi[0] + 0.06 }));
+  for (const b of bits) {
+    const p = parts[b.part].getAttribute('position'), a = parts[b.part].getAttribute('aWheel') as THREE.BufferAttribute;
+    const w = wheels.find((q) => b.lo[0] > q.x0 && b.hi[0] < q.x1 && b.verts.every((i) => Math.hypot(p.getY(i) - q.y, p.getZ(i) - q.z) < q.r * 1.01));
+    // a brake caliper stays where it is while the wheel goes round
+    if (w) for (const i of b.verts) a.setXYZ(i, w.x, made[b.part] === 'red' || made[b.part] === 'yellow' ? -w.r : w.r, w.z);
+  }
+  return wheels.length ? wheels[0].r : 0;
+}
+
 /** One geometry with the vehicle material's attributes from a Blender model. */
 async function loadModel(url: string): Promise<Part | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(url);
-    const parts: Part[] = [];
+    const parts: Part[] = [], made: string[] = [];
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -258,9 +297,10 @@ async function loadModel(url: string): Promise<Part | null> {
       g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 3));
       g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n).fill(f.hex === HEAD ? 1 : f.hex === TAIL ? 2 : 0), 1));
       g.applyMatrix4(mesh.matrixWorld);
-      parts.push(g);
+      parts.push(g); made.push((mesh.material as THREE.Material).name);
     });
-    const merged = mergeGeometries(parts);
+    const r = markWheels(parts, made), merged = mergeGeometries(parts);
+    merged.userData.wheel = r;
     merged.computeBoundingSphere();
     return merged;
   } catch (e) {
@@ -274,15 +314,37 @@ async function loadModel(url: string): Promise<Part | null> {
  * Only the light ones and the player's tuk-tuk: the other detailed ones follow with loadDetailedVehicles.
  */
 export async function loadVehicleModels(base: string) {
+  from = base;
   const load = (into: Map<string, Part>, name: string, file: string) => loadInto(into, name, `${base}${file}.glb`);
-  await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.filter((t) => !t.service).map((t) => load(light, t.name, `${t.name}-traffic`))]);
+  await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.filter((t) => !t.service && !t.rare).map((t) => load(light, t.name, `${t.name}-traffic`))]);
   // police cars and ambulances are ordinary ones in other colours
   const dress = (into: Map<string, Part>, t: VehicleType) => { const g = t.service && into.get(t.service); if (g) into.set(t.name, livery(t.name, g)); };
   for (const t of VEHICLE_TYPES) dress(light, t);
 }
 /** the ones the player drives, one after the other, once the game is ready: unpacking them would only hold it up */
 export async function loadDetailedVehicles(base: string) {
-  for (const t of VEHICLE_TYPES) if (!t.service && !detailed.has(t.name)) await loadInto(detailed, t.name, `${base}${t.name}.glb`);
+  for (const t of VEHICLE_TYPES) if (!t.service && !t.rare && !detailed.has(t.name)) await loadInto(detailed, t.name, `${base}${t.name}.glb`);
+}
+let from = '', queue: Promise<unknown> = Promise.resolve();
+const coming = new Map<string, Promise<Part>>();
+/** the model of a rare car, fetched the first time it is asked for, one after another */
+export function loadRare(t: VehicleType): Promise<Part> {
+  let p = coming.get(t.name);
+  if (!p) {
+    p = queue.then(() => loadInto(detailed, t.name, `${from}${t.name}.glb`)).then(() => { if (!detailed.has(t.name)) detailed.set(t.name, t.geo()); return detailed.get(t.name)!; });
+    // (a breath between them, so that the game runs on smoothly)
+    queue = p.then(() => new Promise((r) => setTimeout(r, 150))); coming.set(t.name, p);
+  }
+  return p;
+}
+/** its shape if it is there already */
+export const rareShape = (t: VehicleType) => detailed.get(t.name) ?? null;
+/** what stands in for one that is still on its way: nothing to be seen */
+const nothing = () => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)).setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)).setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
+/** a helmet for whoever drives the one without a roof, in the axes of the car */
+export function helmet(): Part {
+  const shell = new THREE.SphereGeometry(0.15, 18, 12).scale(0.92, 1, 1.08).translate(0, 0.86, -0.18), visor = new THREE.SphereGeometry(0.153, 14, 5, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.2).scale(0.92, 1, 1.08).translate(0, 0.86, -0.18);
+  return merge([col(shell, 0xe9e9e6), col(visor, 0x14181c)]);
 }
 async function loadInto(into: Map<string, Part>, name: string, url: string) {
   const g = await loadModel(url);
@@ -290,24 +352,31 @@ async function loadInto(into: Map<string, Part>, name: string, url: string) {
 }
 
 /** the shape for traffic (with a rider on the two-wheelers) */
-export const trafficShape = (t: VehicleType): Part => (t.name === 'tuktuk' ? withDriver(light.get(t.name) ?? t.geo()) : light.get(t.name) ?? t.geo());
+export const trafficShape = (t: VehicleType): Part => (t.rare ? (rareShape(t) ? (t.name === 'f1' ? manned(rareShape(t)!) : rareShape(t)!) : nothing()) : t.name === 'tuktuk' ? withDriver(light.get(t.name) ?? t.geo()) : light.get(t.name) ?? t.geo());
+const manned = (g: Part) => fill([g, helmet()], g) ?? g;
 /** somebody at the handlebars: the sides of a tuk-tuk are open, so an empty seat shows */
 function withDriver(g: Part): Part {
   const man = rider({ hip: [0, 0.97, 0.24], shoulder: [0, 1.4, 0.2], hand: [0.31, 1.13, 0.74], knee: [0.19, 0.97, 0.66], foot: [0.18, 0.55, 0.7], shirt: 0x8a8f78, legs: 0x3a3f4a });
+  return fill([g, ...man], g) ?? g;
+}
+/** joined into one, with 0 for whatever attributes the added pieces lack */
+function fill(pieces: Part[], g: Part): Part | null {
   const names = Object.keys(g.attributes);
-  const parts = [g, ...man].map((p) => {
+  const parts = pieces.map((p) => {
     const q = p.index ? p.toNonIndexed() : p.clone();
     for (const k of Object.keys(q.attributes)) if (!names.includes(k)) q.deleteAttribute(k);
     for (const k of names) if (!q.attributes[k]) { const size = g.attributes[k].itemSize; q.setAttribute(k, new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * size), size)); }
     return q;
   });
   const out = mergeGeometries(parts);
-  if (!out) return g;
+  if (!out) return null;
+  out.userData = g.userData;
   out.computeBoundingSphere();
   return out;
 }
 /** the shape for the player to drive; `final` is false while the detailed one is still loading */
 export function drivenShape(t: VehicleType): { geo: Part; final: boolean } {
+  if (t.rare) return { geo: rareShape(t) ?? nothing(), final: detailed.has(t.name) };
   const plain = t.service && detailed.get(t.service);
   // made the first time somebody gets into one
   if (plain && !detailed.has(t.name)) detailed.set(t.name, livery(t.name, plain));
@@ -613,6 +682,8 @@ export interface VehicleType {
   twoWheel?: boolean;
   /** a police car or ambulance: the vehicle it is made from, in other colours (livery.ts) */
   service?: 'car' | 'suv' | 'van';
+  /** hardly ever seen: how likely it is among those. Its model is only fetched when one is about */
+  rare?: number;
 }
 
 export const VEHICLE_TYPES: VehicleType[] = [
@@ -639,31 +710,58 @@ export const VEHICLE_TYPES: VehicleType[] = [
   { name: 'policecar', label: 'police car', geo: () => livery('policecar', car()), service: 'car', len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.0143, mass: 1.35, colors: [0xffffff] },
   { name: 'policejeep', label: 'police jeep', geo: () => livery('policejeep', suv()), service: 'suv', len: 4.9, width: 1.9, maxSpeed: 13, weight: 0.0143, mass: 2.1, colors: [0xffffff] },
   { name: 'ambulance', label: 'ambulance', geo: () => livery('ambulance', van()), service: 'van', len: 4.8, width: 1.78, maxSpeed: 12, weight: 0.0143, mass: 2, colors: [0xffffff] },
+  // the rare ones. Their names are only here: change a label and it changes everywhere
+  { name: 'ferrari', label: 'Ferrari', geo: car, rare: 1, len: 4.5, width: 1.95, maxSpeed: 17, weight: 0, mass: 1.5, colors: [0xb80008, 0xb80008, 0xb80008, 0xf5b000, 0x15161a] },
+  { name: 'lamborghini', label: 'Lamborghini', geo: car, rare: 1, len: 4.55, width: 2.0, maxSpeed: 17, weight: 0, mass: 1.55, colors: [0xe8590c, 0x7ac520, 0xf5b000, 0xeeeeea, 0x5a2a92] },
+  { name: 'porsche', label: 'Porsche', geo: car, rare: 1.6, len: 4.54, width: 1.87, maxSpeed: 16, weight: 0, mass: 1.45, colors: [0xeeeeea, 0xb8bcc0, 0xf5b000, 0x1c1d20, 0x2a6fbf] },
+  { name: 'mercedes', label: 'Mercedes', geo: car, rare: 1.6, len: 4.55, width: 1.93, maxSpeed: 16, weight: 0, mass: 1.65, colors: [0xb8bcc0, 0x1a1b1e, 0x5d6166, 0xeeeeea, 0xf5b000] },
+  { name: 'audi', label: 'Audi', geo: car, rare: 1.6, len: 4.4, width: 1.94, maxSpeed: 16, weight: 0, mass: 1.6, colors: [0xb8bcc0, 0x1a1b1e, 0xb80008, 0xeeeeea, 0x1f4f9c] },
+  { name: 'gtr', label: 'Nissan GT-R', geo: car, rare: 1.6, len: 4.65, width: 1.9, maxSpeed: 16, weight: 0, mass: 1.75, colors: [0x5d6166, 0xeeeeea, 0x1f3f8a, 0xa01822, 0x17181b] },
+  { name: 'mclaren', label: 'McLaren', geo: car, rare: 0.9, len: 4.45, width: 1.93, maxSpeed: 17, weight: 0, mass: 1.45, colors: [0xff7a00, 0xff7a00, 0x2a6fbf, 0xb8bcc0, 0x17181b] },
+  { name: 'rolls', label: 'Rolls-Royce', geo: car, rare: 1.2, len: 5.6, width: 1.98, maxSpeed: 13, weight: 0, mass: 2.6, colors: [0x15161a, 0x1b2a4e, 0xeeeeea, 0x4e1525, 0xb8bcc0] },
+  { name: 'bugatti', label: 'Bugatti', geo: car, rare: 0.45, len: 4.48, width: 2.04, maxSpeed: 17, weight: 0, mass: 2.0, colors: [0x1f6fd0, 0x1c4fa0, 0xeeeeea, 0xa01822] },
+  { name: 'f1', label: 'F1 car', geo: car, rare: 0.2, len: 5.35, width: 2.0, maxSpeed: 18, weight: 0, mass: 0.8, colors: [0xb80008, 0xff7a00, 0x0f9d8a, 0x1d3f9a, 0xc0c4c8] },
 ];
 export const typeIndex = (name: string) => VEHICLE_TYPES.findIndex((v) => v.name === name);
 
 const uVehicleNight = { value: 0 };
+const TAKES = 'attribute vec3 aWheel; attribute vec2 iRoll; uniform vec2 uRoll;';
 /** 0 day .. 1 night: head and tail lights glow */
 export const setVehicleNight = (v: number) => (uVehicleNight.value = v);
 export const vehicleMaterial = () => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
+  // how far its wheels have turned, how far the front ones are steered, and whether it is braking (0 to 1)
+  const roll = { value: new THREE.Vector2() }, brake = { value: 0 };
+  m.userData.roll = roll; m.userData.brake = brake;
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uRoll = roll; sh.uniforms.uBrake = brake;
     sh.uniforms.uNight = uVehicleNight;
     sh.uniforms.uWet = wet.uWet;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aGlow; varying float vGlow; varying float vTint; varying float vLow;
         // x: closed in from the sky, y: rougher (+) or glossier (-), z: more metallic; all 0 on simple shapes
-        attribute vec3 aSurf; varying vec3 vSurf;`)
+        attribute vec3 aSurf; varying vec3 vSurf;
+        // the wheel this belongs to: x and z of its middle, y its radius (below 0: turns with the steering only)
+        ${TAKES}
+        vec3 onWheel(vec3 v) {
+          vec2 t = uRoll + iRoll;
+          if (aWheel.y > 0.0) { float c = cos(t.x), s = sin(t.x); v.yz = vec2(v.y * c - v.z * s, v.y * s + v.z * c); }
+          if (aWheel.z > 0.0) { float c = cos(t.y), s = sin(t.y); v.xz = vec2(v.x * c + v.z * s, v.z * c - v.x * s); }
+          return v;
+        }`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        if (aWheel.y != 0.0) objectNormal = onWheel(objectNormal);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vGlow = aGlow; vSurf = aSurf; vLow = position.y;`)
+        vGlow = aGlow; vSurf = aSurf; vLow = position.y;
+        if (aWheel.y != 0.0) { vec3 mid = vec3(aWheel.x, abs(aWheel.y), aWheel.z); transformed = onWheel(transformed - mid) + mid; vLow = transformed.y; }`)
       // only the white parts take the body colour; chrome, plates, stripes keep their own
       .replace('#include <color_vertex>', `#include <color_vertex>
         vTint = step(2.99, color.r + color.g + color.b);
         vColor.xyz = mix(color.xyz, vColor.xyz, vTint);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight, uWet; varying float vGlow; varying float vTint; varying vec3 vSurf; varying float vLow;`)
+        uniform float uNight, uWet, uBrake; varying float vGlow; varying float vTint; varying vec3 vSurf; varying float vLow;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb *= 1.0 - 0.8 * vSurf.x;
         // paint is never a pure colour, and road dust settles low down
@@ -681,9 +779,9 @@ export const vehicleMaterial = () => {
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( mix(vec3(1.0), diffuse, vTint), opacity );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
-        else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight);`);
+        else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight + 1.5 * uBrake);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v5';
+  m.customProgramCacheKey = () => 'vehicle-glow-v6';
   addLampLight(m);
   return m;
 };

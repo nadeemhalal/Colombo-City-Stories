@@ -1,3 +1,4 @@
+import { CIRCUIT } from '../world/circuit';
 import { PHONE } from './device';
 import type { CityData, Flat } from '../types';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
@@ -80,7 +81,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
     const fill = ['#f6c36b', '#f6c36b', '#fbe08a', '#fdf0b8', '#ffffff', '#ffffff', '#f4f2ee', '#efe9de'];
     for (const pass of [0, 1]) {
       for (const t of order) {
-        for (const r of city.roads) {
+        for (const r of t === CIRCUIT.t ? [...city.roads, CIRCUIT] : city.roads) {
           if (r.t !== t) continue;
           const w = Math.max(t === 7 ? 1.2 : 2.2, r.w / MAP_MPP);
           if (pass === 0) {

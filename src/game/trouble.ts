@@ -52,6 +52,8 @@ export class Trouble {
     this.x = x; this.z = z; this.hideT = 0;
     this.wallet.toast(what !== 'theft' ? 'Somebody is calling the police.'
       : whose.startsWith('police') ? 'You took a police vehicle. They have put it out on the radio.'
+      : whose === 'showroom' ? 'The showroom’s alarm is ringing. The police have been called.'
+      : whose === 'race' ? 'That car belongs to the circuit. They are calling the police.'
       : whose === 'ambulance' ? 'You took an ambulance. The crew are calling the police.' : 'The owner is calling the police.', 5);
     return 'called';
   }

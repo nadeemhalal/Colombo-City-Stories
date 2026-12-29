@@ -58,7 +58,7 @@ export class Collision {
       }
   }
 
-  addPolygon(outer: Flat, holes: Flat[] | undefined, h: number, y0 = 0) {
+  addPolygon(outer: Flat, holes: Flat[] | undefined, h: number, y0 = 0): Solid {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     for (let i = 0; i < outer.length; i += 2) {
       minX = Math.min(minX, outer[i]); maxX = Math.max(maxX, outer[i]);
@@ -66,6 +66,7 @@ export class Collision {
     }
     const s: Solid = { rings: [outer, ...(holes ?? [])], h, y0, minX, minZ, maxX, maxZ };
     this.insert(s, minX, minZ, maxX, maxZ);
+    return s;
   }
 
   addCircle(x: number, z: number, r: number, h: number) {

@@ -6,7 +6,7 @@ import { PHONE } from './device';
 // needs no second set of controls.
 
 export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'ride' | 'cab' | 'boat' | 'fish' | 'swim';
-export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean; /** steering by turning the phone (null: not possible here) */ tilt: boolean | null; first: boolean; /** the key the big button presses */ key?: string }
+export interface TouchState { mode: TouchMode; prompt: string; /** the fuel button enters a race here */ race?: boolean; canLeave: boolean; taxi: boolean; /** steering by turning the phone (null: not possible here) */ tilt: boolean | null; first: boolean; /** the key the big button presses */ key?: string }
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
@@ -192,7 +192,7 @@ export class TouchControls {
       this.pad.replaceChildren(...((this.tilted && TILTED[s.mode]) || BUTTONS[s.mode]).map((b) => {
         const el = document.createElement('button');
         let code = b.code;
-        el.type = 'button'; el.textContent = b.label;
+        el.type = 'button'; el.textContent = b.label; el.dataset.k = b.code;
         if (b.big) el.className = 'big';
         if (b === SLOW) el.classList.add('slow');
         el.addEventListener('pointerdown', (e) => {
@@ -212,6 +212,8 @@ export class TouchControls {
     // standing still, the brake backs up
     const slow = this.pad.querySelector('.slow'), word = s.canLeave ? 'Reverse' : 'Brake';
     if (slow && slow.textContent !== word && !slow.classList.contains('held')) slow.textContent = word;
+    const extra = s.mode === 'drive' && this.pad.querySelector('[data-k=KeyB]'), says = s.race ? 'Race' : 'Fuel';
+    if (extra && extra.textContent !== says) extra.textContent = says;
     this.actKey = s.key ?? 'Enter';
     const text = s.prompt || (s.canLeave ? 'Get out' : '');
     if (this.act.textContent !== text) this.act.textContent = text;

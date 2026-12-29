@@ -1,7 +1,7 @@
 // Rebuilds the modelled scenery in public/models from the Blender scripts in scripts/blender.
 //
 //   npm run scenery            everything
-//   npm run scenery -- trees   just the trees (or: atlas, facades, tuktuk, people, vehicles, or one vehicle: car, bus ...)
+//   npm run scenery -- trees   just the trees (or: atlas, facades, tuktuk, people, vehicles, supercars, or one vehicle: car, bus ...)
 //
 // Needs Blender 5 (https://www.blender.org). Set BLENDER to its path if it is not in the usual place.
 // The game itself never needs Blender: the built files are committed.
@@ -65,15 +65,17 @@ async function atlas() {
 }
 
 const VEHICLES = ['car', 'hatch', 'suv', 'van', 'bus', 'metrobus', 'moto', 'bicycle', 'escooter'];
+const SUPERCARS = ['ferrari', 'lamborghini', 'porsche', 'mercedes', 'audi', 'gtr', 'mclaren', 'rolls', 'bugatti', 'f1'];
 /** the detailed model the player drives and the light one for traffic */
 const vehicle = async (v: string) => {
   await script('vehicles.py', v, 'full', join(OUT, `${v}.glb`));
   await script('vehicles.py', v, 'traffic', join(OUT, `${v}-traffic.glb`));
 };
+const supercar = (v: string) => script('supercars.py', v, join(OUT, `${v}.glb`));
 /** three at a time: each one keeps a processor core busy */
-const vehicles = async () => {
-  const left = [...VEHICLES];
-  await Promise.all([0, 1, 2].map(async () => { while (left.length) await vehicle(left.shift()!); }));
+const inTurn = async (names: string[], build: (v: string) => Promise<unknown>) => {
+  const left = [...names];
+  await Promise.all([0, 1, 2].map(async () => { while (left.length) await build(left.shift()!); }));
 };
 
 const jobs: Record<string, () => Promise<unknown>> = {
@@ -83,9 +85,10 @@ const jobs: Record<string, () => Promise<unknown>> = {
   facades: () => script('facades.py', join(OUT, 'facades.glb')),
   people: () => script('people.py', 'scripts/blender/body.glb', join(OUT, 'people.bin')),
   hero: () => script('hero.py', 'scripts/blender/body.glb', join(OUT, 'player.glb')),
-  vehicles,
+  vehicles: () => inTurn(VEHICLES, vehicle),
+  supercars: () => inTurn(SUPERCARS, supercar),
 };
-const single = Object.fromEntries(VEHICLES.map((v) => [v, () => vehicle(v)]));
+const single = Object.fromEntries([...VEHICLES.map((v) => [v, () => vehicle(v)] as const), ...SUPERCARS.map((v) => [v, () => supercar(v)] as const)]);
 const want = process.argv.slice(2);
-for (const w of want) if (!jobs[w] && !single[w]) throw new Error(`Unknown part "${w}". Choose from: ${[...Object.keys(jobs), ...VEHICLES].join(', ')}`);
+for (const w of want) if (!jobs[w] && !single[w]) throw new Error(`Unknown part "${w}". Choose from: ${[...Object.keys(jobs), ...VEHICLES, ...SUPERCARS].join(', ')}`);
 await Promise.all((want.length ? want : Object.keys(jobs)).map((k) => (jobs[k] ?? single[k])()));
