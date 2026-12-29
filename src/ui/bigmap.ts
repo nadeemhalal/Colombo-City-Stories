@@ -1,14 +1,14 @@
 import type { CityData } from '../types';
 import { PHONE } from './device';
 import { MAP_MPP } from './mapRender';
-import { kindName, mapPlaces, sprite, type MapKind, type MapPlace } from './mapIcons';
+import { drawPin, kindName, mapPlaces, sprite, type MapKind, type MapPlace } from './mapIcons';
 
 const R = PHONE ? 13 : 11;
 /** corners of the city's own names that say little at a glance: only once zoomed in */
 const MINOR = /gate|jct|junction|scheme|corner|square/i;
 
 /**
- * Full-screen north-up map. Drag to pan, wheel to zoom, click a spot to fast-travel there. Only the parts of the
+ * Full-screen north-up map. Drag to pan, wheel to zoom, click a spot to put a marker there or to fast-travel to it. Only the parts of the
  * city are named; every other place is an icon, whose name comes up under the mouse, or at a tap.
  */
 export class BigMap {
@@ -20,6 +20,9 @@ export class BigMap {
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private player = { x: 0, z: 0, facing: 0 };
   onTravel: (x: number, z: number) => void = () => {};
+  /** the player's own marker, and what to do when they set or remove it */
+  pin: { x: number; z: number; name: string } | null = null;
+  onPin: (at: { x: number; z: number; name: string } | null) => void = () => {};
 
   constructor(private el: HTMLCanvasElement, private map: HTMLCanvasElement, private city: CityData, private visited: Set<string>) {
     this.ctx = el.getContext('2d')!;
@@ -64,15 +67,12 @@ export class BigMap {
       if (wasClick && e.target === el) {
         const r = el.getBoundingClientRect();
         const hit = this.at(e.clientX - r.left, e.clientY - r.top);
-        if (e.pointerType !== 'mouse') {
-          // no mouse to point with: a tap asks what it is, and the card takes you there
-          if (hit || this.card) { this.pick(hit); return; }
-        } else if (hit) { this.onTravel(hit.x, hit.z); return; }
-        const mx = this.cx + (e.clientX - r.left - r.width / 2) / this.scale;
-        const mz = this.cz + (e.clientY - r.top - r.height / 2) / this.scale;
-        this.onTravel(mx * MAP_MPP + city.bounds.minX, mz * MAP_MPP + city.bounds.minZ);
+        const at = hit ?? this.spot(e.clientX - r.left, e.clientY - r.top);
+        // the card offers a marker there, or to go there at once; the right button sets the marker straight away
+        if (e.button === 2) this.setPin(at); else this.pick(at);
       }
     });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('resize', () => this.open && this.draw());
     el.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse' || this.drag?.moved) return;
@@ -83,6 +83,7 @@ export class BigMap {
     el.addEventListener('pointerleave', () => { if (this.hover) { this.hover = null; this.draw(); } });
     const $ = (id: string) => document.getElementById(id)!;
     $('map-go').addEventListener('click', () => { const c = this.card; this.pick(null); if (c) this.onTravel(c.x, c.z); });
+    $('map-pin').addEventListener('click', () => { const c = this.card; if (c) this.setPin(this.pinned(c) ? null : c); });
     $('map-x').addEventListener('click', () => this.pick(null));
   }
 
@@ -99,13 +100,31 @@ export class BigMap {
     for (const s of this.seen) { const q = Math.hypot(s.x - x, s.y - y); if (q < d) { d = q; best = s.p; } }
     return best;
   }
+  /** an ordinary spot on the map, or the marker if that is what was touched */
+  private spot(sx: number, sy: number): MapPlace {
+    const w = this.el.clientWidth, h = this.el.clientHeight, b = this.city.bounds;
+    const x = (this.cx + (sx - w / 2) / this.scale) * MAP_MPP + b.minX, z = (this.cz + (sy - h / 2) / this.scale) * MAP_MPP + b.minZ, q = this.pin;
+    // (the pin's head stands above the place it marks)
+    if (q && Math.abs(((q.x - x) / MAP_MPP) * this.scale) < 14 && Math.abs(((q.z - z) / MAP_MPP) * this.scale - 14) < 22) return { x: q.x, z: q.z, name: q.name, kind: 'spot' as MapKind, rank: 0 };
+    let near = '', d = 900;
+    for (const p of this.city.places) { const l = Math.hypot(p.x - x, p.z - z); if (l < d) { d = l; near = p.n; } }
+    return { x, z, name: near ? `Near ${near}` : 'This spot', kind: 'spot' as MapKind, rank: 0 };
+  }
+  private pinned(p: { x: number; z: number }) { return !!this.pin && Math.hypot(this.pin.x - p.x, this.pin.z - p.z) < 1; }
+  private setPin(p: MapPlace | null) {
+    this.pin = p && { x: p.x, z: p.z, name: p.name };
+    this.onPin(this.pin);
+    this.pick(null);
+  }
   private pick(p: MapPlace | null) {
     this.card = p;
     const el = document.getElementById('map-card')!;
     el.classList.toggle('show', !!p);
     if (p) {
       document.getElementById('map-name')!.textContent = p.name;
-      document.getElementById('map-kind')!.textContent = kindName(p.kind);
+      const spot = (p.kind as string) === 'spot', on = this.pinned(p), btn = document.getElementById('map-pin')!;
+      document.getElementById('map-kind')!.textContent = on ? 'Your marker' : spot ? '' : kindName(p.kind);
+      btn.textContent = on ? 'Remove marker' : 'Set marker'; btn.classList.toggle('off', on);
       document.getElementById('map-go')!.hidden = !this.land(p.x, p.z);
     }
     if (this.open) this.draw();
@@ -187,7 +206,7 @@ export class BigMap {
       taken.push([x, y, gap, gap]);
       if (x > -R && y > -R && x < w + R && y < h + R) this.seen.push({ p, x, y });
     };
-    if (this.card) put(this.card, true);
+    if (this.card && (this.card.kind as string) !== 'spot') put(this.card, true);
     for (const p of this.all) if (p.rank === 0 && p !== this.card) put(p);
 
     // the parts of the city, the only words on the map
@@ -220,7 +239,7 @@ export class BigMap {
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#3f434a';
       ctx.strokeText(n, x, y); ctx.fillText(n, x, y);
     }
-    if (this.goal) {
+    if (this.goal && !(this.pin && this.pinned(this.goal))) {
       const [sx, sy] = toScreen(this.goal.x, this.goal.z);
       ctx.beginPath(); ctx.arc(sx, sy, 15, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = '#ffc928'; ctx.stroke();
     }
@@ -229,6 +248,11 @@ export class BigMap {
       ctx.beginPath(); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx + 10, sy - 1); ctx.lineTo(sx + 6.5, sy - 1); ctx.lineTo(sx + 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy - 1); ctx.lineTo(sx - 10, sy - 1); ctx.closePath();
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2463a8'; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
     }
+    if (this.card && (this.card.kind as string) === 'spot' && !this.pinned(this.card)) {
+      const [x, y] = toScreen(this.card.x, this.card.z);
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,59,47,0.35)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ff3b2f'; ctx.stroke();
+    }
+    if (this.pin) { const [x, y] = toScreen(this.pin.x, this.pin.z); drawPin(ctx, x, y, 10); }
     // player
     const [px, py] = toScreen(this.player.x, this.player.z);
     ctx.save();

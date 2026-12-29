@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import type { CityData } from '../types';
 import type { Circle } from '../traffic/traffic';
+import { BUFFER, CARS, CLEAR, GAP, RailPath, TRAIN_LEN } from './line';
 import { TRAIN_CAR_LEN, TRAIN_CAR_W, TRAIN_DOORS, trainCar, vehicleMaterial } from '../traffic/models';
 
-const CARS = 4;
-const GAP = 0.7;
-const TRAIN_LEN = CARS * TRAIN_CAR_LEN + (CARS - 1) * GAP;
 const CRUISE = 13; // ~47 km/h through the city
 const ACC = 0.5;
 const DEC = 0.75;
@@ -13,41 +11,6 @@ const DWELL = 25;
 const TERMINUS_DWELL = 45;
 const OFF_MAP = 50; // seconds a train spends "beyond the map" before coming back
 const RAIL_Y = 0.2;
-
-/** A polyline with arc-length lookup; extrapolates past both ends so trains can slide off the map. */
-class RailPath {
-  x: number[] = []; z: number[] = []; cum: number[] = [0];
-  len = 0;
-  constructor(p: number[]) {
-    for (let i = 0; i < p.length; i += 2) { this.x.push(p[i]); this.z.push(p[i + 1]); }
-    for (let i = 1; i < this.x.length; i++) this.cum.push(this.cum[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]));
-    this.len = this.cum[this.cum.length - 1];
-  }
-  at(s: number, out: { x: number; z: number }) {
-    const n = this.x.length;
-    let i: number;
-    if (s <= 0) i = 1;
-    else if (s >= this.len) i = n - 1;
-    else { let lo = 1, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (this.cum[m] < s) lo = m + 1; else hi = m; } i = lo; }
-    const seg = this.cum[i] - this.cum[i - 1] || 1;
-    const t = (s - this.cum[i - 1]) / seg;
-    out.x = this.x[i - 1] + (this.x[i] - this.x[i - 1]) * t;
-    out.z = this.z[i - 1] + (this.z[i] - this.z[i - 1]) * t;
-    return out;
-  }
-  /** arc length of the closest point to (x, z) and the distance to it */
-  project(x: number, z: number) {
-    let best = { s: 0, d: Infinity };
-    for (let i = 1; i < this.x.length; i++) {
-      const ax = this.x[i - 1], az = this.z[i - 1], dx = this.x[i] - ax, dz = this.z[i] - az;
-      const l2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-      const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-      if (d < best.d) best = { s: this.cum[i - 1] + Math.sqrt(l2) * t, d };
-    }
-    return best;
-  }
-}
 
 interface Stop { s: number; name: string; terminus?: boolean }
 type State = 'dwell' | 'run' | 'away';
@@ -99,7 +62,7 @@ export class Trains {
         const pr = p.project(st.x, st.z);
         if (pr.d > 60) continue;
         if (/maradana/i.test(st.n)) {
-          if (ri === 1) out.push({ s: p.len - 3, name: st.n, terminus: true });
+          if (ri === 1) out.push({ s: p.len - BUFFER, name: st.n, terminus: true });
           continue;
         }
         // stop with the middle of the train at the station
@@ -133,7 +96,7 @@ export class Trains {
 
   private depart(t: Train, route: number, wait: number) {
     t.route = route;
-    t.s = route === 0 ? TRAIN_LEN + 2 : 0; // southbound starts in the Maradana platform, northbound at the map edge
+    t.s = route === 0 ? TRAIN_LEN + BUFFER : 0; // southbound starts in the Maradana platform (where it came in), northbound at the map edge
     t.speed = 0;
     t.next = 0;
     t.state = wait > 0 ? 'dwell' : 'run';
@@ -245,7 +208,10 @@ export class Trains {
         let want = CRUISE;
         const stop = stops[t.next];
         // a rider keeps the train at the map edge rather than vanishing with it
-        const endS = this.riding === t && t.route === 0 ? p.len - 2 : Infinity;
+        // (and nobody drives past the buffers at Maradana, or into the platform while another train stands in it)
+        const other = this.trains.find((q) => q !== t && q.state !== 'away' && (q.route === 0 ? q.s - TRAIN_LEN < CLEAR : t.route === 1 && q.route === 1 && q.s > t.s));
+        const signal = t.route === 1 && other && t.s < p.len - CLEAR - 14 ? (other.route === 1 ? Math.min(p.len - CLEAR - 15, Math.max(t.s, other.s - TRAIN_LEN - 60)) : p.len - CLEAR - 15) : Infinity;
+        const endS = Math.min(signal, t.route === 1 ? p.len - BUFFER : this.riding === t ? p.len - 2 : Infinity);
         const target = Math.min(stop ? stop.s : Infinity, endS);
         if (target < Infinity) want = Math.min(want, Math.sqrt(2 * DEC * Math.max(0, target - t.s)));
 
@@ -284,7 +250,7 @@ export class Trains {
           t.timer = stop.terminus ? TERMINUS_DWELL : DWELL;
           t.stopName = stop.name;
           t.next++;
-        } else if (endS < Infinity && t.s >= endS - 0.6 && t.speed < 0.4) {
+        } else if (t.route === 0 && endS < Infinity && t.s >= endS - 0.6 && t.speed < 0.4) {
           t.speed = 0;
           t.stopName = 'End of the map';
         }

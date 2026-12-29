@@ -81,7 +81,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #loc { position: absolute; left: 18px; top: 16px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#loc-road { font-size: 20px; font-weight: 700; }
 #loc-area { font-size: 14px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.08em; }
 #topright { position: absolute; right: 18px; top: 16px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
 #clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -117,6 +116,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #menu b { width: 16px; color: var(--accent); }
 #menu em { font-style: normal; flex: 1; }
 #menu small { font-size: 13px; opacity: 0.85; text-align: right; font-variant-numeric: tabular-nums; }
+#choice {
+  position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); display: none; text-align: center; z-index: 5;
+  background: rgba(16, 18, 22, 0.86); padding: 10px 14px 12px; border-radius: 14px; border-top: 3px solid #ff6b57;
+}
+#choice.show { display: block; }
+#choice h3 { margin: 0 0 8px; font-size: 16px; }
+#choice div { display: flex; gap: 8px; }
+#choice span { padding: 8px 14px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); font-size: 15px; white-space: nowrap; }
+#choice b { color: var(--accent); margin-right: 7px; }
+body.touch #choice { pointer-events: auto; bottom: auto; top: 104px; }
+body.touch #choice span { padding: 12px 18px; }
 body.touch #menu.show { pointer-events: auto; touch-action: pan-y; }
 body.touch #menu span[data-pick] { padding: 11px 10px; }
 #job-toast {
@@ -222,7 +232,10 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #map-card small { font-size: 13px; opacity: 0.8; }
 #map-card button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, 0.16); color: #fff; }
 #map-card button[hidden] { display: none; }
+#map-card #map-pin { background: #ff5a4a; color: #fff; }
+#map-card #map-pin.off { background: rgba(255, 255, 255, 0.16); }
 #map-card #map-go { background: #f2b33d; color: #16181c; }
+@media (max-width: 460px) { #map-card { flex-wrap: wrap; justify-content: center; } #map-card > div { flex: 1 0 100%; text-align: center; } }
 body.touch #bigmap:has(#map-card.show) #map-key { display: none; }
 
 @media (max-width: 700px) {
@@ -262,7 +275,6 @@ body.touch #start .panel { margin: 16px; padding: 22px; }
 body.touch #life { left: calc(12px + var(--l)); top: calc(119px + var(--t)); bottom: auto; width: 104px; font-size: 11px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
 body.touch #loc { left: calc(126px + var(--l)); top: calc(12px + var(--t)); max-width: 40vw; }
-body.touch #loc-road { font-size: 16px; }
 body.touch #loc-area { font-size: 11px; }
 body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
 body.touch #clock { font-size: 17px; }
@@ -306,7 +318,6 @@ body.touch:has(#lift.show) #job { visibility: hidden; }
 /* no room beside the street name on an upright phone */
 @media (orientation: portrait) and (max-width: 520px) { body.touch #found { display: none; } }
 /* messages go under the job card, not over it; both make room for the phone in his hand */
-body.touch #loc-road { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
 @media (orientation: portrait) { body.touch:has(#job.show) #job-toast { top: calc(200px + var(--t)); } }
 @media (orientation: landscape) {
@@ -478,3 +489,4 @@ body:has(#job.show) #banner { top: 36%; }
 @media (max-width: 1000px) { body:has(#job.show) #found { visibility: hidden; } }
 @media (max-height: 460px) { body.touch #start .logo, body.touch.playing .fingers { display: none; } body.touch #start .panel { padding: 12px 22px; } body.touch #start .sub { margin: 2px 0 10px; } #settings { margin-bottom: 4px; } }
 body.touch .fingers { margin-bottom: 14px; }
+#choice { background: rgb(22, 24, 28); z-index: 9; }

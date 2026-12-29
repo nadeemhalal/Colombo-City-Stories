@@ -101,7 +101,7 @@
     </div>
 
     <div id="hud">
-      <div id="loc"><div id="loc-road"></div><div id="loc-area"></div><div id="loc-height"></div></div>
+      <div id="loc"><div id="loc-area"></div><div id="loc-height"></div></div>
       <div id="topright"><div id="clock"></div><div id="found"></div><div id="money"></div><div id="phone-key"><b>P</b> phone<span id="phone-badge"></span></div><div id="fps"></div></div>
       <div id="banner"></div>
       <div id="job"><div id="job-title"></div><div id="job-info"></div><div id="job-bar"><i></i></div></div>
@@ -115,6 +115,7 @@
       <div id="prompt"><b>Enter</b> Get on the tuk-tuk</div>
       <div id="lift"></div>
       <div id="menu"></div>
+      <div id="choice"></div>
       <div id="talk"><div id="talk-name"></div><div id="talk-say" role="status"></div><div id="talk-replies"></div></div>
       <div id="crash"><span id="crash-text">You crashed</span></div>
       <div id="speed"><span id="speed-val">0</span><small>km/h</small><div class="drive-keys" id="drive-keys">W/S throttle · A/D steer · Space brake · Q horn · E get out</div><div id="gauges"><span id="g-fuel"><b>Fuel</b><i><u></u></i></span><span id="g-body"><b>Condition</b><i><u></u></i></span></div></div>
@@ -130,9 +131,9 @@
     <div id="bigmap">
       <canvas id="bigmap-canvas"></canvas>
       <button id="map-close" type="button">Close map</button>
-      <div class="hint">Point at an icon for its name · Click to fast travel · Drag to move · Wheel to zoom · M to close</div>
+      <div class="hint">Click anywhere to set a marker or travel there · Right-click for a quick marker · Drag to move · Wheel to zoom · M to close</div>
       <details id="map-key"><summary>Map key</summary><div id="map-key-list"></div></details>
-      <div id="map-card"><div><b id="map-name"></b><small id="map-kind"></small></div><button id="map-go" type="button">Go here</button><button id="map-x" type="button" aria-label="Close">✕</button></div>
+      <div id="map-card"><div><b id="map-name"></b><small id="map-kind"></small></div><button id="map-pin" type="button">Set marker</button><button id="map-go" type="button">Travel here</button><button id="map-x" type="button" aria-label="Close">✕</button></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

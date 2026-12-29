@@ -91,6 +91,8 @@ export class Vehicle {
   readonly h: Handling;
   /** taken from traffic (rather than one of the hand-placed tuk-tuks) */
   taken = false;
+  /** somebody else is at the wheel (see chase.ts) */
+  manned = false;
   /** a two-wheeler on its side after a hard crash: sliding, then lying there until someone picks it up */
   fallen = false;
   /** 1 as new .. 0 broken down */
@@ -271,7 +273,7 @@ export class Vehicle {
   }
 
   /** returns impact strength (0 = none) for sound/feedback */
-  drive(dt: number, input: Input, collision: Collision, mask: LandMask, obstacles: Circle[]): number {
+  drive(dt: number, input: Pick<Input, 'isDown'> & { axis(): { f: number; r: number } }, collision: Collision, mask: LandMask, obstacles: Circle[]): number {
     const { wheelbase, maxFwd, maxRev, accel, brake, half: HALF, r: R } = this.h;
     const axis = input.axis(), r = axis.r, dead = this.dead;
     // nothing happens when you press the pedal of a dead one, but the brakes work

@@ -5,6 +5,7 @@ import type { Box, Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import type { Sight } from '../world/sight';
+import { GET, floor, lying, reel, reeling, steady } from './blows';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
 import { dress, kidLook, looks, soloLook, visitorKid, type Kind, type Look } from './looks';
 
@@ -34,6 +35,15 @@ export interface Ped {
   scale: number;
   /** knocked down: seconds left on the ground, fall progress 0..1, slide velocity */
   downT: number; fall: number; vx: number; vz: number;
+  /** how a blow is taken, worked out in blows.ts: turned about their own length, the turn they come to rest at,
+   * seconds since they went down, height off the ground and speed up, how far the hips are from the feet along it */
+  roll: number; rest: number; spin: number; fallT: number; yo: number; vy: number; along: number; rise: number; landed: boolean; lieArms: number;
+  /** reeling from a punch: seconds left, of how many, and whether it was the face; punches taken lately, and seconds since */
+  stunT: number; stun0: number; stunHead: boolean; hits: number; hitT: number;
+  /** what they do about it: hit back, or beg; for how long; how far through a punch; and until the next one */
+  act: '' | 'fight' | 'beg'; actT: number; jab: number; jabT: number; jabL: boolean;
+  /** what they are like, 0 (hits back) to 1 (runs); seconds they still limp */
+  mood: number; limpT: number;
   /** health, 1 to 0; `hurt`: too badly hurt to get up, for how long, and seconds they have been looked at by a paramedic */
   hp: number; hurt: boolean; hurtT: number; care: number;
   /** seconds the bar over their head is still shown; `calm`: they don't run off once they are up */
@@ -91,6 +101,8 @@ export interface Actor {
   safe: boolean;
   /** hands held behind, head down */
   held: boolean;
+  /** hands up */
+  beg?: boolean;
   /** can be spoken to */
   chat?: boolean;
   ped: Ped;
@@ -188,7 +200,7 @@ export class Pedestrians {
   /** change somebody's clothes, to one of the looks known from the start */
   redress: (p: Ped, l: Look) => void = () => {};
 
-  constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = [], cast: { id: string; look: Look }[] = []) {
+  constructor(city: CityData, private collision: Collision, start: THREE.Vector3, posts: Post[] = [], cast: { id: string; look: Look }[] = [], private dry: (x: number, z: number) => boolean = () => true) {
     this.group.name = 'pedestrians';
     this.graph = new RoadGraph(city, { classes: WALK_CLASSES, ignoreOneway: true });
     // ---- who is out: families, tourist couples, groups of friends, school children, older couples,
@@ -248,7 +260,7 @@ export class Pedestrians {
       g.forEach((m, j) => {
         const mesh = m.kid ? 1 : 0;
         const ped: Ped = { mx: 0, mz: 0, lx: 0, lz: 0, dodge: 0, heldT: 0, tuckT: 0, chat: -1, chatT: 0, metT: rand() * 40, watchT: 0, wx: 0, wz: 0, busT: 0, busC: rand() * 30, waiter: false, spot: null, way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
-          phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, hp: 1, hurt: false, hurtT: 0, care: 0, barT: 0, calm: false, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
+          phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, roll: 0, rest: 0, spin: 0, fallT: 0, yo: 0, vy: 0, along: 0, rise: 0, landed: false, lieArms: 51.95, stunT: 0, stun0: 1, stunHead: false, hits: 0, hitT: 0, act: '', actT: 0, jab: 0, jabT: 0, jabL: false, mood: rand(), limpT: 0, hp: 1, hurt: false, hurtT: 0, care: 0, barT: 0, calm: false, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
           gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school), kind: m.look.kind, fem: m.look.fem > 0, talk: false, post: null, actor: null };
         if (j > 0) this.peds[leaderIdx].followers.push(this.peds.length);
@@ -384,13 +396,15 @@ export class Pedestrians {
     let bad = this.badSides.get(key);
     if (bad === undefined) {
       const e = this.graph.edges[edge], n = this.graph.nodes[e.a], off = this.kerbside(edge, side);
-      let hits = 0, all = 0;
+      // (everybody walks at street level: under a raised road there may be water, or a wall)
+      let hits = e.up ? 99 : 0, all = 0, wet = 0;
       for (let s = Math.min(6, e.len / 2); s <= Math.max(e.len - 6, e.len / 2); s += 3) {
         const x = n.x + e.dx * s + e.dz * off, z = n.z + e.dz * s - e.dx * off;
         all++;
+        if (!this.dry(x, z)) wet++;
         if (this.roadAt(x, z, e) || this.onMedian(e, n.x + e.dx * s, n.z + e.dz * s, side)) hits++;
       }
-      bad = hits > all * 0.35;
+      bad = hits > all * 0.35 || wet > 0;
       this.badSides.set(key, bad);
     }
     return bad;
@@ -656,42 +670,84 @@ export class Pedestrians {
     p.hurt = true; p.hurtT = p.care = 0;
     this.onHurt?.(p);
   }
-  private well(p: Ped) { p.hp = 1; p.hurt = p.calm = false; p.hurtT = p.care = p.barT = 0; }
+  private well(p: Ped) { steady(p); p.act = ''; p.hits = p.limpT = p.rise = p.downT = 0; p.hp = 1; p.hurt = p.calm = false; p.hurtT = p.care = p.barT = 0; }
+  /** on their feet, and nothing wrong with them */
+  fresh(p: Ped) { this.well(p); }
   /** looked after: they can get up again */
-  revive(p: Ped) { p.hurt = false; p.hp = Math.max(p.hp, 0.75); p.downT = 1.7; p.calm = true; p.barT = 5; }
+  revive(p: Ped) { p.hurt = false; p.hp = Math.max(p.hp, 0.75); p.downT = GET + 0.2; p.calm = true; p.barT = 5; p.limpT = 12; }
   /** people whose health is worth showing: just hit, or lying hurt */
   ailing(x: number, z: number, r: number): Ped[] { return this.peds.filter((p) => p.edge >= 0 && (p.barT > 0 || p.hurt) && Math.hypot(p.x - x, p.z - z) < r); }
 
-  /** knocked down: slide to a stop, lie there, get up */
-  private lie(p: Ped, dt: number) {
+  /** pushed along, but not into walls or water */
+  private slide(p: Ped, dt: number) {
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
-    if (!this.collision.pointBlocked(nx, 0.5, nz)) { p.x = nx; p.z = nz; } else { p.vx *= -0.3; p.vz *= -0.3; }
+    if (!this.collision.pointBlocked(nx, 0.5, nz) && this.dry(nx, nz)) { p.x = nx; p.z = nz; } else { p.vx *= -0.3; p.vz *= -0.3; }
     this.roundVehicles(p, dt);
-    const f = Math.exp(-5 * dt);
+    const f = Math.exp((p.yo > 0.05 ? -0.6 : -4.5) * dt);
     p.vx *= f; p.vz *= f;
-    p.downT -= dt;
-    // can't get up without help
-    if (p.hurt) { p.hurtT += dt; p.downT = Math.max(p.downT, 2.4); }
-    // lie there, sit up (hands to knees), then rise onto the feet with the body kept upright and
-    // leaning forward to push off, instead of swinging up stiff from the heels
-    const A = Math.PI / 2 - 0.08, SIT = 1.7, RISE = 0.85;
-    const sm = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    if (p.downT > SIT) {
-      p.fall = Math.min(1, p.fall + dt * 4);
-      p.bend = 0;
-      p.reach = 0.5 * p.fall;
-    } else if (p.downT > RISE) {
-      const k = sm((SIT - p.downT) / (SIT - RISE));
-      p.fall = 1;
-      p.bend = k * (A + 0.35);
-      p.reach = 0.5 + 0.7 * k;
-    } else {
-      const k = sm(1 - p.downT / RISE);
-      p.fall = 1 - k;
-      const e = p.fall * p.fall * (3 - 2 * p.fall);
-      p.bend = e * A + 0.35 * (1 - k) + 0.25 * Math.sin(Math.PI * k);
-      p.reach = 1.2 * (1 - k);
+  }
+  /** knocked down: slide to a stop, lie there, get up. True once they are back on their feet */
+  private lie(p: Ped, dt: number): boolean { this.slide(p, dt); return lying(p, dt, this.time); }
+
+  /** back on their feet after a blow: hit back, beg, or get away */
+  private react(p: Ped, player: THREE.Vector3) {
+    const near = player.y < 2 && Math.hypot(p.x - player.x, p.z - player.z) < 18;
+    if (near && !p.kid && p.hp > 0.3 && (p.kind === 'police' || p.act === 'fight' || p.mood < (p.fem ? 0.12 : 0.42))) { this.provoke(p); return; }
+    p.act = '';
+    if (near && !p.kid && p.mood > 0.78) { p.act = 'beg'; p.actT = 2.6 + rand() * 1.5; return; }
+    this.leave(p, player);
+  }
+  /** off along the pavements, away from the player */
+  private leave(p: Ped, player: THREE.Vector3) {
+    p.act = ''; p.bend = p.reach = 0;
+    if (this.reattach(p, player.x, player.z)) { p.runT = 6 + rand() * 4; return; }
+    const ax = p.x - player.x, az = p.z - player.z, d = Math.hypot(ax, az) || 1;
+    p.fx = (ax / d) * 4.2; p.fz = (az / d) * 4.2; p.fleeT = 2;
+  }
+  /** standing up to the player, or backing off with their hands up */
+  private stand(p: Ped, dt: number, player: THREE.Vector3, playerR: number, threat: Threat | null) {
+    const dx = player.x - p.x, dz = player.z - p.z, d = Math.hypot(dx, dz) || 1, ox = p.x, oz = p.z, gap = d - Math.max(0, playerR) - R;
+    p.actT -= dt;
+    const gone = player.y > 2 || d > 20 || (threat && Math.abs(threat.speed) > 5);
+    if (gone) p.actT -= dt * 3;
+    if (p.actT <= 0 || (p.act === 'fight' && p.hp < 0.28)) {
+      const hurt = p.hp < 0.28 || p.act === 'beg';
+      p.act = ''; p.bend = p.reach = 0; p.jab = 0;
+      if (hurt) this.leave(p, player); else if (!this.reattach(p, player.x, player.z)) p.edge = -1;
+      return;
     }
+    this.face(p, Math.atan2(dx, dz), 9 * dt);
+    if (p.act === 'beg') {
+      p.reach = 60 + 0.98 * Math.min(1, (p.actT < 0.4 ? p.actT / 0.4 : 1)); p.bend = 0.12;
+      const nx = p.x - (dx / d) * 0.9 * dt, nz = p.z - (dz / d) * 0.9 * dt;
+      if (d < 4 && !this.collision.pointBlocked(nx, 0.5, nz) && this.dry(nx, nz)) { p.x = nx; p.z = nz; }
+    } else {
+      if (gap > 0.62) {
+        const v = gap > 2.5 ? 3.9 : 1.9, nx = p.x + (dx / d) * v * dt, nz = p.z + (dz / d) * v * dt;
+        if (this.dry(nx, nz)) { p.x = nx; p.z = nz; }
+      } else if (p.jab <= 0) {
+        // shuffling about, looking for an opening
+        const w = Math.sin(this.time * 1.3 + p.mood * 40) * 0.5 * dt;
+        p.x += (dz / d) * w; p.z -= (dx / d) * w;
+        if ((p.jabT -= dt) <= 0) { p.jab = 0.001; p.jabL = !p.jabL; p.jabT = 0.75 + rand() * 1.1; }
+      }
+      if (p.jab > 0) {
+        const was = p.jab;
+        p.jab += dt / 0.46;
+        if (was < 0.5 && p.jab >= 0.5 && gap < 0.95) this.onJab?.(p);
+        if (p.jab >= 1) p.jab = 0;
+      }
+      p.reach = gap > 3.5 ? 0 : 40 + (p.jabL ? 1 : 0) + Math.min(0.99, p.jab);
+      p.bend = gap > 3.5 ? 0.12 : 0.1 + 0.16 * Math.sin(Math.PI * p.jab);
+    }
+    this.collision.resolve(p, R, 0.2);
+    this.roundVehicles(p, dt);
+    const min = Math.max(0, playerR) + R + 0.18, ex = p.x - player.x, ez = p.z - player.z, l = Math.hypot(ex, ez);
+    if (l < min && l > 1e-3) { p.x = player.x + (ex / l) * min; p.z = player.z + (ez / l) * min; }
+    const v = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3);
+    p.amp += ((v > 0.15 ? Math.min(1.1, 0.35 + v * 0.22) : 0) - p.amp) * Math.min(1, 8 * dt);
+    p.phase += dt * (v > 0.15 ? 2.4 + v * 2.6 : 0) * (p.act === 'beg' ? -1 : 1);
+    p.lx = p.x; p.lz = p.z;
   }
 
   /** people on the road, as something for the traffic to brake for: where they'll be in a moment */
@@ -793,7 +849,7 @@ export class Pedestrians {
       this.target(p, t);
       const d = Math.hypot(t.x - around.x, t.z - around.z);
       if (d < minD || d > maxD) continue;
-      if (this.onRoad(id, p.side) || this.roadAt(t.x, t.z) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
+      if (this.onRoad(id, p.side) || !this.dry(t.x, t.z) || this.roadAt(t.x, t.z) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
       if (hide && this.sight?.sees(t.x, t.z, p.followers.length ? 1.6 : 0.8, FAR)) continue;
       this.well(p); for (const f of p.followers) this.well(this.peds[f]);
       p.x = p.lx = t.x; p.z = p.lz = t.z; p.mx = p.mz = p.dodge = p.chatT = p.watchT = p.busT = 0;
@@ -866,7 +922,7 @@ export class Pedestrians {
    * Put someone at (x,z), e.g. a driver the player pulled out of their vehicle, running away from
    * (fromX,fromZ). Reuses the person furthest from there. They join the nearest pavement afterwards.
    */
-  dropAt(x: number, z: number, fromX: number, fromZ: number) {
+  dropAt(x: number, z: number, fromX: number, fromZ: number): Ped | null {
     let best: Ped | null = null, bd = -1;
     for (const p of this.peds) {
       if (p.downT > 0 || p.gid >= 0 || p.fare || p.kind === 'police') continue;
@@ -874,25 +930,36 @@ export class Pedestrians {
       const d = p.edge < 0 ? 1e6 : Math.hypot(p.x - x, p.z - z);
       if (d > bd && (d === 1e6 || !this.sight?.sees(p.x, p.z, 0.8, FAR))) { bd = d; best = p; }
     }
-    if (!best) return;
+    if (!best) return null;
     const p = best;
     this.well(p);
-    p.x = x; p.z = z;
+    p.x = p.lx = x; p.z = p.lz = z;
     p.heading = Math.atan2(x - fromX, z - fromZ);
     p.fleeT = 0; p.idleT = 0; p.downT = 0; p.fall = 0; p.bend = 0; p.reach = 0;
-    if (!this.reattach(p, fromX, fromZ)) { p.edge = -1; return; }
+    if (!this.reattach(p, fromX, fromZ)) { p.edge = -1; return null; }
     p.runT = 7;
+    return p;
   }
+  /** they go for the player */
+  provoke(p: Ped, secs = 16) {
+    if (p.kid) return;
+    p.runT = p.idleT = p.fleeT = p.watchT = p.chatT = 0;
+    this.forget(p);
+    if (p.leader >= 0) p.detached = true;
+    p.act = 'fight'; p.actT = secs; p.jab = 0; p.jabT = 0.5 + rand() * 0.5;
+  }
+  /** shaken: holding their head, or looking at the damage, before they walk off */
+  daze(p: Ped, x: number, z: number) { p.runT = 0; p.watchT = 9 + rand() * 8; p.wx = x; p.wz = z; p.limpT = 7; }
 
   /** put somebody at (x, z) who has just been knocked off a bike: they slide, lie there, get up and leave */
-  throwAt(x: number, z: number, vx: number, vz: number, force: number) {
-    this.dropAt(x, z, x - vx, z - vz);
-    const p = this.peds.find((q) => q.edge >= 0 && q.x === x && q.z === z && q.runT === 7);
-    if (!p) return;
+  throwAt(x: number, z: number, vx: number, vz: number, force: number): Ped | null {
+    const p = this.dropAt(x, z, x - vx, z - vz);
+    if (!p) return null;
     p.runT = 0; p.vx = vx; p.vz = vz;
-    p.downT = 3 + Math.min(4, force * 0.3); p.fall = 0.25;
-    this.wound(p, force * 0.9);
     p.heading = Math.atan2(-vx, -vz);
+    floor(p, p.heading + (rand() - 0.5) * 2, 1.5 + Math.min(4, force * 0.3), Math.min(3.6, force * 0.26));
+    this.wound(p, force * 0.9);
+    return p;
   }
 
   /**
@@ -1092,9 +1159,18 @@ export class Pedestrians {
    */
   /** the kind of person last hit (police before anybody else) */
   struck: Kind | null = null;
-  hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number): number {
+  /** whoever the last hit put on the ground */
+  floored: Ped | null = null;
+  /** they were all going for him themselves */
+  fair = false;
+  /** how many are about */
+  about(x: number, z: number, r: number) { let n = 0; for (const p of this.peds) if (p.edge >= 0 && !p.actor && Math.hypot(p.x - x, p.z - z) < r) n++; return n; }
+  /** somebody has landed a punch on the player */
+  onJab: ((p: Ped) => void) | null = null;
+  /** fist: a punch. It takes three to put somebody down */
+  hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number, fist = false): number {
     let n = 0;
-    this.struck = null;
+    this.struck = null; this.floored = null; this.fair = true;
     for (const p of this.peds) {
       if (p.edge < 0 || p.downT > 0 || p.post || p.waiter || p.actor?.safe) continue;
       const dx = p.x - x, dz = p.z - z;
@@ -1102,20 +1178,35 @@ export class Pedestrians {
       let ax = p.x - fromX, az = p.z - fromZ;
       const d = Math.hypot(ax, az) || 1;
       ax /= d; az /= d;
-      p.vx = ax * force; p.vz = az * force;
-      p.downT = 3 + Math.min(4, force * 0.4) + rand() * 1.5;
-      p.fall = 0;
-      p.heading = Math.atan2(-ax, -az); // falls on their back, facing the hit
-      p.fleeT = 0; p.idleT = 0; p.amp = 0;
+      p.fleeT = p.idleT = p.runT = p.watchT = p.chatT = p.busT = p.fare = 0;
+      this.forget(p);
       if (p.leader >= 0) p.detached = true;
-      this.wound(p, force);
+      if (p.act !== 'fight' && !(p.hitT < 6 && p.mood < 0.42)) this.fair = false;
+      p.hits = p.hitT > 11 ? 1 : p.hits + 1; p.hitT = 0;
+      if (fist && p.hits < 3) {
+        reel(p, ax, az, p.hits === 1, p.hits - 1);
+        // turned by the blow
+        p.heading += (p.hits === 1 ? 0.3 : -0.2) * (rand() < 0.5 ? 1 : -1);
+        this.wound(p, force);
+        if (p.hurt) { const was = p.heading; p.heading = Math.atan2(-ax, -az); floor(p, was, 2, 0); }
+      } else {
+        const was = p.heading;
+        if (fist) force = 2.2;
+        p.vx = ax * force; p.vz = az * force;
+        p.heading = Math.atan2(-ax, -az);
+        floor(p, was, (fist ? 1.6 : 1 + Math.min(3.5, force * 0.3)) + rand() * 1.8, fist ? 0 : force > 6 ? Math.min(4.6, force * 0.3) : 0.8);
+        this.wound(p, fist ? 3 : force);
+        this.floored = p; p.hits = 0;
+      }
       this.struck = this.struck === 'police' ? 'police' : p.kind;
       // whoever they were with scatters too
       if (p.gid >= 0) {
         for (const q of this.peds) {
           if (q === p || q.gid !== p.gid || q.edge < 0 || q.downT > 0) continue;
           if (q.leader >= 0) q.detached = true;
-          if (this.reattach(q, fromX, fromZ)) { q.runT = 5 + rand() * 3; q.idleT = 0; }
+          // or one of them steps in
+          if (fist && !q.kid && !q.fem && q.mood < 0.4 && !q.act) this.provoke(q);
+          else if (!q.act && this.reattach(q, fromX, fromZ)) { q.runT = 5 + rand() * 3; q.idleT = 0; }
         }
       }
       n++;
@@ -1146,6 +1237,7 @@ export class Pedestrians {
     });
 
     for (const p of this.peds) {
+      p.hitT += dt;
       if (p.barT > 0) p.barT -= dt;
       if (p.hp < 1 && !p.hurt && p.downT <= 0) p.hp = Math.min(1, p.hp + dt * 0.006);
     }
@@ -1160,9 +1252,10 @@ export class Pedestrians {
       p.metT -= dt; p.tuckT -= dt; p.busC -= dt;
       if (p.actor) {
         const a = p.actor;
-        if (!a.on) { p.edge = -1; p.downT = p.fall = 0; if (p.hp < 1) this.well(p); return; }
+        if (!a.on) { p.edge = -1; if (p.downT || p.hp < 1 || p.stunT) this.well(p); return; }
         p.edge = 0;
-        if (p.downT > 0) { this.lie(p, dt); if (p.downT <= 0) p.fall = p.bend = p.reach = 0; return; }
+        if (p.downT > 0) { this.lie(p, dt); return; }
+        if (p.stunT > 0) { this.slide(p, dt); reeling(p, dt); return; }
         const ox = p.x, oz = p.z, left = Math.hypot(a.tx - p.x, a.tz - p.z);
         if (left > 0.15) {
           this.step(p, a.tx, a.tz, a.speed, dt);
@@ -1172,7 +1265,7 @@ export class Pedestrians {
         p.amp += ((v > 0.1 ? Math.min(1.1, 0.35 + v * 0.22) : 0) - p.amp) * Math.min(1, 8 * dt);
         p.phase += dt * (v > 0.1 ? 2.4 + v * 2.6 : 0);
         p.bend = a.held ? 0.32 : 0;
-        p.reach = a.held ? 0 : p.talk ? Math.max(0, 0.25 * Math.sin(this.time * 2.3 + i)) : 0;
+        p.reach = a.beg ? 60.98 : a.held ? 0 : p.talk ? Math.max(0, 0.25 * Math.sin(this.time * 2.3 + i)) : 0;
         return;
       }
       if (p.post) {
@@ -1187,6 +1280,8 @@ export class Pedestrians {
         return;
       }
       p.talk = false;
+      if (p.stunT > 0 && p.downT <= 0 && p.edge >= 0) { this.slide(p, dt); if (!reeling(p, dt)) this.react(p, player); return; }
+      if (p.act && p.downT <= 0 && p.edge >= 0) { this.stand(p, dt, player, playerR, threat); return; }
       if (p.fare) p.fare = 0; // knocked down or gone: the fare is off
       const h = this.hour;
       const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active && (p.school ? h >= 6.5 && h < 17 : !p.kid || (h >= 6.5 && h < 21));
@@ -1211,16 +1306,11 @@ export class Pedestrians {
       // knocked down: slide to a stop, lie there, get up and run from the player
       if (p.downT > 0) {
         this.lie(p, dt);
-        if (p.hurt && p.hurtT > 150 && !this.sight?.sees(p.x, p.z, 0.9, FAR)) { p.edge = -1; p.downT = p.fall = 0; this.well(p); return; }
+        if (p.hurt && p.hurtT > 150 && !this.sight?.sees(p.x, p.z, 0.9, FAR)) { p.edge = -1; this.well(p); return; }
         if (p.downT <= 0) {
-          p.fall = 0; p.bend = 0; p.reach = 0;
           if (p.calm && this.reattach(p, p.x, p.z)) { p.calm = false; p.idleT = 5; return; }
-          // run off along the pavements, away from the player
-          if (this.reattach(p, player.x, player.z)) p.runT = 6 + rand() * 3;
-          else {
-            const ax = p.x - player.x, az = p.z - player.z, d = Math.hypot(ax, az) || 1;
-            p.fx = (ax / d) * 4.2; p.fz = (az / d) * 4.2; p.fleeT = 2;
-          }
+          p.limpT = 9 + rand() * 6;
+          this.react(p, player);
         }
         return;
       }
@@ -1243,7 +1333,7 @@ export class Pedestrians {
       if (p.fleeT > 0) {
         p.fleeT -= dt;
         const nx = p.x + p.fx * dt, nz = p.z + p.fz * dt;
-        if (!this.collision.pointBlocked(nx, 0.5, nz)) { p.x = nx; p.z = nz; }
+        if (!this.collision.pointBlocked(nx, 0.5, nz) && this.dry(nx, nz)) { p.x = nx; p.z = nz; }
         let dh = Math.atan2(p.fx, p.fz) - p.heading;
         dh = Math.atan2(Math.sin(dh), Math.cos(dh));
         p.heading += dh * Math.min(1, 10 * dt);
@@ -1292,6 +1382,7 @@ export class Pedestrians {
         }
         if (running) p.runT -= dt;
         let sp = blocked && !running ? 0 : running ? 4.0 * Math.min(1, 0.4 + p.runT) : p.speed;
+        if (p.limpT > 0) sp *= running ? 0.58 : 0.7;
         const ox = p.x, oz = p.z;
         // a vehicle driving past right in front: let it go by
         if (p.crossing && sp > 0 && traffic?.passing(p.x + hx * 0.8, p.z + hz * 0.8)) sp = 0;
@@ -1344,12 +1435,13 @@ export class Pedestrians {
               let bestE = -1, bestD = -1;
               for (let k = 0; k < 3; k++) {
                 const c = g.next(p.edge, rand);
-                if (c < 0) continue;
+                if (c < 0 || (this.onRoad(c, p.side) && this.onRoad(c, -p.side))) continue;
                 const nb = g.nodes[g.edges[c].b], dd = Math.hypot(nb.x - player.x, nb.z - player.z);
                 if (dd > bestD) { bestD = dd; bestE = c; }
               }
               if (bestE < 0) { p.s = g.edges[p.edge].len; p.runT = 0; break; }
               p.edge = bestE;
+              if (this.onRoad(bestE, p.side) && !this.onRoad(bestE, -p.side)) p.side = -p.side;
             }
             if (p.edge < 0) return;
           } else {
@@ -1430,6 +1522,14 @@ export class Pedestrians {
       }
       p.lx = p.x; p.lz = p.z;
 
+      // hurt: bent over it, a hand on the ribs
+      if (p.limpT > 0) {
+        p.limpT -= dt;
+        const k = Math.min(1, p.limpT / 1.5);
+        p.bend = 0.24 * k; p.reach = p.watchT > 0 ? 52 + 0.95 * k : 53 + 0.95 * k;
+        if (p.limpT <= 0) p.bend = p.reach = 0;
+      }
+
       // walk cycle
       const targetAmp = moving > 0.1 ? Math.min(1.1, 0.35 + moving * 0.22) : 0;
       p.amp += (targetAmp - p.amp) * Math.min(1, 8 * dt);
@@ -1456,11 +1556,11 @@ export class Pedestrians {
       {
         this.q.setFromAxisAngle(this.up, p.heading);
         let y = p.fare === 2 || p.spot ? p.sy : PAVE_Y;
-        if (p.fall > 0) {
-          // tip over backwards about the feet, eased
-          const e = p.fall * p.fall * (3 - 2 * p.fall);
-          this.q.multiply(this.qf.setFromAxisAngle(this.xAxis, -e * (Math.PI / 2 - 0.08)));
-          y += e * 0.12;
+        if (p.downT > 0) {
+          // tipped over backwards about the feet, and turned about their own length (see blows.ts)
+          this.q.multiply(this.qf.setFromAxisAngle(this.xAxis, -p.fall * (Math.PI / 2 - 0.08)));
+          if (p.roll) this.q.multiply(this.qf.setFromAxisAngle(this.up, p.roll));
+          y += p.rise;
         }
         this.m4.compose(this.v.set(p.x, y, p.z), this.q, this.sc.set(p.scale * p.girth, p.scale, p.scale * p.girth));
       }

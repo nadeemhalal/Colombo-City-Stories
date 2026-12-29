@@ -36,6 +36,16 @@ export interface MapPlace { x: number; z: number; name: string; kind: MapKind; /
 
 const sprites = new Map<string, HTMLCanvasElement>();
 /** the round sign for a kind of place, R across the middle to the edge, in screen pixels */
+/** the player's own marker, its point at (x, y) */
+export function drawPin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.beginPath();
+  ctx.arc(x, y - r * 2, r, Math.PI * 0.85, Math.PI * 2.15);
+  ctx.quadraticCurveTo(x + r * 0.35, y - r * 0.9, x, y);
+  ctx.quadraticCurveTo(x - r * 0.35, y - r * 0.9, x + Math.cos(Math.PI * 0.85) * r, y - r * 2 + Math.sin(Math.PI * 0.85) * r);
+  ctx.closePath();
+  ctx.fillStyle = '#ff3b2f'; ctx.fill(); ctx.lineWidth = Math.max(1.4, r * 0.2); ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y - r * 2, r * 0.38, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+}
 export function sprite(kind: MapKind, R: number, dpr: number) {
   const key = `${kind}${R}${dpr}`;
   let c = sprites.get(key);

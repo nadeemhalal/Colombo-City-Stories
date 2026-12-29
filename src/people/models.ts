@@ -112,7 +112,9 @@ const f = (v: number) => v.toFixed(3);
 const INJECT_DECL = /* glsl */ `
 attribute vec4 aPart;
 attribute float aWhen;
-attribute vec4 aAnim; // phase, swing amplitude, upper-body bend, arm reach (10 + t: waving down a ride; 20: seated; 30: filming themselves)
+attribute vec4 aAnim; // phase, swing amplitude, upper-body bend, arm reach (10 + t: waving down a ride; 20: seated; 30: filming themselves;
+// 40 + t: fists up, t a punch with the right, 1 + t with the left; 50 + how much: hands to the face, 51 stomach, 52 one to the head,
+// 53 one to the ribs, walking; 60 + how much: hands up). A swing below 0 folds the legs by so much, the phase then being how far they are on one knee
 attribute vec4 aOpt;  // styles: lower, top, hair, head
 attribute vec4 aColA; // palette: skin, top, lower, hair
 attribute vec4 aColB; // palette: accent, shoes; figure (0 man, 0.5 girl, 1 woman); stoop
@@ -126,6 +128,7 @@ void pRot(inout vec3 p, inout vec3 n, vec2 at, float a) {
   n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c);
 }
 const vec2 HIP = vec2(${f(HIP_Y)}, -0.03), KNEE = vec2(${f(KNEE_Y)}, -0.03), SHOULDER = vec2(${f(SHOULDER_Y)}, -0.055), ELBOW = vec2(${f(ELBOW_Y)}, -0.06), NECK = vec2(${f(NECK_Y)}, -0.03);
+const float THIGH = ${f(HIP_Y - KNEE_Y)}, SHIN = ${f(KNEE_Y)};
 void pose(inout vec3 p, inout vec3 n) {
   float grp = floor(aWhen / 4096.0), msk = mod(aWhen, 4096.0);
   bool fem = aColB.z > 0.25;
@@ -134,7 +137,7 @@ void pose(inout vec3 p, inout vec3 n) {
     if (grp < 4.5) show = pBit(msk, grp < 1.5 ? aOpt.x : grp < 2.5 ? aOpt.y : grp < 3.5 ? aOpt.z : aOpt.w);
     else if (grp < 6.5) { show = mod(floor(aAcc / msk), 2.0); if (grp > 5.5) show = 1.0 - show; }
     else show = (mod(msk, 4.0) > 1.5) == fem && !(msk > 3.5 && aOpt.z > 8.5 && aOpt.z < 9.5) ? 1.0 : 0.0;
-    if (grp > 4.5 && grp < 5.5 && msk == 16.0 && aAnim.w > 19.5 && aAnim.w < 25.0) show = 0.0; // umbrella folded away in a tuk-tuk
+    if (grp > 4.5 && grp < 5.5 && ((msk == 16.0 && aAnim.w > 19.5 && aAnim.w < 25.0) || ((msk == 16.0 || msk == 8.0) && (aAnim.w > 39.5 || aAnim.y < 0.0)))) show = 0.0; // umbrella folded away in a tuk-tuk; dropped in a fight
     if (show < 0.5) { p = vec3(0.0); return; }
   }
   float limb = aPart.y, w = aPart.z / 255.0, k = aPart.w / 255.0;
@@ -163,8 +166,9 @@ void pose(inout vec3 p, inout vec3 n) {
     p.x *= 1.0 + w * 0.16 * (rnd.z - 0.5) * (1.0 - smoothstep(1.5, 1.62, p.y));
   }
 
-  float ph = aAnim.x, amp = aAnim.y, sw = sin(ph) * amp;
-  bool sit = aAnim.w > 19.5 && aAnim.w < 25.0, film = aAnim.w > 25.0;
+  float fold = max(0.0, -aAnim.y), one = fold > 0.0 ? clamp(aAnim.x, 0.0, 1.0) : 0.0;
+  float ph = aAnim.x, amp = max(0.0, aAnim.y), sw = sin(ph) * amp, sunk = THIGH * (1.0 - cos(fold));
+  bool sit = aAnim.w > 19.5 && aAnim.w < 25.0, film = aAnim.w > 25.0 && aAnim.w < 35.0;
   float longSkirt = (aOpt.x > 1.5 && aOpt.x < 3.5) || aOpt.x > 4.5 ? 1.0 : 0.0;
   // matched to how fast people move, so that feet don't slide; shorter steps in a sarong or long skirt
   float stride = longSkirt > 0.5 ? 0.5 : 0.68;
@@ -173,6 +177,11 @@ void pose(inout vec3 p, inout vec3 n) {
       // seated: thighs forward, shins down; skirts and shirt hems fold onto the lap
       pRot(p, n, KNEE, 1.5 * k);
       pRot(p, n, HIP, -1.5 * w);
+    } else if (fold > 0.0) {
+      // on the way down or up: thighs forward, shins in line with the body; or one knee on the ground
+      float back = limb > 1.5 && leg ? one : 0.0;
+      if (leg) pRot(p, n, KNEE, mix(fold, acos(clamp(1.0 - sunk / SHIN, -1.0, 1.0)), back) * k);
+      pRot(p, n, HIP, -fold * (skirt ? 1.0 - 0.4 * one : mix(1.0, 0.05, back)) * w);
     } else {
       float dir = skirt ? mix(-1.0, 1.0, smoothstep(-0.1, 0.1, p.x)) : limb < 1.5 ? 1.0 : -1.0;
       // the knee bends most while the leg swings forward; cloth just follows the legs
@@ -181,9 +190,24 @@ void pose(inout vec3 p, inout vec3 n) {
     }
   } else if (arm) {
     float dir = limb > 3.5 ? 1.0 : -1.0;
-    float wave = aAnim.w > 9.5 && !film ? aAnim.w - 10.0 : -1.0;
-    float sh = sw * dir * 0.6 - (wave >= 0.0 ? 0.0 : aAnim.w), el = -(0.16 + 0.45 * amp);
+    float wave = aAnim.w > 9.5 && aAnim.w < 19.5 ? aAnim.w - 10.0 : -1.0, turn = 0.0;
+    float sh = sw * dir * 0.6 - (aAnim.w > 9.5 ? 0.0 : aAnim.w), el = -(0.16 + 0.45 * amp);
     if (sit) { sh = -0.3; el = -1.0; }
+    else if (aAnim.w > 39.5) {
+      float code = floor(aAnim.w + 0.001), m = fract(aAnim.w + 0.001), a = sh, b = el;
+      if (code < 45.0) {
+        // fists up in front of the chin, one shooting out
+        float jab = (limb > 3.5) == (code < 40.5) ? pow(sin(3.1416 * m), 1.5) : 0.0;
+        sh = mix(-0.7, -1.5, jab); el = mix(-2.15, -0.08, jab); turn = mix(0.35, 0.2, jab);
+      } else {
+        if (code < 50.5) { a = -1.0; b = -2.3; turn = 0.6; }
+        else if (code < 51.5) { a = -0.2; b = -1.4; turn = 1.15; }
+        else if (code < 52.5) { if (limb > 3.5) { a = -1.25; b = -2.35; turn = 0.45; } else { a = -0.45; b = -0.7; turn = 0.5; } }
+        else if (code < 53.5) { if (limb > 3.5) { a = -0.1; b = -1.5; turn = 1.25; } }
+        else { a = -1.35; b = -1.35; turn = -0.15; }
+        sh = mix(sh, a, m); el = mix(el, b, m); turn *= m;
+      }
+    }
     else if (film) {
       // the right arm holds a selfie stick out, the left one talks
       if (limb > 3.5) { sh = -1.15; el = -0.35; }
@@ -199,6 +223,13 @@ void pose(inout vec3 p, inout vec3 n) {
       else if (mod(floor(aAcc / 8.0), 2.0) > 0.5) { sh = -0.3 + sw * 0.05; el = -1.75; }
     }
     pRot(p, n, ELBOW, el * k);
+    if (turn != 0.0) {
+      // the forearm in across the body
+      float sg = sign(p.x), c = cos(turn * k), s = sin(turn * k), ex = sg * 0.2;
+      vec2 q = vec2(p.x - ex, p.z - ELBOW.y);
+      p.xz = vec2(ex + q.x * c - sg * q.y * s, ELBOW.y + sg * q.x * s + q.y * c);
+      n.xz = vec2(n.x * c - sg * n.z * s, sg * n.x * s + n.z * c);
+    }
     pRot(p, n, SHOULDER, sh * w);
   } else if (head) {
     // look about when standing still, less when walking; down at a phone; older people look ahead
@@ -217,7 +248,7 @@ void pose(inout vec3 p, inout vec3 n) {
     else if (limb < 0.5) bend *= smoothstep(0.9, 0.98, p.y);
     pRot(p, n, HIP, bend);
   }
-  p.y += abs(cos(ph)) * 0.03 * min(amp, 1.0);
+  p.y += abs(cos(ph)) * 0.03 * min(amp, 1.0) - sunk;
 }
 `;
 
@@ -258,7 +289,7 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const pal = { value: palette as THREE.Texture };
   m.onBeforeCompile = (s) => inject(s, true, pal);
-  m.customProgramCacheKey = () => 'pedestrian-v6';
+  m.customProgramCacheKey = () => 'pedestrian-v7';
   addLampLight(m);
   return m;
 }
@@ -266,6 +297,6 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
 export function personDepthMaterial(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (s) => inject(s, false);
-  m.customProgramCacheKey = () => 'pedestrian-depth-v6';
+  m.customProgramCacheKey = () => 'pedestrian-depth-v7';
   return m;
 }

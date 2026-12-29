@@ -63,6 +63,8 @@ export interface Agent {
   /** offset from the planned way that fades out while driving (rejoining after a crash) */
   ox: number; oz: number;
   lean: number; braking: number; signal: number;
+  /** the player has run into it and it hasn't got over it yet; seconds of driving off in a hurry */
+  shaken: boolean; rush: number;
 }
 
 const COUNT = 140;
@@ -160,7 +162,7 @@ export class Traffic {
         const a: Agent = { hire: null, siren: false, type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
           x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
           path: [], d: 0, tail: -1, ends: false, jct: [], rx: 0, rz: 0, shift: 0, shiftTo: 0, bias: t.twoWheel ? 0.35 + rand() * 0.45 : 0, thinkT: rand(),
-          ox: 0, oz: 0, lean: 0, braking: 0, signal: 0 };
+          ox: 0, oz: 0, lean: 0, braking: 0, signal: 0, shaken: false, rush: 0 };
         this.spawn(a, start, 20, SPAWN_MAX);
         this.agents.push(a);
       }
@@ -284,10 +286,12 @@ export class Traffic {
   }
 
   /** a rider is knocked off: velocity they fly off with, where the hit came from, and how hard it was */
-  onThrown: ((a: Agent, vx: number, vz: number, fromX: number, fromZ: number, closing: number) => void) | null = null;
+  onThrown: ((a: Agent, vx: number, vz: number, fromX: number, fromZ: number, closing: number, his: boolean) => void) | null = null;
 
   /** a car hit too hard to drive on: it is left standing where it slides to */
-  onWrecked: ((a: Agent, vx: number, vz: number, spin: number, closing: number, along: number, side: number) => void) | null = null;
+  onWrecked: ((a: Agent, vx: number, vz: number, spin: number, closing: number, along: number, side: number, his: boolean) => boolean) | null = null;
+  /** a driver the player has run into, once the vehicle has come to rest */
+  onShaken: ((a: Agent) => void) | null = null;
   /** buildings, trees and posts (set by main) */
   collision: Collision | null = null;
 
@@ -307,9 +311,9 @@ export class Traffic {
   /**
    * The player's vehicle (circle at x,z with radius r, velocity vx,vz, mass in tonnes) rams traffic.
    * Momentum is shared out by mass: a bicycle flies, a bus barely moves. Returns the share of the
-   * player's speed lost (0..1) and the impact strength, for sound.
+   * player's speed lost (0..1) and the impact strength, for sound. his: it is the player's own doing.
    */
-  ram(x: number, z: number, r: number, vx: number, vz: number, mass: number, y = 0): { loss: number; impact: number } {
+  ram(x: number, z: number, r: number, vx: number, vz: number, mass: number, y = 0, his = true): { loss: number; impact: number } {
     let loss = 0, impact = 0;
     for (const a of this.agents) {
       if (a.edge < 0 || Math.abs(a.y - y) > STOREY) continue;
@@ -328,7 +332,7 @@ export class Traffic {
         // the rider comes off and the bike goes down: the game takes both over from here
         const k = (mass / (mass + m2)) * closing;
         loss = Math.max(loss, m2 / (mass + m2)); impact = Math.max(impact, closing);
-        this.onThrown(a, hx * a.speed + nx * k * 1.1, hz * a.speed + nz * k * 1.1, x, z, closing);
+        this.onThrown(a, hx * a.speed + nx * k * 1.1, hz * a.speed + nz * k * 1.1, x, z, closing, his);
         continue;
       }
       if (!hard) {
@@ -343,10 +347,11 @@ export class Traffic {
       const push = (2 * mass / (mass + m2)) * closing * 0.75;
       if (closing > WRECK && t.len < 6 && this.onWrecked) {
         const spin = (along / Math.max(0.5, t.len / 2)) * push * 0.5;
-        loss = Math.max(loss, m2 / (mass + m2)); impact = Math.max(impact, closing);
         // the side facing us is where the dent goes
-        this.onWrecked(a, hx * a.speed + nx * push, hz * a.speed + nz * push, spin, closing, along / Math.max(0.5, half), -(nx * hz - nz * hx));
-        continue;
+        if (this.onWrecked(a, hx * a.speed + nx * push, hz * a.speed + nz * push, spin, closing, along / Math.max(0.5, half), -(nx * hz - nz * hx), his)) {
+          loss = Math.max(loss, m2 / (mass + m2)); impact = Math.max(impact, closing);
+          continue;
+        }
       }
       a.cvx = (a.crashT > 0 ? a.cvx : hx * a.speed) + nx * push + vx * 0.15 * (mass / (mass + m2));
       a.cvz = (a.crashT > 0 ? a.cvz : hz * a.speed) + nz * push + vz * 0.15 * (mass / (mass + m2));
@@ -354,7 +359,8 @@ export class Traffic {
       a.spin += (along / Math.max(0.5, t.len / 2)) * push * 0.6 + (rand() - 0.5) * push * 0.2;
       a.speed = 0;
       this.release(a);
-      a.crashT = 3.5 + Math.min(3, push * 0.4);
+      a.crashT = 2 + Math.random() * 2 + Math.min(3, push * 0.4);
+      a.shaken = his;
       loss = Math.max(loss, m2 / (mass + m2));
       impact = Math.max(impact, closing);
     }
@@ -382,7 +388,7 @@ export class Traffic {
     const out = { type: a.type, inst: a.inst, color: c.getHex(), x: a.x, y: a.y, z: a.z, heading: a.heading, speed: a.crashT > 0 ? 0 : a.speed };
     this.release(a);
     a.edge = -1;
-    a.hire = null; a.siren = false;
+    a.hire = null; a.siren = a.shaken = false; a.rush = 0;
     a.crashT = 0; a.tilt = 0; a.spin = 0; a.cvx = a.cvz = 0;
     return out;
   }
@@ -559,6 +565,8 @@ export class Traffic {
 
   /** the player, driving with a siren on */
   wailer: { x: number; z: number; heading: number } | null = null;
+  /** and others who don't keep to a lane */
+  wailers: { x: number; z: number; heading: number }[] = [];
   private release(a: Agent) {
     for (const j of a.jct) if (j.held) { this.holders.get(j.n)?.delete(a); j.held = false; }
   }
@@ -724,6 +732,7 @@ export class Traffic {
       a.shift = a.shiftTo = 0;
       a.ox = fx - a.path[0].x; a.oz = fz - a.path[0].z;
       a.rx = a.x - hx * AXLE * t.len; a.rz = a.z - hz * AXLE * t.len;
+      if (a.shaken) { a.shaken = false; this.onShaken?.(a); }
     }
   }
 
@@ -814,6 +823,29 @@ export class Traffic {
     return best;
   }
 
+  /** how far two vehicles are into each other (m, 0 or less: they are clear) */
+  private into(ax: number, az: number, ah: number, al: number, aw: number, b: Agent): number {
+    const u = VEHICLE_TYPES[b.type], bl = u.len / 2, bw = u.width / 2, sa = Math.sin(ah), ca = Math.cos(ah), sb = Math.sin(b.heading), cb = Math.cos(b.heading), dx = b.x - ax, dz = b.z - az, k = Math.abs(sa * sb + ca * cb), q = Math.abs(sa * cb - ca * sb);
+    return Math.min(al + bl * k + bw * q - Math.abs(dx * sa + dz * ca), aw + bl * q + bw * k - Math.abs(dx * ca - dz * sa), bl + al * k + aw * q - Math.abs(dx * sb + dz * cb), bw + al * q + aw * k - Math.abs(dx * cb - dz * sb));
+  }
+  /** has this move taken it (further) into another vehicle? */
+  private worse(a: Agent, me: number, was: { x: number; z: number; heading: number }): boolean {
+    const t = VEHICLE_TYPES[a.type], l = t.len / 2 - 0.05, w = t.width / 2 - 0.05;
+    for (let i = 0; i < this.agents.length; i++) {
+      const b = this.agents[i];
+      if (i === me || b.edge < 0 || Math.abs(b.x - a.x) > 12 || Math.abs(b.z - a.z) > 12 || Math.abs(b.y - a.y) > STOREY) continue;
+      const now = this.into(a.x, a.z, a.heading, l, w, b);
+      if (now > 0 && now > this.into(was.x, was.z, was.heading, l, w, b) + 1e-4) return true;
+    }
+    return false;
+  }
+  /** pairs of vehicles that are into each other, for testing */
+  tangled(): [Agent, Agent, number][] {
+    const out: [Agent, Agent, number][] = [], L = this.agents.filter((a) => a.edge >= 0);
+    L.forEach((a, i) => { for (let k = i + 1; k < L.length; k++) if (Math.abs(L[k].x - a.x) < 12 && Math.abs(L[k].z - a.z) < 12 && Math.abs(L[k].y - a.y) < STOREY) { const d = this.into(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].len / 2, VEHICLE_TYPES[a.type].width / 2, L[k]); if (d > 0.12) out.push([a, L[k], d]); } });
+    return out;
+  }
+
   /** nobody alongside in the way of moving over (dir: 1 left, -1 right) */
   private sideClear(a: Agent, me: number, dir: number): boolean {
     const t = VEHICLE_TYPES[a.type], hx = Math.sin(a.heading), hz = Math.cos(a.heading);
@@ -859,6 +891,7 @@ export class Traffic {
 
     const P = { x: 0, z: 0, dx: 0, dz: 1 }, wail: { x: number; z: number; heading: number }[] = this.agents.filter((a) => a.siren && a.edge >= 0 && a.speed > 1);
     if (this.wailer) wail.push(this.wailer);
+    wail.push(...this.wailers);
     for (let me = 0; me < this.agents.length; me++) {
       const a = this.agents[me];
       const away = a.edge < 0 ? Infinity : Math.hypot(a.x - player.x, a.z - player.z);
@@ -874,6 +907,7 @@ export class Traffic {
       if (dt <= 0) continue;
       const e = g.edges[a.edge], over = (0.5 - AXLE) * t.len, nose = a.d + over;
       let want = a.siren ? Math.min(t.maxSpeed * 1.7, e.speed * 1.75) : Math.min(t.maxSpeed, e.speed) * a.factor;
+      if (a.rush > 0) { a.rush -= dt; want *= 1.75; }
 
       // be slow enough by the time each bend starts
       for (const q of a.path) {
@@ -1021,7 +1055,8 @@ export class Traffic {
       if (a.speed < (a.siren ? 4 : 0.2) && !waiting && !byPlayer) {
         a.stopT += dt;
         if (!a.hire && a.stopT > 12 && away > 40 && !this.sight?.sees(a.x, a.z, t.len / 2, FAR)) { this.release(a); a.edge = -1; continue; }
-        if (a.stopT > (a.siren ? 1.6 : a.hire ? 9 : 30)) {
+        // (never through another vehicle in front of somebody's eyes)
+        if (a.stopT > (a.siren ? 1.6 : a.hire ? 9 : 14) && !this.sight?.sees(a.x, a.z, t.len / 2, FAR)) {
           a.stopT = 0;
           a.ghostT = a.siren ? 3.5 : 2.5;
         }
@@ -1034,7 +1069,7 @@ export class Traffic {
       }
 
       // move the front axle along the way; the rear one follows behind it
-      const move = a.speed * dt;
+      const move = a.speed * dt, wasAt = { d: a.d, ox: a.ox, oz: a.oz, rx: a.rx, rz: a.rz, x: a.x, z: a.z, heading: a.heading, shift: a.shift, edge: a.edge, s: a.s };
       a.d += move;
       const sh = a.shiftTo - a.shift, side = Math.abs(sh) > 0.01 && this.sideClear(a, me, Math.sign(sh)) ? Math.min(Math.abs(sh), move * 0.3) : 0;
       a.shift += Math.sign(sh) * side;
@@ -1058,6 +1093,8 @@ export class Traffic {
         a.heading = h;
         const leanTo = t.twoWheel ? THREE.MathUtils.clamp((dh / dt) * a.speed * -0.09, -0.4, 0.4) : 0;
         a.lean += (leanTo - a.lean) * Math.min(1, 5 * dt);
+        // two vehicles never go into each other: whoever would make it worse stays where they are
+        if (!(a.ghostT > 0) && this.worse(a, me, wasAt)) { Object.assign(a, wasAt); a.speed = 0; }
       } else a.lean *= Math.exp(-5 * dt);
       const turn = a.jct.find((c) => c.dOut > a.d);
       a.signal = turn && turn.dIn - a.d < 30 && Math.abs(turn.turn) > 0.6 ? (turn.turn < 0 ? 1 : -1) : a.shiftTo < -0.8 ? -1 : 0;

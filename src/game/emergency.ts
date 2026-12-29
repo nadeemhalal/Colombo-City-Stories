@@ -9,22 +9,30 @@ import { looks, type Look } from '../people/looks';
 import type { BusJob } from './busJob';
 import type { Trouble } from './trouble';
 import type { Wallet } from './wallet';
+import { Chaser } from './chase';
+import type { Vehicle } from '../player/vehicle';
 
-const CREWS = 2, GUARDS = 4;
+/** as many police vehicles as ever come at once; two officers in each, and two more for one he steals */
+const CREWS = 3, GUARDS = 4;
+/** a siren further off than this is lost in the noise of the city (m) */
+const HEARD = 150;
 let n = 23;
 const rand = () => (n = (n * 16807) % 2147483647) / 2147483647;
 /** everybody in uniform who goes where this file sends them; handed to the crowd when it is made */
 export const STAFF: { id: string; look: Look }[] = [
-  ...Array.from({ length: CREWS * 2 }, (_, i) => ({ id: `cop${i}`, look: looks.officer(rand, i === 2) })),
+  ...Array.from({ length: CREWS * 2 + 2 }, (_, i) => ({ id: `cop${i}`, look: looks.officer(rand, i === 2 || i === 5) })),
   ...Array.from({ length: GUARDS }, (_, i) => ({ id: `guard${i}`, look: looks.officer(rand, i % 2 === 1) })),
   { id: 'medic0', look: looks.paramedic(rand) }, { id: 'medic1', look: looks.paramedic(rand, true) },
+  { id: 'medic2', look: looks.paramedic(rand) }, { id: 'medic3', look: looks.paramedic(rand, true) },
   { id: 'ward0', look: looks.medical(rand) }, { id: 'ward1', look: looks.medical(rand, true) },
 ];
 
 interface Unit {
-  kind: 'police' | 'ambulance'; a: Agent; crew: Actor[];
-  /** on its way; the crew on foot; the crew going back to it */
-  state: 'coming' | 'out' | 'back';
+  kind: 'police' | 'ambulance'; crew: Actor[];
+  /** driving along the lanes like everybody else, or wherever it likes, after him; neither: they are on foot */
+  a: Agent | null; car: Chaser | null;
+  /** on its way; after him; the crew on foot; the crew going back to it; nothing more to do here */
+  state: 'coming' | 'chase' | 'out' | 'back' | 'leave';
   t: number; planT: number;
   /** where it was last told to go */
   gx: number; gz: number;
@@ -36,12 +44,21 @@ export interface Scene {
   player: { pos: THREE.Vector3 };
   /** in a vehicle: its speed (null on foot) */
   driving(): number | null;
+  vehicle(): Vehicle | null;
+  /** which way he is going */
+  heading(): number;
   /** somewhere they can get at him */
   reachable(): boolean;
   /** his own health, once the paramedics have seen to him */
   mended(): void;
   siren(volume: number, two: boolean): void;
   ding(): void;
+  /** a vehicle out of traffic becomes one that can go anywhere; and gone for good */
+  adopt(info: ReturnType<Traffic['take']>): Vehicle;
+  scrap(v: Vehicle): void;
+  /** can he see something of this size there? */
+  seen(x: number, z: number, r: number): boolean;
+  way(x: number, z: number, tx: number, tz: number): number[] | null;
 }
 
 /** Police who come when they are called and paramedics who look after the hurt, with the lamps, the men at the doors and the cars outside. */
@@ -65,7 +82,7 @@ export class Emergency {
   private up = new THREE.Vector3(0, 1, 0);
   private posted: (Site | null)[] = [null, null, null];
 
-  constructor(private traffic: Traffic, private lines: BusJob, private peds: Pedestrians, private sites: Services, private collision: Collision, private trouble: Trouble, private wallet: Wallet, private scene: Scene, dry: (x: number, z: number) => boolean) {
+  constructor(private traffic: Traffic, private lines: BusJob, private peds: Pedestrians, private sites: Services, private collision: Collision, private trouble: Trouble, private wallet: Wallet, private scene: Scene, private dry: (x: number, z: number) => boolean) {
     this.group.name = 'emergency';
     const g = traffic.graph;
     // vehicles at the kerb by each station and hospital
@@ -118,8 +135,21 @@ export class Emergency {
   private busy(k: Unit['kind']) { return this.units.some((u) => u.kind === k); }
   private put(a: Actor, x: number, z: number, h: number) {
     a.on = true; a.held = a.watch = a.safe = false; a.chat = false; a.heading = h; a.tx = a.ped.x = x; a.tz = a.ped.z = z;
-    a.ped.downT = a.ped.fall = a.ped.bend = 0; a.ped.heading = h;
+    a.beg = false;
+    this.peds.fresh(a.ped); a.ped.heading = h;
   }
+  /** where a unit's vehicle is */
+  private at(u: Unit) {
+    if (u.a) return u.a.edge >= 0 ? u.a : null;
+    const v = u.car?.v;
+    return v ? { x: v.pos.x, y: v.pos.y, z: v.pos.z, heading: v.heading, speed: v.speed, type: v.typeIndex } : null;
+  }
+  /** everybody who drives after him */
+  get cars(): Chaser[] { return this.units.flatMap((u) => (u.car && !u.car.done ? [u.car] : [])); }
+  /** vehicles that belong to somebody here */
+  owns(v: Vehicle) { return this.units.some((u) => u.car?.v === v); }
+  /** where they all are, for the map */
+  marks() { return this.units.filter((u) => u.state !== 'leave').flatMap((u) => { const q = this.at(u); return q ? [{ x: q.x, z: q.z, kind: u.kind }] : []; }); }
 
   // ---------------------------------------------------------------- getting there
 
@@ -136,15 +166,124 @@ export class Emergency {
     const free = T.agents.filter((a) => a.type === k && !a.hire && a.crashT <= 0);
     let got: { a: Agent; w: { edges: number[]; len: number } } | null = null;
     // one that is about already, or one from round the corner
-    for (const a of free) if (a.edge >= 0 && a.y < 1 && Math.hypot(a.x - x, a.z - z) < 260) { const w = this.route(a, x, z); if (w && w.len < 380 && (!got || w.len < got.w.len)) got = { a, w }; }
+    for (const a of free) if (a.edge >= 0 && a.y < 1 && Math.hypot(a.x - x, a.z - z) < 220) { const w = this.route(a, x, z); if (w && w.len < 380 && (!got || w.len < got.w.len)) got = { a, w }; }
     if (!got) for (const a of free) for (let i = 0; i < 8 && !got; i++) if (T.bring(a, me, 80, 200)) { const w = this.route(a, x, z); if (w && w.len < 230 + i * 70) got = { a, w }; }
     if (!got) return false;
     const { a, w } = got;
     T.hire(a, w.edges, w.len);
     a.siren = true;
-    const used = new Set(this.units.flatMap((u) => u.crew)), crew = (kind === 'police' ? STAFF.filter((s) => s.id.startsWith('cop')) : STAFF.filter((s) => s.id.startsWith('medic'))).map((s) => this.peds.cast.get(s.id)!).filter((q) => !used.has(q)).slice(0, 2);
-    this.units.push({ kind, a, crew, state: 'coming', t: 0, planT: 2, gx: x, gz: z });
+    this.units.push({ kind, a, car: null, crew: this.crew(kind), state: 'coming', t: 0, planT: 2, gx: x, gz: z });
     return true;
+  }
+  /** two who have nothing to do */
+  private crew(kind: Unit['kind']): Actor[] {
+    const used = new Set([...this.units.flatMap((u) => u.crew), ...this.left, ...this.strays.map((q) => q.c)]), role = kind === 'police' ? 'cop' : 'medic';
+    return STAFF.filter((s) => s.id.startsWith(role)).map((s) => this.peds.cast.get(s.id)!).filter((q) => !used.has(q)).slice(0, 2);
+  }
+  /** a police car from round the corner, already after him */
+  private ambush(p: THREE.Vector3, h: number): boolean {
+    const crew = this.crew('police'), g = this.traffic.graph;
+    if (!crew.length) return false;
+    const near = g.edgesNear(p.x, p.z, 170);
+    let best: [number, number, number] | null = null, bs = 1e9;
+    for (let k = 0; k < 40 && near.length; k++) {
+      const e = g.edges[near[Math.floor(Math.random() * near.length)]], n = g.nodes[e.a];
+      if (e.cls > 5 || e.up || e.len < 14 || e.w < 5) continue;
+      const s = 6 + Math.random() * (e.len - 12), off = e.w / 4, x = n.x + e.dx * s + e.dz * off, z = n.z + e.dz * s - e.dx * off, d = Math.hypot(x - p.x, z - p.z);
+      if (d < 55 || d > 165 || this.scene.seen(x, z, 2.5) || this.traffic.agents.some((a) => a.edge >= 0 && Math.hypot(a.x - x, a.z - z) < 7) || this.cars.some((c) => Math.hypot(c.v.pos.x - x, c.v.pos.z - z) < 8)) continue;
+      // from behind him rather than head-on, and already pointing his way
+      const ahead = ((x - p.x) * Math.sin(h) + (z - p.z) * Math.cos(h)) / d, to = (e.dx * (p.x - x) + e.dz * (p.z - z)) / d, score = d * 0.4 + ahead * 25 - to * 45;
+      if (score < bs) { bs = score; best = [x, z, Math.atan2(e.dx, e.dz)]; }
+    }
+    if (!best) return false;
+    const w = this.scene.way(best[0], best[1], p.x, p.z);
+    if (!w) return false;
+    let len = 0;
+    for (let i = 2; i < w.length; i += 2) len += Math.hypot(w[i] - w[i - 2], w[i + 1] - w[i - 1]);
+    if (len > 420) return false;
+    const v = this.scene.adopt({ type: typeIndex(Math.random() < 0.5 ? 'policejeep' : 'policecar'), inst: 1, color: 0xffffff, x: best[0], y: 0, z: best[1], heading: best[2], speed: 0 });
+    v.fuel = 1; v.speed = 9;
+    this.units.push({ kind: 'police', a: null, car: new Chaser(v), crew, state: 'chase', t: 0, planT: 0, gx: p.x, gz: p.z });
+    return true;
+  }
+  /** out of the lane and after him */
+  private loose(u: Unit) {
+    if (!u.a) return;
+    const sp = u.a.speed, v = this.scene.adopt(this.traffic.take(u.a));
+    v.fuel = 1; v.speed = sp;
+    u.a = null; u.car = new Chaser(v); u.state = 'chase'; u.t = 0;
+  }
+
+  // ---------------------------------------------------------------- when he takes one of theirs
+
+  /**
+   * He is taking (or has wrecked) a police vehicle or an ambulance: whoever was in it gets out of it. false: it is
+   * nobody's here. wrecked: they climb out of it, and it stays where it is.
+   */
+  robbed(type: number, at: { x: number; z: number; heading: number }, from: { a?: Agent; v?: Vehicle }): boolean {
+    const name = VEHICLE_TYPES[type].name, kind = name.startsWith('police') ? 'police' : name === 'ambulance' ? 'ambulance' : null;
+    if (!kind) return false;
+    let u = this.units.find((q) => (from.a && q.a === from.a) || (from.v && q.car?.v === from.v)) ?? null;
+    // the crew is out already: they have seen it
+    const inside = !u || u.state === 'coming' || u.state === 'chase' || u.state === 'leave';
+    if (!u) this.units.push((u = { kind, a: null, car: null, crew: this.crew(kind), state: 'out', t: 0, planT: 0, gx: at.x, gz: at.z }));
+    u.car?.release(); u.car = null; u.a = null; u.state = 'out'; u.t = 0;
+    if (inside) u.crew.forEach((c, i) => {
+      const [x, z] = this.beside(type, at, i, 1.1);
+      this.put(c, x, z, Math.atan2(at.x - x, at.z - z));
+    });
+    if (kind === 'ambulance') this.dismay(u); else { this.trouble.callT = 0; if (inside) this.mercy = 4; }
+    return true;
+  }
+  /** one that stood outside a station: whoever stands at its door saw it */
+  taken(b: Bay) {
+    if (!VEHICLE_TYPES[b.type].name.startsWith('police')) return;
+    const crew = STAFF.filter((s) => s.id.startsWith('guard')).map((s) => this.peds.cast.get(s.id)!).filter((c) => c.on && !c.ped.hurt && Math.hypot(c.ped.x - b.x, c.ped.z - b.z) < 60 && !this.units.some((u) => u.crew.includes(c)));
+    if (!crew.length) return;
+    for (const c of crew) c.chat = false;
+    this.units.push({ kind: 'police', a: null, car: null, crew, state: 'out', t: 0, planT: 0, gx: b.x, gz: b.z });
+    this.trouble.callT = 0;
+  }
+  /** paramedics whose ambulance is gone: hands up, a few steps back, and off */
+  private strays: { c: Actor; t: number }[] = [];
+  /** nobody on foot walks through a vehicle */
+  private outside() {
+    const his = this.scene.vehicle(), cars: { x: number; z: number; heading: number; type: number }[] = his ? [{ x: his.pos.x, z: his.pos.z, heading: his.heading, type: his.typeIndex }] : [];
+    for (const u of this.units) { const q = u.state !== 'leave' ? this.at(u) : null; if (q) cars.push(q); }
+    if (cars.length) for (const c of [...this.units.flatMap((u) => u.crew), ...this.strays.map((q) => q.c)]) if (c.on) for (const v of cars) {
+      const t = VEHICLE_TYPES[v.type], s = Math.sin(v.heading), k = Math.cos(v.heading), dx = c.ped.x - v.x, dz = c.ped.z - v.z, lat = dx * k - dz * s, lon = dx * s + dz * k, w = t.width / 2 + 0.36 - Math.abs(lat), l = t.len / 2 + 0.32 - Math.abs(lon);
+      if (w <= 0 || l <= 0) continue;
+      if (w < l) { const m = (lat < 0 ? -w : w); c.ped.x += k * m; c.ped.z -= s * m; } else { const m = (lon < 0 ? -l : l); c.ped.x += s * m; c.ped.z += k * m; }
+    }
+  }
+  /** seconds before officers who have just been pulled out of their car are on their feet and at him */
+  private mercy = 0;
+  private dismay(u: Unit) {
+    for (const c of u.crew) if (c.on) { c.beg = true; c.held = false; c.watch = true; this.strays.push({ c, t: 0 }); }
+    this.units.splice(this.units.indexOf(u), 1);
+    this.waitT = 14;
+  }
+  private wander(dt: number, p: THREE.Vector3) {
+    for (const q of [...this.strays]) {
+      const c = q.c, d = Math.hypot(c.ped.x - p.x, c.ped.z - p.z) || 1;
+      q.t += dt;
+      if (c.ped.downT <= 0) {
+        if (q.t < 4 && d < 5) { c.tx = c.ped.x + (c.ped.x - p.x) / d; c.tz = c.ped.z + (c.ped.z - p.z) / d; c.speed = 1.3; c.beg = true; }
+        else { c.beg = false; c.watch = q.t < 9; c.speed = 1.5; if (q.t < 9) { c.tx = c.ped.x; c.tz = c.ped.z; } else if (Math.hypot(c.tx - c.ped.x, c.tz - c.ped.z) < 1) [c.tx, c.tz] = this.kerb(c.ped.x, c.ped.z, p); }
+      }
+      if (q.t > 9 && !c.ped.hurt && (d > 90 || (d > 22 && !this.scene.seen(c.ped.x, c.ped.z, 0.8)))) { c.on = false; this.strays.splice(this.strays.indexOf(q), 1); }
+    }
+  }
+  /** a place on the pavement a bit further off from him */
+  private kerb(x: number, z: number, p: THREE.Vector3): [number, number] {
+    const g = this.traffic.graph;
+    let out: [number, number] = [x, z], bs = 0;
+    for (const id of g.edgesNear(x, z, 30)) {
+      const e = g.edges[id], n = g.nodes[e.a];
+      if (e.up || e.cls >= 6) continue;
+      for (const k of [0, e.len]) { const o = e.w / 2 + 0.9, qx = n.x + e.dx * k + e.dz * o, qz = n.z + e.dz * k - e.dx * o, d = Math.hypot(qx - x, qz - z), s = Math.hypot(qx - p.x, qz - p.z) - d * 0.3; if (d < 45 && s > bs && !this.collision.pointBlocked(qx, 0.5, qz)) { bs = s; out = [qx, qz]; } }
+    }
+    return out;
   }
   /** drive on towards a place */
   private steer(u: Unit, x: number, z: number, dt: number) {
@@ -152,30 +291,34 @@ export class Emergency {
     const off = Math.hypot(x - u.gx, z - u.gz);
     if (off < 9) return;
     u.planT = 1.6;
-    const w = this.route(u.a, x, z);
+    const w = this.route(u.a!, x, z);
     if (!w) return;
-    this.traffic.hire(u.a, w.edges, Math.max(w.len, 4));
-    u.a.siren = true; u.gx = x; u.gz = z;
+    this.traffic.hire(u.a!, w.edges, Math.max(w.len, 4));
+    u.a!.siren = true; u.gx = x; u.gz = z;
   }
   /** pull up as soon as it can */
-  private halt(u: Unit) { const a = u.a; if (a.hire && !a.hire.there) { const s = this.traffic.progress(a) + 2 + (a.speed * a.speed) / 7; if (a.hire.stop > s + 1) this.traffic.stopAt(a, s); } }
-  private doors(u: Unit, i: number): [number, number] {
-    const a = u.a, t = VEHICLE_TYPES[a.type], hx = Math.sin(a.heading), hz = Math.cos(a.heading);
+  private halt(u: Unit) { const a = u.a!; if (a.hire && !a.hire.there) { const s = this.traffic.progress(a) + 2 + (a.speed * a.speed) / 7; if (a.hire.stop > s + 1) this.traffic.stopAt(a, s); } }
+  private doors(u: Unit, i: number): [number, number] { const q = this.at(u); return q ? this.beside(q.type, q, i, 0.55) : [u.crew[i].ped.x, u.crew[i].ped.z]; }
+  /** outside the door on one side or the other */
+  private beside(type: number, a: { x: number; z: number; heading: number }, i: number, out: number): [number, number] {
+    const t = VEHICLE_TYPES[type], hx = Math.sin(a.heading), hz = Math.cos(a.heading);
     for (const s of i ? [-1, 1] : [1, -1]) for (const f of [0.6, -1.2]) {
-      const l = (t.width / 2 + 0.55) * s, x = a.x + hx * f + hz * l, z = a.z + hz * f - hx * l;
-      if (!this.collision.pointBlocked(x, 0.5, z)) return [x, z];
+      const l = (t.width / 2 + out) * s, x = a.x + hx * f + hz * l, z = a.z + hz * f - hx * l;
+      if (!this.collision.pointBlocked(x, 0.5, z) && this.dry(x, z)) return [x, z];
     }
     return [a.x - hx * (t.len / 2 + 0.7), a.z - hz * (t.len / 2 + 0.7)];
   }
   private getOut(u: Unit) {
     u.state = 'out'; u.t = 0;
-    u.crew.forEach((c, i) => { const [x, z] = this.doors(u, i); this.put(c, x, z, u.a.heading); });
+    const h = this.at(u)?.heading ?? 0;
+    if (u.car) { u.car.set('hold'); u.car.v.manned = false; }
+    u.crew.forEach((c, i) => { if (c.ped.hurt) return; const [x, z] = this.doors(u, i); this.put(c, x, z, h); });
   }
   private recall(u: Unit) { u.state = 'back'; u.t = 0; for (const c of u.crew) c.held = false; }
   private end(u: Unit) {
-    for (const c of u.crew) if (!c.ped.hurt) c.on = false;
-    if (u.a.hire) this.traffic.dismiss(u.a);
-    u.a.siren = false;
+    for (const c of u.crew) if (!c.ped.hurt) c.on = false; else this.left.push(c);
+    if (u.a) { if (u.a.hire) this.traffic.dismiss(u.a); u.a.siren = false; }
+    if (u.car) { u.car.release(); this.scene.scrap(u.car.v); }
     this.units.splice(this.units.indexOf(u), 1);
   }
   private sees(x: number, z: number, px: number, pz: number, far: number) {
@@ -195,53 +338,91 @@ export class Emergency {
     if (hold) { for (const u of [...this.units]) if (u.kind === 'police') this.end(u); }
     const speed = this.scene.driving(), can = this.scene.reachable() && !hold;
 
-    // police: one car, or two once he has made enough of a nuisance of himself
+    // police: one car, a second if he makes more of a nuisance of himself or it goes on, and in the end a third
     this.sendT -= dt;
-    const cops = this.units.filter((u) => u.kind === 'police' && u.state !== 'back');
-    if (W.count && can && W.callT <= 0 && this.sendT <= 0 && cops.length < (W.count > 2 ? CREWS : 1) && this.units.filter((u) => u.kind === 'police').length < CREWS) {
-      this.sendT = this.send('police', W.x, W.z, W.count > 1 && !cops.length ? 'policejeep' : 'policecar') ? 6 : 4;
+    const all = this.units.filter((u) => u.kind === 'police'), cops = all.filter((u) => u.state !== 'back' && u.state !== 'leave' && u.crew.some((c) => !c.ped.hurt));
+    const quick = (speed ?? 0) > 4, want = W.count > 3 || W.long > 80 ? 3 : W.count > 1 || W.long > 28 ? 2 : 1;
+    if (W.count && can && W.callT <= 0 && this.sendT <= 0 && cops.length < want && all.length < CREWS + 1) {
+      const facing = this.scene.heading();
+      const ok = quick ? this.ambush(p, facing) || this.send('police', W.x, W.z, 'policecar') : this.send('police', W.x, W.z, W.count > 1 && !cops.length ? 'policejeep' : 'policecar') || this.send('police', W.x, W.z, 'policejeep') || this.ambush(p, facing);
+      this.sendT = ok ? 7 : 1.5;
     }
     if ((this.lookT -= dt) <= 0) {
       this.lookT = 0.3;
       W.near = Infinity; W.seen = false;
-      if (can) for (const u of this.units) if (u.kind === 'police' && u.state !== 'back') {
-        for (const q of u.state === 'out' ? u.crew.filter((c) => c.on && !c.ped.hurt).map((c) => c.ped) : [u.a]) {
+      if (can) for (const u of this.units) if (u.kind === 'police' && u.state !== 'back' && u.state !== 'leave') {
+        const q0 = this.at(u);
+        for (const q of u.state === 'out' ? u.crew.filter((c) => c.on && !c.ped.hurt).map((c) => c.ped) : q0 ? [q0] : []) {
           W.near = Math.min(W.near, Math.hypot(q.x - p.x, q.z - p.z));
-          if (Math.abs(p.y) < 3 && this.sees(q.x, q.z, p.x, p.z, u.state === 'out' ? 55 : 80)) W.seen = true;
+          if (Math.abs(p.y) < 3 && this.sees(q.x, q.z, p.x, p.z, u.state === 'out' ? 55 : 95)) W.seen = true;
         }
       }
     }
     let grab = false;
+    this.wander(dt, p);
     for (const u of [...this.units]) {
       u.t += dt;
-      const lost = u.a.edge < 0 || !u.a.hire;
-      if (u.kind === 'police') {
-        if (!W.count && u.state !== 'back') { if (u.state === 'out' && !lost) this.recall(u); else { this.end(u); continue; } }
-        const d = Math.hypot(u.a.x - W.x, u.a.z - W.z), quick = (speed ?? 0) > 4;
-        if (u.state === 'coming') {
-          if (lost) { this.end(u); continue; }
-          this.steer(u, W.x, W.z, dt);
-          if (d < (quick ? 9 : 20)) this.halt(u);
-          if (!quick && u.a.speed < 1 && (d < 28 || (u.a.hire!.there && d < 120))) this.getOut(u);
-          else if (u.t > 100 && d > 200) { this.end(u); continue; }
-        } else if (u.state === 'out') {
-          u.crew.forEach((c, i) => {
-            if (c.ped.downT > 0) return;
-            // straight at him if they see him, else to where he was
-            const k = i ? 0.7 : -0.7;
-            c.tx = W.x + (W.seen ? 0 : k); c.tz = W.z; c.speed = 4.6; c.watch = true;
-            const far = Math.hypot(c.ped.x - p.x, c.ped.z - p.z);
-            if (can && W.count && far < (speed === null ? 1.5 : 3) && Math.abs(p.y) < 1.6 && Math.abs(speed ?? 0) < 2) grab = true;
-          });
-          if (u.crew.every((c) => c.ped.hurt)) { if (!lost) { this.traffic.dismiss(u.a); } this.units.splice(this.units.indexOf(u), 1); for (const c of u.crew) this.left.push(c); continue; }
-          if (!lost && (quick && W.near > 12 || Math.min(...u.crew.map((c) => Math.hypot(c.ped.x - W.x, c.ped.z - W.z))) > 60)) this.recall(u);
-        } else if (this.home(u, lost)) {
-          if (!W.count || lost) { this.end(u); continue; }
-          u.state = 'coming'; u.t = 0; u.gx = 1e9; u.planT = 0;
-        }
-      } else this.aid(u, dt, lost, p);
+      if (u.kind !== 'police') { this.aid(u, dt, !u.a || u.a.edge < 0 || !u.a.hire, p); continue; }
+      const at = this.at(u), lost = u.a ? u.a.edge < 0 || !u.a.hire : !u.car, dp = at ? Math.hypot(at.x - p.x, at.z - p.z) : Infinity;
+      if (u.state === 'leave') {
+        const c = u.car;
+        if (!c || c.done || (at && dp > 45 && !this.scene.seen(at.x, at.z, 2.5)) || dp > 230 || u.t > 90) { this.end(u); continue; }
+        if (c.mode !== 'leave' || (c.t > 25 && dp < 60)) { const h = Math.random() * 6.28; c.set('hold'); c.set('leave', p.x + Math.sin(h) * 320, p.z + Math.cos(h) * 320); }
+        continue;
+      }
+      // nobody is wanted any more
+      if (!W.count && u.state !== 'back') {
+        if (u.state === 'out') { if (lost) { this.disperse(u); continue; } this.recall(u); }
+        else if (u.car) { u.state = 'leave'; u.t = 0; continue; }
+        else { this.end(u); continue; }
+      }
+      const d = at ? Math.hypot(at.x - W.x, at.z - W.z) : 0;
+      if (u.state === 'coming') {
+        if (lost) { this.end(u); continue; }
+        if (quick && dp < 110 && (W.seen || dp < 60 || d < 40)) { this.loose(u); continue; }
+        this.steer(u, W.x, W.z, dt);
+        if (d < (quick ? 9 : 20)) this.halt(u);
+        if (!quick && u.a!.speed < 1 && (d < 28 || (u.a!.hire!.there && d < 120))) this.getOut(u);
+        // he is long gone from here: another one, nearer to him
+        else if ((u.t > 12 && dp > 280 && !this.scene.seen(u.a!.x, u.a!.z, 2.5)) || (u.t > 60 && d > 120)) { this.end(u); this.sendT = 0; continue; }
+      } else if (u.state === 'chase') {
+        const c = u.car!, stop = speed === null ? 15 : 11;
+        if (c.v.dead) { this.getOut(u); continue; }
+        if (!W.seen) c.set('go', W.x, W.z); else if (!quick && dp < stop) c.set('hold'); else c.set('hunt');
+        if (Math.abs(c.v.speed) < 1.6 && ((!quick && dp < stop + 6 && W.seen) || (!W.seen && !quick && d < 9))) { this.getOut(u); continue; }
+        if (dp > 260 || (c.stuckT > 5 && dp > 40)) if (!this.scene.seen(at!.x, at!.z, 2.5)) { this.end(u); this.sendT = Math.min(this.sendT, 0.5); continue; }
+        if (c.stuckT > 9) { if (dp < 60 && !quick) this.getOut(u); else c.stuckT = 1; }
+      } else if (u.state === 'out') {
+        u.crew.forEach((c, i) => {
+          if (c.ped.downT > 0 || c.ped.stunT > 0 || !c.on) return;
+          // straight at him if they see him, else to where he was
+          const k = i ? 0.7 : -0.7;
+          c.tx = W.x + (W.seen ? 0 : k); c.tz = W.z; c.speed = 4.8; c.watch = true;
+          const his = this.scene.vehicle();
+          if (his && W.seen) {
+            // to one of the doors, round the end of it if they are on the other side
+            const sx = Math.sin(his.heading), sz = Math.cos(his.heading), dx = c.ped.x - his.pos.x, dz = c.ped.z - his.pos.z, w = his.type.width / 2 + 0.5, l = his.type.len / 2 + 0.6, lat = dx * sz - dz * sx, lon = dx * sx + dz * sz, want = i ? 1 : -1;
+            const across = lat * want < 0, side = across && Math.abs(lon) < l - 0.1 ? -want * w : want * w, end = across ? (lon < 0 ? -l : l) : 0.4;
+            c.tx = his.pos.x + sz * side + sx * end; c.tz = his.pos.z - sx * side + sz * end;
+          }
+          const far = Math.hypot(c.ped.x - p.x, c.ped.z - p.z);
+          if (can && W.count && far < (speed === null ? 1.5 : 3) && Math.abs(p.y) < 1.6 && Math.abs(speed ?? 0) < 2) grab = true;
+        });
+        const up = u.crew.filter((c) => c.on && !c.ped.hurt);
+        if (!up.length) { this.left.push(...u.crew); if (u.a) this.traffic.dismiss(u.a); if (u.car) { u.car.release(); } this.units.splice(this.units.indexOf(u), 1); continue; }
+        const nearest = Math.min(...up.map((c) => Math.hypot(c.ped.x - p.x, c.ped.z - p.z)));
+        if (lost) { if (nearest > 55 && u.t > 6) { this.disperse(u); continue; } }
+        else if (u.car?.v.dead) { if (nearest > 55) { this.disperse(u); continue; } }
+        else if ((quick && nearest > 7 && u.t > 1) || nearest > 60) this.recall(u);
+      } else if (this.home(u, lost)) {
+        if (u.car && !u.car.done) { u.car.v.manned = true; u.state = W.count ? 'chase' : 'leave'; u.t = 0; if (W.count) u.car.set('go', W.x, W.z); continue; }
+        if (!W.count || lost) { this.end(u); continue; }
+        u.state = 'coming'; u.t = 0; u.gx = 1e9; u.planT = 0;
+      }
     }
-    this.holdT = grab ? this.holdT + dt : 0;
+    this.mercy -= dt;
+    this.outside();
+    this.holdT = grab && this.mercy <= 0 ? this.holdT + dt : 0;
     if (this.holdT > 0.35 && W.count) { this.holdT = 0; W.caught(); for (const u of [...this.units]) if (u.kind === 'police') this.end(u); }
     // officers left lying: gone once they have been looked after
     for (const c of [...this.left]) if (!c.ped.hurt && c.ped.downT <= 0 && Math.hypot(c.ped.x - p.x, c.ped.z - p.z) > 60) { c.on = false; this.left.splice(this.left.indexOf(c), 1); }
@@ -257,6 +438,13 @@ export class Emergency {
     this.sound(dt, p);
   }
   private left: Actor[] = [];
+  /** no vehicle to go back to: they walk off, and are gone once he isn't looking */
+  private disperse(u: Unit) {
+    for (const c of u.crew) if (c.on) { if (c.ped.hurt) this.left.push(c); else { c.watch = false; this.strays.push({ c, t: 9 }); c.tx = c.ped.x; c.tz = c.ped.z; } }
+    if (u.a) this.traffic.dismiss(u.a);
+    if (u.car) u.car.release();
+    this.units.splice(this.units.indexOf(u), 1);
+  }
 
   private patient(x: number, z: number, r: number): Ped | null {
     let best: Ped | null = null, bd = r;
@@ -265,19 +453,19 @@ export class Emergency {
   }
   /** paramedics */
   private aid(u: Unit, dt: number, lost: boolean, p: THREE.Vector3) {
-    const me = this.forMe, who = me ? null : this.patient(u.a.x, u.a.z, 260), at = me ? p : who;
+    const v = u.a!, me = this.forMe, who = me ? null : this.patient(v.x, v.z, 260), at = me ? p : who;
     if (lost && u.state !== 'out') { this.end(u); this.waitT = 8; return; }
     if (u.state === 'coming') {
       if (!at) { this.end(u); return; }
       this.steer(u, at.x, at.z, dt);
-      const d = Math.hypot(u.a.x - at.x, u.a.z - at.z);
+      const d = Math.hypot(v.x - at.x, v.z - at.z);
       if (d < 16) this.halt(u);
-      if (u.a.speed < 0.8 && (d < 24 || u.a.hire!.there)) this.getOut(u);
+      if (v.speed < 0.8 && (d < 24 || v.hire!.there)) this.getOut(u);
       else if (u.t > 90) { if (who) this.peds.revive(who); this.forMe = false; this.end(u); }
       return;
     }
     if (u.state === 'out') {
-      if (!at || (me && Math.hypot(p.x - u.a.x, p.z - u.a.z) > 90)) { this.forMe = false; this.recall(u); return; }
+      if (!at || (me && Math.hypot(p.x - v.x, p.z - v.z) > 90)) { this.forMe = false; this.recall(u); return; }
       let there = 0;
       u.crew.forEach((c, i) => {
         // one at each side
@@ -291,7 +479,7 @@ export class Emergency {
       if (there || u.t > 35) {
         if (who) {
           who.care += dt;
-          if (who.care > 7) { this.peds.revive(who); this.scene.ding(); u.t = 0; if (!this.patient(u.a.x, u.a.z, 60)) this.recall(u); }
+          if (who.care > 7) { this.peds.revive(who); this.scene.ding(); u.t = 0; if (!this.patient(v.x, v.z, 60)) this.recall(u); }
         } else if ((this.careT += dt) > 3.5) { this.careT = 0; this.forMe = false; this.scene.mended(); this.recall(u); }
       }
       return;
@@ -308,7 +496,8 @@ export class Emergency {
       if (!c.on || c.ped.hurt) return;
       const [x, z] = this.doors(u, i);
       c.tx = x; c.tz = z; c.speed = u.kind === 'police' ? 4.2 : 2.6; c.watch = false;
-      if (Math.hypot(c.ped.x - x, c.ped.z - z) < 0.6 || u.t > 25) c.on = false; else out++;
+      if (c.ped.downT > 0 || c.ped.stunT > 0) { out++; return; }
+      if (Math.hypot(c.ped.x - x, c.ped.z - z) < 0.6 || u.t > 12) c.on = false; else out++;
     });
     return !out;
   }
@@ -325,10 +514,13 @@ export class Emergency {
     for (const s of st) { const i = this.posted.indexOf(s); if (i >= 0 && i < 2) want[i] = s; }
     for (const s of st) if (!want.includes(s)) want[want[0] ? 1 : 0] = s;
     want.forEach((s, i) => {
-      if (s === this.posted[i]) return;
+      // (or they have left their place, and nobody would see them come back to it)
+      const gone = !!s && [0, 1].some((k) => { const c = this.peds.cast.get(i < 2 ? `guard${i * 2 + k}` : `ward${k}`)!; return !c.on && !this.units.some((u) => u.crew.includes(c)) && !this.strays.some((q) => q.c === c); }) && !this.scene.seen(s.x, s.z, 4);
+      if (s === this.posted[i] && !gone) return;
       this.posted[i] = s;
       [0, 1].forEach((k) => {
         const a = this.peds.cast.get(i < 2 ? `guard${i * 2 + k}` : `ward${k}`)!;
+        if (this.units.some((u) => u.crew.includes(a)) || this.strays.some((q) => q.c === a) || this.left.includes(a)) return;
         if (!s) { a.on = false; return; }
         const u = (k ? -1 : 1) * Math.min(s.w / 2 - 0.9, 2.2), d = i < 2 ? s.d - 0.5 : s.d - 1.1;
         this.put(a, s.wx + s.nz * u + s.nx * d, s.wz - s.nx * u + s.nz * d, s.h - (k ? -0.25 : 0.25));
@@ -357,21 +549,26 @@ export class Emergency {
     }
     return null;
   }
-  take(b: Bay) { b.gone = true; this.closeT = 0; return { type: b.type, inst: 1, color: 0xffffff, x: b.x, y: 0, z: b.z, heading: b.h, speed: 0 }; }
+  take(b: Bay) { this.taken(b); b.gone = true; this.closeT = 0; return { type: b.type, inst: 1, color: 0xffffff, x: b.x, y: 0, z: b.z, heading: b.h, speed: 0 }; }
 
   // ---------------------------------------------------------------- lamps and sirens
 
   private sound(dt: number, p: THREE.Vector3) {
     if ((this.sirenT -= dt) > 0) return;
     let best = Infinity, two = false;
-    for (const u of this.units) if (u.state === 'coming' && u.a.siren) { const d = Math.hypot(u.a.x - p.x, u.a.z - p.z); if (d < best) { best = d; two = u.kind === 'ambulance'; } }
-    if (best > 300) return;
+    for (const u of this.units) {
+      const q = u.state === 'coming' || u.state === 'chase' ? this.at(u) : null;
+      if (!q) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < best) { best = d; two = u.kind === 'ambulance'; }
+    }
+    if (best > HEARD) return;
     this.sirenT = 1.1;
-    this.scene.siren(0.9 * Math.pow(1 - best / 300, 1.6) + 0.03, two);
+    this.scene.siren(0.95 * Math.pow(1 - best / HEARD, 1.5) + 0.02, two);
   }
   /** more: other vehicles with their lamps on (the one he drives) */
   lamps(camera: THREE.Camera, night: number, more: { name: string; x: number; y: number; z: number; heading: number }[]) {
-    const list = [...this.units.filter((u) => u.a.edge >= 0).map((u) => ({ name: VEHICLE_TYPES[u.a.type].name, x: u.a.x, y: u.a.y, z: u.a.z, heading: u.a.heading })), ...more];
+    const list = [...this.units.flatMap((u) => { const q = u.state === 'leave' ? null : this.at(u); return q ? [{ name: VEHICLE_TYPES[q.type].name, x: q.x, y: q.y, z: q.z, heading: q.heading }] : []; }), ...more];
     let k = 0;
     const cam = camera.position;
     for (const a of list) {
@@ -394,5 +591,5 @@ export class Emergency {
     if (k) { this.glow.instanceMatrix.needsUpdate = true; this.glow.instanceColor!.needsUpdate = true; }
   }
   /** everybody back where they belong (a new place, a new day) */
-  clear() { this.forMe = false; for (const u of [...this.units]) this.end(u); }
+  clear() { this.forMe = false; for (const q of this.strays) q.c.on = false; this.strays.length = 0; for (const u of [...this.units]) this.end(u); }
 }

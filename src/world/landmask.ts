@@ -17,6 +17,26 @@ export interface LandMask {
 
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 
+/** the same for rings that may overlap: where the ground they cover together begins and ends */
+function addUnion(rows: number[][], rings: Flat[], minZ: number, res: number, h: number) {
+  const marks: [number, number][][] = Array.from({ length: h }, () => []);
+  for (const p of rings) {
+    const n = p.length;
+    let area = 0;
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) area += p[j] * p[i + 1] - p[i] * p[j + 1];
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+      const up = p[i + 1] > p[j + 1], lo = Math.min(p[i + 1], p[j + 1]), hi = Math.max(p[i + 1], p[j + 1]);
+      const r0 = Math.max(0, Math.ceil((lo - minZ) / res - 0.5)), r1 = Math.min(h - 1, Math.ceil((hi - minZ) / res - 0.5) - 1);
+      for (let r = r0; r <= r1; r++) { const z = minZ + (r + 0.5) * res; marks[r].push([p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1]), up === area > 0 ? 1 : -1]); }
+    }
+  }
+  marks.forEach((m, r) => {
+    m.sort((a, b) => a[0] - b[0]);
+    let n = 0;
+    for (const [x, d] of m) { const was = n; n += d; if ((was === 0) !== (n === 0)) rows[r].push(x); }
+  });
+}
+
 function addCrossings(rows: number[][], lines: Flat[], closed: boolean, minZ: number, res: number, h: number) {
   for (const p of lines) {
     const n = p.length / 2;
@@ -61,7 +81,7 @@ export function buildLandMask(
   const landRows: number[][] = Array.from({ length: h }, () => []);
   addCrossings(coastRows, coast, false, b.minZ, res, h);
   addCrossings(waterRows, water, true, b.minZ, res, h);
-  addCrossings(landRows, landRings, true, b.minZ, res, h);
+  addUnion(landRows, landRings, b.minZ, res, h);
 
   for (let r = 0; r < h; r++) {
     const cr = coastRows[r].sort((a, c) => a - c);

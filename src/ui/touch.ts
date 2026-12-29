@@ -91,7 +91,7 @@ export class TouchControls {
     item('Jobs', key('KeyK')); item('Stories', key('KeyL')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
     act.addEventListener('click', () => input.tap(this.actKey));
-    document.getElementById('menu')!.addEventListener('click', (e) => {
+    for (const id of ['menu', 'choice']) document.getElementById(id)!.addEventListener('click', (e) => {
       const n = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]')?.dataset.pick;
       if (n) input.tap(`Digit${n}`);
     });

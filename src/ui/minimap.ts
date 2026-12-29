@@ -1,6 +1,6 @@
 import type { CityData } from '../types';
 import { MAP_MPP, type RoadLabel } from './mapRender';
-import { landmarkKind, sprite, type MapKind } from './mapIcons';
+import { drawPin, landmarkKind, sprite, type MapKind } from './mapIcons';
 
 /** Rotating circular minimap: camera forward is always up. */
 export class Minimap {
@@ -10,6 +10,8 @@ export class Minimap {
   zoom = 1.1; // screen px per map px
   /** job markers (taxi pick-up, drop-off): pinned to the rim when off the map */
   markers: { x: number; z: number; color: string }[] = [];
+  /** the player's own marker */
+  pin: { x: number; z: number } | null = null;
   /** a line to follow: x, z pairs */
   route: number[] | null = null;
   shops: { x: number; z: number; kind: string }[] = [];
@@ -117,6 +119,11 @@ export class Minimap {
       ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(7, -0.5); ctx.lineTo(4.5, -0.5); ctx.lineTo(4.5, 6); ctx.lineTo(-4.5, 6); ctx.lineTo(-4.5, -0.5); ctx.lineTo(-7, -0.5); ctx.closePath();
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2463a8'; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
       ctx.restore();
+    }
+    if (this.pin) {
+      const dx = ((this.pin.x - px) / MAP_MPP) * zm, dz = ((this.pin.z - pz) / MAP_MPP) * zm, d = Math.hypot(dx, dz), k = Math.min(1, (R - 9) / (d || 1));
+      const x = (dx * cs - dz * sn) * k, y = (dx * sn + dz * cs) * k;
+      drawPin(ctx, R + x, Math.max(20, R + y + (k < 1 ? 7 : 0)), 6);
     }
     for (const mk of this.markers) {
       const dx = ((mk.x - px) / MAP_MPP) * zm, dz = ((mk.z - pz) / MAP_MPP) * zm;
