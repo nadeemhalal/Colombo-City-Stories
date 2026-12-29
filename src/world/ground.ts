@@ -236,7 +236,9 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
 
   const canals = new MeshBuilder();
   // (the map also runs a line down the middle of every river: only what is on dry land is a canal)
-  const river = (x: number, z: number) => city.water.reduce((n, p) => {
+  const span = city.water.map((p) => { let lo = Infinity, hi = -Infinity; for (let i = 1; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return [lo, hi]; });
+  const river = (x: number, z: number) => city.water.reduce((n, p, k) => {
+    if (z < span[k][0] || z > span[k][1]) return n;
     for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if (p[i + 1] > z !== p[j + 1] > z && x < ((p[j] - p[i]) * (z - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) n = !n;
     return n;
   }, false);

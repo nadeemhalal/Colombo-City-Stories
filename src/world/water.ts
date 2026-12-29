@@ -64,7 +64,8 @@ function shoreMap(city: CityData, full: LandMask) {
   const walls = buildLandMask(b, RES, city.coast, city.water, city.piers.filter((q) => !q.open).concat(city.roads.filter((r) => !r.up)).map((q) => ({ w: Math.max(12, q.w), p: q.p })), city.land).data;
   const ways = new Uint8Array(N), sweep = (dr: number) => {
     const f = new Uint8Array(N);
-    for (let c = 0; c < w; c++) for (let r = 0; r < h; r++) {
+    // row by row, the one each looks at first
+    for (let n = 0; n < h; n++) for (let c = 0, r = dr > 0 ? h - 1 - n : n; c < w; c++) {
       const i = r * w + c, q = r + dr;
       f[i] = walls[i] > 127 ? 0 : c === 0 || q < 0 || q >= h ? 1 : f[q * w + c - 1];
       ways[i] += f[i];
@@ -115,7 +116,7 @@ function rippleTexture() {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     let a = 1e9, b = 1e9;
     for (const [px, py] of P) {
-      const dx = Math.abs(px - x), dy = Math.abs(py - y), d = Math.hypot(Math.min(dx, N - dx), Math.min(dy, N - dy));
+      const dx = Math.abs(px - x), dy = Math.abs(py - y), ex = Math.min(dx, N - dx), ey = Math.min(dy, N - dy), d = Math.sqrt(ex * ex + ey * ey);
       if (d < a) { b = a; a = d; } else if (d < b) b = d;
     }
     lace[y * N + x] = Math.max(0, 1 - (b - a) / 7) ** 1.4;

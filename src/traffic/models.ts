@@ -271,20 +271,22 @@ async function loadModel(url: string): Promise<Part | null> {
 
 /**
  * Load the modelled vehicles: call before building traffic. Whatever fails keeps its simple built-in shape.
- * Only the light ones and the player's tuk-tuk are waited for; the other detailed ones follow in the background.
+ * Only the light ones and the player's tuk-tuk: the other detailed ones follow with loadDetailedVehicles.
  */
 export async function loadVehicleModels(base: string) {
-  const load = async (into: Map<string, Part>, name: string, file: string) => {
-    const g = await loadModel(`${base}${file}.glb`);
-    if (g) into.set(name, g);
-  };
+  const load = (into: Map<string, Part>, name: string, file: string) => loadInto(into, name, `${base}${file}.glb`);
   await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.filter((t) => !t.service).map((t) => load(light, t.name, `${t.name}-traffic`))]);
   // police cars and ambulances are ordinary ones in other colours
   const dress = (into: Map<string, Part>, t: VehicleType) => { const g = t.service && into.get(t.service); if (g) into.set(t.name, livery(t.name, g)); };
   for (const t of VEHICLE_TYPES) dress(light, t);
-  void (async () => {
-    for (const t of VEHICLE_TYPES) if (!t.service && !detailed.has(t.name)) await load(detailed, t.name, t.name);
-  })();
+}
+/** the ones the player drives, one after the other, once the game is ready: unpacking them would only hold it up */
+export async function loadDetailedVehicles(base: string) {
+  for (const t of VEHICLE_TYPES) if (!t.service && !detailed.has(t.name)) await loadInto(detailed, t.name, `${base}${t.name}.glb`);
+}
+async function loadInto(into: Map<string, Part>, name: string, url: string) {
+  const g = await loadModel(url);
+  if (g) into.set(name, g);
 }
 
 /** the shape for traffic (with a rider on the two-wheelers) */

@@ -28,7 +28,7 @@ export function buildLampMap(bounds: { minX: number; maxX: number; minZ: number;
   for (const l of heads) {
     const u = (l.x - bounds.minX) * kx, v = (l.z - bounds.minZ) * kz, ch = (l.y ?? 0) > 3 ? 1 : 0; // the streets, and up on the raised roads
     for (let j = Math.max(0, Math.floor(v - POOL_R * kz)); j < Math.min(h, v + POOL_R * kz); j++) for (let i = Math.max(0, Math.floor(u - POOL_R * kx)); i < Math.min(w, u + POOL_R * kx); i++) {
-      const a = pool(Math.hypot((i + 0.5 - u) / kx, (j + 0.5 - v) / kz) / POOL_R), at = (j * w + i) * 2 + ch;
+      const ex = (i + 0.5 - u) / kx, ez = (j + 0.5 - v) / kz, a = pool(Math.sqrt(ex * ex + ez * ez) / POOL_R), at = (j * w + i) * 2 + ch;
       // where two pools meet they close in on full brightness: added up, they burn white patches into the road
       px[at] += Math.round((255 - px[at]) * a);
     }

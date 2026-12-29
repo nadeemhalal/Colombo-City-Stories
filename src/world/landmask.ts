@@ -121,7 +121,8 @@ function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: numbe
   }
   for (const pier of piers) {
     const p = pier.p;
-    const half = pier.w / 2;
+    const half = pier.w / 2, rad = Math.ceil(half / res);
+    let lc = NaN, lr = NaN;
     for (let i = 0; i < p.length / 2 - 1; i++) {
       const x1 = p[i * 2], z1 = p[i * 2 + 1], x2 = p[i * 2 + 2], z2 = p[i * 2 + 3];
       const len = Math.hypot(x2 - x1, z2 - z1);
@@ -129,14 +130,16 @@ function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: numbe
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
-        const rad = Math.ceil(half / res);
         const cc = Math.floor((x - minX) / res), rr = Math.floor((z - minZ) / res);
+        // the same cell as the step before: painted already
+        if (cc === lc && rr === lr) continue;
+        lc = cc; lr = rr;
         if (cc >= 0 && rr >= 0 && cc < w && rr < h && !near[((rr >> 4) + 1) * bw + (cc >> 4) + 1]) continue;
         for (let dr = -rad; dr <= rad; dr++)
           for (let dc = -rad; dc <= rad; dc++) {
             const c = cc + dc, r = rr + dr;
             if (c < 0 || r < 0 || c >= w || r >= h) continue;
-            if (Math.hypot(dc * res, dr * res) <= half) data[r * w + c] = 255;
+            if (Math.sqrt(dc * res * dc * res + dr * res * dr * res) <= half) data[r * w + c] = 255;
           }
       }
     }

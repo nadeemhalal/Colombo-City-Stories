@@ -366,6 +366,7 @@ interface Guest { p: Interior['people'][number]; b: Interior; ph: number; k: num
 
 export interface Doorway { name: string; x: number; z: number; facing: number }
 
+const NEAR = 260;
 export class Interiors {
   group = new THREE.Group();
   readonly doorways: Doorway[] = [];
@@ -379,7 +380,8 @@ export class Interiors {
   private quat = new THREE.Quaternion();
   private v = new THREE.Vector3();
   private s = new THREE.Vector3();
-  private warm = 3;
+  /** the building whose turn it is to be drawn once, out of sight or not (-1: none) */
+  private warm = -1;
   private t = 0;
   /** the lift the player is standing in, and the one whose closed doors they are standing at */
   inLift: Lift | null = null;
@@ -390,23 +392,45 @@ export class Interiors {
   private roofY = 1e4;
   onArrive = () => {};
 
-  constructor(city: CityData, collision: Collision) {
+  /** the ones still to be built, and the lights of the next one if they are gathered already */
+  private rest: Plan[] = [];
+  private lamps: { p: Plan; lights: Interior['lights'] } | null = null;
+
+  /** Only what is near `at` is built now. Call `more` until it says no for the others; whoever comes near one before that gets it at once. */
+  constructor(city: CityData, private collision: Collision, at: THREE.Vector3) {
     this.group.name = 'interiors';
-    const plans = this.plans(city, collision);
-    for (const p of plans) {
-      const first = new Interior(p.name, p.f);
-      p.draw(first.kit());
-      const b = new Interior(p.name, p.f);
-      b.lights = first.lights; b.known = true;
-      p.draw(b.kit());
-      finishFittings(b);
-      b.build();
-      collision.spaces.push(b.space);
-      this.group.add(b.group);
-      this.list.push({ b, near: true });
+    for (const p of this.plans(city, collision)) {
       this.doorways.push({ name: p.name, x: p.f.ox - p.f.dx * 6, z: p.f.oz - p.f.dz * 6, facing: Math.atan2(p.f.dx, p.f.dz) });
+      if (Math.hypot(p.f.ox - at.x, p.f.oz - at.z) < NEAR) this.furnish(p); else this.rest.push(p);
     }
     this.people();
+  }
+
+  private gather(p: Plan) {
+    const first = new Interior(p.name, p.f, true);
+    p.draw(first.kit());
+    return (this.lamps = { p, lights: first.lights });
+  }
+  private furnish(p: Plan) {
+    const b = new Interior(p.name, p.f);
+    b.lights = (this.lamps?.p === p ? this.lamps : this.gather(p)).lights; b.known = true;
+    this.lamps = null;
+    p.draw(b.kit());
+    finishFittings(b);
+    b.build();
+    this.collision.spaces.push(b.space);
+    this.group.add(b.group);
+    this.list.push({ b, near: true });
+  }
+  /** a little more of the rest: true while there is any left */
+  more(): boolean {
+    const p = this.rest[0];
+    if (!p) return false;
+    if (this.lamps?.p !== p) { this.gather(p); return true; }
+    this.rest.shift();
+    this.furnish(p);
+    if (!this.rest.length) this.people();
+    return this.rest.length > 0;
   }
 
   private plans(city: CityData, collision: Collision): Plan[] {
@@ -492,6 +516,9 @@ export class Interiors {
   private people() {
     const all = this.list.flatMap(({ b }) => b.people.map((p) => ({ p, b })));
     if (!all.length) return;
+    // (built once more when there are more of them: whoever was there already keeps their number)
+    const old = this.crowd;
+    if (old) for (const m of [...old.bodies.map((q) => q.mesh), old.spots]) { this.group.remove(m); m.geometry.dispose(); m.dispose(); }
     let s = 7;
     const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     const KINDS = [() => looks.officeMan(rand), () => looks.officeWoman(rand), () => looks.sareeLady(rand), () => looks.casualMan(rand), () => looks.dressLady(rand), () => looks.tourist(rand, rand() < 0.5), () => soloLook(rand)];
@@ -508,12 +535,12 @@ export class Interiors {
       const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : closet[(i * 5 + 3) % closet.length];
       put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
-      return { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
+      return old?.who[i] ?? { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
     });
     const palTex = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat, THREE.FloatType);
     palTex.needsUpdate = true;
     const mat = addIndoorLight(personMaterial(palTex), indoor.always);
-    this.wear = (n) => { const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
+    this.wear = (n) => { this.worn = n; const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
     // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor or Amma (never both in sight); only people who can be seen are in them
     const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower, AMMA.lower]), top: new Set<number>([M.top, AMMA.top]), hair: new Set<number>([M.hair, AMMA.hair]), head: new Set<number>([M.head, AMMA.head]), acc: M.acc | AMMA.acc };
     const bodies = [1, 2, 0].map((level) => {
@@ -534,6 +561,7 @@ export class Interiors {
     const spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }), N + 1);
     spots.frustumCulled = false; spots.renderOrder = 1;
     this.crowd = { bodies, who, spots, look: { opt, ca, cb, acc } };
+    this.wear(this.worn);
     this.group.add(spots);
   }
 
@@ -576,28 +604,36 @@ export class Interiors {
     return best;
   }
   guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: w.p.who }; }
+  private worn = 0;
   /** change the mayor's saree */
-  wear: (n: number) => void = () => {};
+  wear: (n: number) => void = (n) => { this.worn = n; };
   setTalk(i: number, on: boolean) { this.crowd!.who[i].hold = on; }
 
   /** press a lift button: floor number in the lift, or call it to where you stand */
   press(i: number) { this.inLift?.go(i); }
   call() { if (this.atLift) { this.atLift.lift.go(this.atLift.stop); return true; } return false; }
 
+  /** draws everything once, wherever it is, so that walking up to a door never stalls */
+  warmUp() { this.warm = 0; }
+
   update(dt: number, player: { pos: THREE.Vector3; velY: number; onGround: boolean }, camera: THREE.Camera) {
     this.t += dt;
-    const warm = this.warm > 0;
-    if (this.warm >= 0) {
-      // draw everything once behind the loading screen, so that walking up to a door never stalls
-      this.warm--;
-      this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) o.frustumCulled = !warm; });
+    // (everybody indoors in the first turn)
+    const turn = this.warm, warm = turn === 0;
+    if (turn >= 0) {
+      const all = (n: number, on: boolean) => this.list[n]?.b.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.InstancedMesh).isInstancedMesh) o.frustumCulled = on; });
+      all(turn - 1, true); all(turn, false);
+      this.warm = turn < this.list.length ? turn + 1 : -1;
     }
     indoor.expose(this.exposure);
     this.inLift = null; this.atLift = null; this.inside = null;
     const p = player.pos, c = camera.position;
+    // here before its turn came
+    const early = this.rest.filter((q) => Math.min(Math.hypot(q.f.ox - c.x, q.f.oz - c.z), Math.hypot(q.f.ox - p.x, q.f.oz - p.z)) < NEAR);
+    if (early.length) { this.rest = this.rest.filter((q) => !early.includes(q)); for (const q of early) this.furnish(q); this.people(); }
     for (const it of this.list) {
       const { b } = it, m = b.space.centre;
-      it.near = warm || Math.hypot(c.x - m.x, c.z - m.z) < m.r + 70;
+      it.near = it === this.list[turn] || Math.hypot(c.x - m.x, c.z - m.z) < m.r + 70;
       b.group.visible = it.near;
       if (!it.near) continue;
       const u = b.space.u(p.x, p.z), d = b.space.d(p.x, p.z);

@@ -366,25 +366,40 @@ export class Post {
   /**
    * Has the graphics driver work out the shaders of all that is in the scene, many at a time and beside the game's
    * own work. Left to the first picture they are done one by one, and the game stands still until the last.
-   * `wait`: until they are done, or `wait` milliseconds have passed.
+   * `wait`: until they are done, or `wait` milliseconds have passed. With `at`, only what can be made out from there.
    */
-  async warmUp(scene: THREE.Scene, wait = 0) {
-    if (PHONE) return this.warmUpGently(scene, wait);
+  async warmUp(all: THREE.Scene, wait = 0, at?: THREE.Vector3) {
+    if (PHONE) return this.warmUpGently(all, wait, at);
+    const some: THREE.Object3D[] = [];
+    if (at) all.traverse((o) => { if (this.seenFrom(o, at)) some.push(o); });
+    const scene = at ? { traverse: (f: (o: THREE.Object3D) => void) => some.forEach(f), traverseVisible: () => {} } as unknown as THREE.Object3D : all;
     const old = this.renderer.getRenderTarget();
     // they depend on what they draw to
     this.renderer.setRenderTarget(this.composer.readBuffer);
-    const done = wait ? this.renderer.compileAsync(scene, this.camera) : this.renderer.compile(scene, this.camera);
+    const done = wait ? this.renderer.compileAsync(scene, this.camera, all) : this.renderer.compile(scene, this.camera, all);
     this.renderer.setRenderTarget(old);
     if (wait) await Promise.race([done, new Promise((r) => setTimeout(r, wait))]);
   }
 
+  private ball = new THREE.Sphere();
+  private seenFrom(o: THREE.Object3D, at: THREE.Vector3) {
+    const m = o as THREE.InstancedMesh;
+    if (!m.material) return false;
+    // (crowds of one thing are all over the city)
+    if (!m.isMesh || m.isInstancedMesh || !m.frustumCulled || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh) return true;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    m.updateWorldMatrix(true, false);
+    const b = this.ball.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld), d = Math.hypot(b.center.x - at.x, b.center.z - at.z);
+    return !(d - b.radius > 500 && b.radius < d * 0.012);
+  }
+
   /** a few at a time: a phone that works out a hundred at once runs out of memory */
-  private async warmUpGently(scene: THREE.Scene, wait: number) {
+  private async warmUpGently(scene: THREE.Scene, wait: number, at?: THREE.Vector3) {
     if (!wait) return;
     const seen = new Set<string>(), list: THREE.Object3D[] = [], end = performance.now() + wait;
     scene.traverse((o) => {
       const m = o as THREE.InstancedMesh;
-      if (!m.material) return;
+      if (!m.material || (at && !this.seenFrom(o, at))) return;
       const k = `${[m.material].flat().map((q) => q.id)} ${!!m.isInstancedMesh} ${!!m.instanceColor} ${!!(m as unknown as THREE.SkinnedMesh).isSkinnedMesh} ${m.receiveShadow}`;
       if (!seen.has(k)) { seen.add(k); list.push(o); }
     });

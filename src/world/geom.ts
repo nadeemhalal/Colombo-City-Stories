@@ -26,11 +26,11 @@ export class MeshBuilder {
   private built = false;
 
   vert(x: number, y: number, z: number, nx = 0, ny = 1, nz = 0, c?: THREE.Color, ex?: Record<string, number[]>) {
-    this.pos.push(x, y, z);
+    const n = this.pos.push(x, y, z);
     this.nor.push(nx, ny, nz);
     if (this.col && c) this.col.push(c.r, c.g, c.b);
-    if (ex) for (const k in ex) this.extra[k].data.push(...ex[k]);
-    return this.count - 1;
+    if (ex) for (const k in ex) { const to = this.extra[k].data; for (const v of ex[k]) to.push(v); }
+    return n / 3 - 1;
   }
   tri(a: number, b: number, c: number) { this.idx.push(a, b, c); }
 

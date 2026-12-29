@@ -43,7 +43,7 @@ import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
 import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle, cutOff } from './world/quality';
-import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
+import { setVehicleNight, VEHICLE_TYPES, loadDetailedVehicles, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
 import { Character } from './player/character';
@@ -168,6 +168,8 @@ async function main() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(canvas.clientWidth || 1, canvas.clientHeight || 1, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // asking the driver after each shader whether it went well stops everything until it has answered
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   softShadows();
@@ -186,6 +188,16 @@ async function main() {
   const services = new Services(siteList, collision);
   scene.add(places.group, services.group);
   const env = new Environment(scene, renderer);
+  let quality = detectQuality(renderer);
+  const post = new Post(renderer, scene, camera, quality === 'low' ? 0 : 4);
+  applyQuality(quality, renderer, post, env.sun);
+  // the player's tuk-tuk headlight
+  const headlight = new THREE.SpotLight(0xfff0d0, 0, 40, 0.5, 0.7, 1.5);
+  headlight.position.set(0, 1.05, 1.3);
+  headlight.target.position.set(0, 0, 14);
+  // always in the scene, dark until you drive: adding a light later makes every material rebuild its shader,
+  // which froze the game for seconds on getting in
+  scene.add(headlight, headlight.target);
   plantLimits(city, mask);
   const growth = new Growth(city);
   // (after that, as trees in the pavement don't turn a paved street green)
@@ -196,6 +208,11 @@ async function main() {
   scene.add(water.mesh, ground, surfaces);
   const buildings = buildBuildings(city);
   scene.add(buildings.group);
+  // the shaders of what stands there so far, while the rest is being built. They depend on the sky's light being there
+  env.update(16.5 * 60, 1, new THREE.Vector3());
+  const saved = loadPlace(), gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
+  const startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
+  void post.warmUp(scene, 0, startPos);
 
   setLoading(`Planting ${(city.trees.length / 4).toLocaleString()} trees…`, 0.5);
   await nextFrame();
@@ -219,19 +236,7 @@ async function main() {
   scene.add(contact.mesh, beams.mesh);
   const planes = new Planes();
   scene.add(planes.group);
-  let quality = detectQuality(renderer);
-  const post = new Post(renderer, scene, camera, quality === 'low' ? 0 : 4);
-  applyQuality(quality, renderer, post, env.sun);
-  // the player's tuk-tuk headlight
-  const headlight = new THREE.SpotLight(0xfff0d0, 0, 40, 0.5, 0.7, 1.5);
-  headlight.position.set(0, 1.05, 1.3);
-  headlight.target.position.set(0, 0, 14);
-  // always in the scene, dark until you drive: adding a light later makes every material rebuild its shader,
-  // which froze the game for seconds on getting in
-  scene.add(headlight, headlight.target);
-  // the shaders of what stands there so far, while the rest is being built. They depend on the sky's light being there
-  env.update(16.5 * 60, 1, new THREE.Vector3());
-  void post.warmUp(scene);
+  void post.warmUp(scene, 0, startPos);
 
   setLoading('Drawing the map…', 0.65);
   await nextFrame();
@@ -278,8 +283,6 @@ async function main() {
   await nextFrame();
   await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`), buildings.loadKit(`${import.meta.env.BASE_URL}models/`)]);
   const graph = new RoadGraph(city);
-  const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
-  const saved = loadPlace(), startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
   const traffic = new Traffic(graph, startPos.clone());
   scene.add(traffic.group);
   const peds = new Pedestrians(city, collision, startPos.clone(), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : [], [...CAST, ...STAFF], (x, z) => isLand(mask, x, z));
@@ -288,7 +291,7 @@ async function main() {
   scene.add(peds.group);
   setLoading('Opening the lobbies…', 0.88);
   await nextFrame();
-  const interiors = new Interiors(city, collision);
+  const interiors = new Interiors(city, collision, startPos);
   scene.add(interiors.group);
   // (a pause after each big piece lets the browser clear away what it was made from)
   await nextFrame();
@@ -302,6 +305,7 @@ async function main() {
   await nextFrame();
   const grass = new Grass(city, growth, tarmac, collision, mask);
   scene.add(grass.mesh);
+  void post.warmUp(scene, 0, startPos);
   peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
   traffic.furniture = furniture;
   const sight = new Sight(collision);
@@ -523,12 +527,16 @@ async function main() {
   scene.add(airfield.group, blast.group);
   bigmap.pads = airfield.pads;
   const LIVERY: [number, number][] = [[0xf2f2ef, 0xb3261e], [0xf4f4f2, 0x1d5fa8], [0x1e2a36, 0xd9a441], [0xe9e6dc, 0x2f6d4a]];
-  const fleet: Aircraft[] = airfield.pads.map((p, i) => new Aircraft('heli', p.x, p.y, p.z, p.heading, ...LIVERY[i % LIVERY.length]));
-  fleet.push(
-    new Aircraft('plane', -1050, 0, 482, Math.PI, 0xf4f4f1, 0xb3261e), new Aircraft('plane', -1032, 0, 482, Math.PI, 0xf4f1e6, 0x1d5fa8),
-    new Aircraft('jet', -1078, 0, 494, Math.PI, 0x8f999e, 0x5c676d), new Aircraft('jet', -1093, 0, 494, Math.PI, 0xb3a98d, 0x7a6a4c),
-  );
-  for (const a of fleet) scene.add(a.group);
+  const fleet: Aircraft[] = [];
+  const hangar: ConstructorParameters<typeof Aircraft>[] = [
+    ...airfield.pads.map((p, i): ConstructorParameters<typeof Aircraft> => ['heli', p.x, p.y, p.z, p.heading, ...LIVERY[i % LIVERY.length]]),
+    ['plane', -1050, 0, 482, Math.PI, 0xf4f4f1, 0xb3261e], ['plane', -1032, 0, 482, Math.PI, 0xf4f1e6, 0x1d5fa8],
+    ['jet', -1078, 0, 494, Math.PI, 0x8f999e, 0x5c676d], ['jet', -1093, 0, 494, Math.PI, 0xb3a98d, 0x7a6a4c],
+  ];
+  const rollOut = (k: number) => { const a = new Aircraft(...hangar.splice(k, 1)[0]); fleet.push(a); scene.add(a.group); };
+  /** those standing within sight of a place that are not there yet: the rest follow one by one once the game is running */
+  const rollOutNear = (x: number, z: number) => { for (let k = hangar.length - 1; k >= 0; k--) if (Math.hypot(hangar[k][1] - x, hangar[k][3] - z) < 950) rollOut(k); };
+  rollOutNear(startPos.x, startPos.z);
   let flying: Aircraft | null = null;
   Boat.lift = water.lift;
   const harbour = new Fleet(mask, collision);
@@ -538,7 +546,7 @@ async function main() {
   // drawn once behind the loading screen, so that the first take-off or crash doesn't stall
   let warm = 3;
   const warmMeshes: THREE.Object3D[] = [];
-  for (const g of [...fleet.map((a) => a.group), airfield.group, blast.group, harbour.group, fishing.group]) g.traverse((o) => { if (o.frustumCulled) warmMeshes.push(o); });
+  for (const g of [airfield.group, blast.group, harbour.group, fishing.group]) g.traverse((o) => { if (o.frustumCulled) warmMeshes.push(o); });
   for (const o of warmMeshes) o.frustumCulled = false;
 
   // hard knocks
@@ -892,7 +900,11 @@ async function main() {
   const loading = $('loading');
   setLoading('Turning on the lights…', 0.95);
   await nextFrame();
-  await post.warmUp(scene, 30000);
+  const lit = post.warmUp(scene, 30000, startPos);
+  // the graphics chip is busy for a second or two: the map is drawn meanwhile
+  await nextFrame();
+  cityMap.paint();
+  await lit;
   // (said once the first picture is there: that one takes a few seconds)
   let drawn = false;
   // pause: Esc pauses and Esc resumes; any key (or a click) starts the game, so no clicking is needed
@@ -1524,6 +1536,7 @@ async function main() {
       blast.update(dt);
       harbour.update(dt, sailing, camera.position, env.night, !!warm);
       airfield.update(dt, env.night);
+      if (hangar.length) rollOutNear(camera.position.x, camera.position.z);
       if (!warm) for (const a of fleet) a.group.visible = a === flying || a.pos.distanceToSquared(camera.position) < 900 * 900;
     }
     if (riding) {
@@ -1865,6 +1878,14 @@ async function main() {
       drawn = true;
       setLoading(touch.active ? 'Tap to play' : 'Press any key to start', 1);
       loading.classList.add('ready');
+      // then the insides of the buildings elsewhere, the aircraft, the shaders of the rest of the city and the finer vehicles
+      const later = () => {
+        // one small piece at a time, with room between them for the game
+        if (hangar.length) rollOut(0);
+        else if (!interiors.more()) return void post.warmUp(scene, 30000).then(() => { interiors.warmUp(); return loadDetailedVehicles(`${import.meta.env.BASE_URL}models/`); });
+        setTimeout(later, started && !paused ? 160 : 30);
+      };
+      setTimeout(later, 100);
     }
     if (shootNow) {
       shootNow = false;

@@ -179,6 +179,14 @@ const WHITE = hex(0xffffff), METAL = hex(0x9aa0a4), DARK = hex(0x22262a), BLACK 
 export const PALETTE = { WHITE, METAL, DARK, BLACK };
 
 /** one building's interior while it is being put together */
+/** takes nothing in: for the run through a plan that only gathers its lights */
+class NoMesh extends MeshBuilder {
+  vert() { return 0; }
+  tri() {}
+  triFacing() {}
+}
+
+const LAMP_CELL = 8;
 export class Interior {
   readonly space: Space;
   readonly group = new THREE.Group();
@@ -195,8 +203,10 @@ export class Interior {
   private texts: { text: string; h: number; col: string; c: [number, number, number][]; back?: string }[] = [];
   ambient = 0.3;
 
-  constructor(name: string, readonly f: Frame) {
+  /** dry: only its lights are wanted */
+  constructor(name: string, readonly f: Frame, private dry = false) {
     this.space = new Space(name, f);
+    if (dry) this.mb = this.glass = this.ext = new NoMesh();
     this.group.name = `inside-${name}`;
     this.group.position.set(f.ox, 0, f.oz);
   }
@@ -205,9 +215,22 @@ export class Interior {
   P(u: number, y: number, d: number): [number, number, number] { return [this.f.ux * u + this.f.dx * d, y, this.f.uz * u + this.f.dz * d]; }
   N(u: number, y: number, d: number): [number, number, number] { return [this.f.ux * u + this.f.dx * d, y, this.f.uz * u + this.f.dz * d]; }
 
+  /** the lights that can reach each square of the plan, in their own order */
+  private lit = new Map<number, Light[]>();
+  private lightsAt(u: number, d: number) {
+    const i = Math.floor(u / LAMP_CELL), j = Math.floor(d / LAMP_CELL), k = (i + 500) * 1000 + j + 500;
+    let l = this.lit.get(k);
+    if (!l) this.lit.set(k, (l = this.lights.filter((q) => {
+      const du = Math.max(i * LAMP_CELL - q.u, q.u - (i + 1) * LAMP_CELL, 0), dd = Math.max(j * LAMP_CELL - q.d, q.d - (j + 1) * LAMP_CELL, 0);
+      return du * du + dd * dd <= 260.01;
+    })));
+    return l;
+  }
+
   shade(u: number, y: number, d: number, nu: number, ny: number, nd: number) {
+    if (this.dry) return 1;
     let s = this.ambient + (ny < -0.5 ? 0.1 : 0.03 * ny) + 0.07 * Math.abs(nu);
-    for (const l of this.lights) {
+    for (const l of this.lightsAt(u, d)) {
       if (y < l.y0 || y > l.y1) continue;
       const du = l.u - u, dy = l.y - y, dd = l.d - d, q = du * du + dy * dy + dd * dd;
       if (q > 260) continue;
@@ -218,6 +241,7 @@ export class Interior {
   }
   /** flat rectangle given by its corner and two edges, split up so the light can fall off across it */
   panel(o: [number, number, number], a: [number, number, number], b: [number, number, number], n: [number, number, number], col: RGB, glow = 0, tile = 0, sub = 2.4) {
+    if (this.dry) return;
     const la = Math.hypot(...a), lb = Math.hypot(...b), na = Math.max(1, Math.ceil(la / sub)), nb = Math.max(1, Math.ceil(lb / sub));
     const base = this.mb.count, w = this.N(...n), c = new THREE.Color();
     for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) {

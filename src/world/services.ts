@@ -53,22 +53,24 @@ export function prepareServices(city: CityData): Site[] {
   const out: Site[] = [], taken = new Set<Building>();
   const roads: number[][] = [];
   for (const r of city.roads) if (r.t <= 6) for (let i = 0; i + 3 < r.p.length; i += 2) roads.push([r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], r.w / 2, r.t]);
+  const all = city.buildings.filter((b) => b.p.length), ax = Float32Array.from(all, (b) => b.p[0]), az = Float32Array.from(all, (b) => b.p[1]);
   for (const [kind, list] of [['police', POLICE], ['hospital', HOSPITALS]] as const) list.forEach((e, k) => {
-    const near: { b: Building; d: number; a: number }[] = [];
-    for (const b of city.buildings) {
-      const p = b.p;
-      if (!p.length || Math.abs(p[0] - e.x) > 260 || Math.abs(p[1] - e.z) > 260) continue;
+    const near: { b: Building; d: number; a: number; x0: number; x1: number; z0: number; z1: number }[] = [];
+    for (let n = 0; n < all.length; n++) {
+      if (Math.abs(ax[n] - e.x) > 260 || Math.abs(az[n] - e.z) > 260) continue;
+      const b = all[n], p = b.p;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, a = 0;
       for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); a += p[j] * p[i + 1] - p[i] * p[j + 1]; }
       const d = inside(e.x, e.z, p) ? 0 : Math.hypot(Math.max(x0 - e.x, e.x - x1, 0), Math.max(z0 - e.z, e.z - z1, 0));
-      if (d < 130) near.push({ b, d, a: Math.abs(a / 2) });
+      if (d < 130) near.push({ b, d, a: Math.abs(a / 2), x0, x1, z0, z1 });
     }
     const street = roads.filter((q) => Math.max(q[0], q[2]) > e.x - 220 && Math.min(q[0], q[2]) < e.x + 220 && Math.max(q[1], q[3]) > e.z - 220 && Math.min(q[1], q[3]) < e.z + 220);
     const gap = (x: number, z: number) => {
       let d = Infinity;
       for (const [ax, az, bx, bz, w, t] of street) {
         const dx = bx - ax, dz = bz - az, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        d = Math.min(d, Math.hypot(ax + dx * u - x, az + dz * u - z) - w + (t === 6 ? 4 : 0));
+        const px = ax + dx * u - x, pz = az + dz * u - z;
+        d = Math.min(d, Math.sqrt(px * px + pz * pz) - w + (t === 6 ? 4 : 0));
       }
       return d;
     };
@@ -80,14 +82,20 @@ export function prepareServices(city: CityData): Site[] {
       for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
         const ex = p[i] - p[j], ez = p[i + 1] - p[j + 1], L = Math.hypot(ex, ez);
         if (L < 6) continue;
-        const w = Math.min(want, L - 0.6), wx = (p[i] + p[j]) / 2, wz = (p[i + 1] + p[j + 1]) / 2;
+        const w = Math.min(want, L - 0.6);
+        // no better than the one there is, however near the street it stands
+        if (0.42 + q.d * 1.5 + (want - w) * 1.6 - Math.min(10, q.a / 150) >= bs) continue;
+        const wx = (p[i] + p[j]) / 2, wz = (p[i + 1] + p[j + 1]) / 2;
         let nx = ez / L, nz = -ex / L;
         if (inside(wx + nx * 0.3, wz + nz * 0.3, p)) { nx = -nx; nz = -nz; }
         const g = gap(wx + nx * 1.2, wz + nz * 1.2), ux = ex / L, uz = ez / L;
         // (looking out over the street, not along it or away from it)
         if (g < 0.6 || gap(wx + nx * 9, wz + nz * 9) > g + 3) continue;
         let room = 5;
-        for (const o of near) if (o.b !== q.b) for (const u of [0, -0.45, 0.45]) for (const r of [0.6, 1.6, 2.8, 4.4]) if (r < room && inside(wx + nx * r + ux * w * u, wz + nz * r + uz * w * u, o.b.p)) room = r;
+        for (const o of near) if (o.b !== q.b) for (const u of [0, -0.45, 0.45]) for (const r of [0.6, 1.6, 2.8, 4.4]) {
+          const x = wx + nx * r + ux * w * u, z = wz + nz * r + uz * w * u;
+          if (r < room && x >= o.x0 && x <= o.x1 && z >= o.z0 && z <= o.z1 && inside(x, z, o.b.p)) room = r;
+        }
         if (room < 1.7) continue;
         const score = g * 0.7 + q.d * 1.5 + (want - w) * 1.6 + (room < 4 ? 8 : 0) - Math.min(10, q.a / 150);
         if (score >= bs) continue;

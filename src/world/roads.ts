@@ -29,7 +29,8 @@ export class RoadIndex {
   on(x: number, z: number, margin = 0): boolean {
     for (const s of this.at(Math.floor(x / CELL), Math.floor(z / CELL))) {
       const u = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (z - s.az) * s.dz));
-      if (Math.hypot(x - s.ax - s.dx * u, z - s.az - s.dz * u) < s.r.w / 2 + margin) return true;
+      const ex = x - s.ax - s.dx * u, ez = z - s.az - s.dz * u;
+      if (Math.sqrt(ex * ex + ez * ez) < s.r.w / 2 + margin) return true;
     }
     return false;
   }
@@ -38,7 +39,7 @@ export class RoadIndex {
     let best: { seg: Seg; u: number; d: number; x: number; z: number } | null = null, bd = max;
     const n = Math.ceil(max / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const s of this.at(cx + i, cz + j)) {
-      const u = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (z - s.az) * s.dz)), px = s.ax + s.dx * u, pz = s.az + s.dz * u, d = Math.hypot(x - px, z - pz);
+      const u = Math.max(0, Math.min(s.len, (x - s.ax) * s.dx + (z - s.az) * s.dz)), px = s.ax + s.dx * u, pz = s.az + s.dz * u, d = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
       if (d < bd && ok(s, d, px, pz)) { bd = d; best = { seg: s, u, d, x: px, z: pz }; }
     }
     return best;
