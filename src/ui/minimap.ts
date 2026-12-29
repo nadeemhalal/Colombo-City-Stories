@@ -1,5 +1,6 @@
 import type { CityData } from '../types';
 import { MAP_MPP, type RoadLabel } from './mapRender';
+import { landmarkKind, sprite, type MapKind } from './mapIcons';
 
 /** Rotating circular minimap: camera forward is always up. */
 export class Minimap {
@@ -11,7 +12,7 @@ export class Minimap {
   markers: { x: number; z: number; color: string }[] = [];
   /** a line to follow: x, z pairs */
   route: number[] | null = null;
-  shops: { x: number; z: number; color: string }[] = [];
+  shops: { x: number; z: number; kind: string }[] = [];
 
   /** the label up for each street: one at a time, and the same one for as long as it is in view */
   private shown = new Map<string, RoadLabel>();
@@ -51,26 +52,22 @@ export class Minimap {
       ctx.lineWidth = 7 / zm; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
       ctx.lineWidth = 4 / zm; ctx.strokeStyle = '#1787d8'; ctx.stroke();
     }
-    for (const q of this.shops) {
-      const x = (q.x - px) / MAP_MPP, z = (q.z - pz) / MAP_MPP, r = 4.5 / zm;
-      if (Math.hypot(x, z) * zm > R) continue;
-      ctx.save(); ctx.translate(x, z); ctx.rotate(-camYaw);
-      ctx.fillStyle = q.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 / zm;
-      ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeRect(-r, -r, r * 2, r * 2);
+    // the same signs as on the big map, upright
+    const sign = (sx: number, sz: number, kind: MapKind, been = false) => {
+      const x = (sx - px) / MAP_MPP, z = (sz - pz) / MAP_MPP;
+      if (Math.hypot(x, z) * zm > R + 8) return;
+      ctx.save(); ctx.translate(x, z); ctx.rotate(-camYaw); ctx.scale(1 / zm, 1 / zm);
+      ctx.drawImage(sprite(kind, 8, this.dpr), -10, -10, 20, 20);
+      if (been) { ctx.beginPath(); ctx.arc(6, -6, 3, 0, Math.PI * 2); ctx.fillStyle = '#23a455'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = '#fff'; ctx.stroke(); }
       ctx.restore();
+    };
+    for (const q of this.shops) {
+      sign(q.x, q.z, q.kind as MapKind);
     }
 
     // landmarks
     for (const l of this.city.landmarks) {
-      const x = (l.x - px) / MAP_MPP, z = (l.z - pz) / MAP_MPP;
-      if (Math.hypot(x, z) * zm > R) continue;
-      ctx.beginPath();
-      ctx.arc(x, z, 4.5 / zm, 0, Math.PI * 2);
-      ctx.fillStyle = this.visited.has(l.id) ? '#3a9d5d' : '#d9534f';
-      ctx.fill();
-      ctx.lineWidth = 1.5 / zm;
-      ctx.strokeStyle = '#fff';
-      ctx.stroke();
+      sign(l.x, l.z, landmarkKind(l.id), this.visited.has(l.id));
     }
     ctx.restore();
 

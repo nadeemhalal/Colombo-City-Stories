@@ -190,7 +190,7 @@
       <div id="air"><b>Air</b><i><u></u></i></div>
       <div id="help">
         WASD run · Shift walk · Z auto-run (S stops) · Mouse or arrows look · F or click punch · Space jump (hold into a low wall to climb) ·
-        P your phone (calls, messages, camera, Facebook, TikTok, story) · Enter talk to someone, get in/out of any vehicle or board a stopped train · V calls a tuk-tuk to take you somewhere; at a bus stop it lets you wait for a bus · Enter while moving: jump off (it hurts less when you are slow) · L the stories you have heard · Q horn · Driving: B at a filling station (red square on the map) or charge point (green) to fill up, charge or repair, B anywhere else to find the nearest one · Flying: Space up, C down, W/S speed, A/D turn, Shift afterburner in the jet (helipads are the blue H on the map, planes and jets wait at the Port City airstrip) · Boats: the green boat on the map, W/S engine, A/D steer, Space stop, Enter to go ashore or swim · Swimming: go into the water, Shift to swim slowly, hold C to dive and Space to come up (watch your air) · Jobs: K lists them. Fishing: get a permit in Maligawatta, press B by the water, Space to strike, hold Space to reel and let go before the line snaps, then sell at a supermarket, meat shop or fish market · Bus: J picks a route, stop in the blue beam at each stop · Train: board any car as a passenger, or the front one to drive it · In a lift press the floor's number · J skip a taxi fare, hold J to turn taxi jobs on or off (drive a tuk-tuk and stop next to someone waving) · N mute · M map (click to fast travel) · T fast time · [ ] change hour · O change outfit · G graphics quality · R respawn · Esc pause
+        P your phone (calls, messages, camera, Facebook, TikTok, story) · Enter talk to someone, get in/out of any vehicle or board a stopped train · V calls a tuk-tuk to take you somewhere; at a bus stop it lets you wait for a bus · Enter while moving: jump off (it hurts less when you are slow) · L the stories you have heard · Q horn · Driving: B at a filling station (the pump on the map) or charge point (the lightning bolt) to fill up, charge or repair, B anywhere else to find the nearest one · Flying: Space up, C down, W/S speed, A/D turn, Shift afterburner in the jet (helipads are the blue H on the map, planes and jets wait at the Port City airstrip) · Boats: the boat signs on the map, W/S engine, A/D steer, Space stop, Enter to go ashore or swim · Swimming: go into the water, Shift to swim slowly, hold C to dive and Space to come up (watch your air) · Jobs: K lists them. Fishing: get a permit in Maligawatta, press B by the water, Space to strike, hold Space to reel and let go before the line snaps, then sell at a supermarket, meat shop or fish market · Bus: J picks a route, stop in the blue beam at each stop · Train: board any car as a passenger, or the front one to drive it · In a lift press the floor's number · J skip a taxi fare, hold J to turn taxi jobs on or off (drive a tuk-tuk and stop next to someone waving) · N mute · M map (click to fast travel) · T fast time · [ ] change hour · O change outfit · G graphics quality · R respawn · Esc pause
       </div>
     </div>
 
@@ -199,7 +199,9 @@
     <div id="bigmap">
       <canvas id="bigmap-canvas"></canvas>
       <button id="map-close" type="button">Close map</button>
-      <div class="hint">Drag to move · Wheel to zoom · Click to fast travel · M to close</div>
+      <div class="hint">Point at an icon for its name · Click to fast travel · Drag to move · Wheel to zoom · M to close</div>
+      <details id="map-key"><summary>Map key</summary><div id="map-key-list"></div></details>
+      <div id="map-card"><div><b id="map-name"></b><small id="map-kind"></small></div><button id="map-go" type="button">Go here</button><button id="map-x" type="button" aria-label="Close">✕</button></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

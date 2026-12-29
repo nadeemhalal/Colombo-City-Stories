@@ -1,7 +1,16 @@
 import type { CityData } from '../types';
+import { PHONE } from './device';
 import { MAP_MPP } from './mapRender';
+import { kindName, mapPlaces, sprite, type MapKind, type MapPlace } from './mapIcons';
 
-/** Full-screen north-up map. Drag to pan, wheel to zoom, click a spot to fast-travel there. */
+const R = PHONE ? 13 : 11;
+/** corners of the city's own names that say little at a glance: only once zoomed in */
+const MINOR = /gate|jct|junction|scheme|corner|square/i;
+
+/**
+ * Full-screen north-up map. Drag to pan, wheel to zoom, click a spot to fast-travel there. Only the parts of the
+ * city are named; every other place is an icon, whose name comes up under the mouse, or at a tap.
+ */
 export class BigMap {
   open = false;
   private ctx: CanvasRenderingContext2D;
@@ -54,23 +63,73 @@ export class BigMap {
       this.drag = null;
       if (wasClick && e.target === el) {
         const r = el.getBoundingClientRect();
+        const hit = this.at(e.clientX - r.left, e.clientY - r.top);
+        if (e.pointerType !== 'mouse') {
+          // no mouse to point with: a tap asks what it is, and the card takes you there
+          if (hit || this.card) { this.pick(hit); return; }
+        } else if (hit) { this.onTravel(hit.x, hit.z); return; }
         const mx = this.cx + (e.clientX - r.left - r.width / 2) / this.scale;
         const mz = this.cz + (e.clientY - r.top - r.height / 2) / this.scale;
         this.onTravel(mx * MAP_MPP + city.bounds.minX, mz * MAP_MPP + city.bounds.minZ);
       }
     });
     window.addEventListener('resize', () => this.open && this.draw());
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || this.drag?.moved) return;
+      const b = el.getBoundingClientRect(), hit = this.at(e.clientX - b.left, e.clientY - b.top);
+      el.style.cursor = hit ? 'pointer' : '';
+      if (hit !== this.hover) { this.hover = hit; this.draw(); }
+    });
+    el.addEventListener('pointerleave', () => { if (this.hover) { this.hover = null; this.draw(); } });
+    const $ = (id: string) => document.getElementById(id)!;
+    $('map-go').addEventListener('click', () => { const c = this.card; this.pick(null); if (c) this.onTravel(c.x, c.z); });
+    $('map-x').addEventListener('click', () => this.pick(null));
+  }
+
+  /** can he stand there */
+  land: (x: number, z: number) => boolean = () => true;
+  private all: MapPlace[] | null = null;
+  /** what is drawn now, and where on the screen */
+  private seen: { p: MapPlace; x: number; y: number }[] = [];
+  private hover: MapPlace | null = null;
+  private card: MapPlace | null = null;
+
+  private at(x: number, y: number): MapPlace | null {
+    let best: MapPlace | null = null, d = R + (PHONE ? 9 : 3);
+    for (const s of this.seen) { const q = Math.hypot(s.x - x, s.y - y); if (q < d) { d = q; best = s.p; } }
+    return best;
+  }
+  private pick(p: MapPlace | null) {
+    this.card = p;
+    const el = document.getElementById('map-card')!;
+    el.classList.toggle('show', !!p);
+    if (p) {
+      document.getElementById('map-name')!.textContent = p.name;
+      document.getElementById('map-kind')!.textContent = kindName(p.kind);
+      document.getElementById('map-go')!.hidden = !this.land(p.x, p.z);
+    }
+    if (this.open) this.draw();
+  }
+  /** what each icon means */
+  private key(kinds: Set<MapKind>) {
+    const box = document.getElementById('map-key-list')!;
+    if (box.childElementCount) return;
+    for (const k of kinds) {
+      const row = document.createElement('div'), pic = document.createElement('canvas'), s = sprite(k, 10, 2);
+      pic.width = s.width; pic.height = s.height; pic.getContext('2d')!.drawImage(s, 0, 0);
+      row.append(pic, kindName(k)); box.append(row);
+    }
   }
 
   private fingers = new Map<number, { x: number; y: number }>();
-  pads: { x: number; z: number }[] = [];
+  pads: { x: number; z: number; name?: string }[] = [];
   route: number[] | null = null;
-  shops: { x: number; z: number; name: string; color: string }[] = [];
+  shops: { x: number; z: number; name: string; kind: string }[] = [];
   /** where bus drivers start */
   stands: { x: number; z: number; name: string }[] = [];
   goal: { x: number; z: number } | null = null;
   /** boats you can take */
-  boats: { pos: { x: number; z: number } }[] = [];
+  boats: { pos: { x: number; z: number }; spec?: { label: string } }[] = [];
 
   show(px: number, pz: number, facing: number) {
     this.open = true;
@@ -80,6 +139,7 @@ export class BigMap {
     this.cx = (px - this.city.bounds.minX) / MAP_MPP;
     this.cz = (pz - this.city.bounds.minZ) / MAP_MPP;
     this.el.parentElement!.classList.add('open');
+    this.hover = null; this.pick(null);
     this.draw();
   }
   hide() {
@@ -104,76 +164,87 @@ export class BigMap {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    // district names
-    ctx.font = '600 13px system-ui, sans-serif';
-    for (const p of this.city.places) {
-      const [sx, sy] = toScreen(p.x, p.z);
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.fillStyle = '#444';
-      ctx.strokeText(p.n.toUpperCase(), sx, sy); ctx.fillText(p.n.toUpperCase(), sx, sy);
-    }
     if (this.route) {
       ctx.beginPath();
       for (let i = 0; i < this.route.length; i += 2) { const [sx, sy] = toScreen(this.route[i], this.route[i + 1]); ctx.lineTo(sx, sy); }
       ctx.lineJoin = ctx.lineCap = 'round';
       ctx.lineWidth = 7; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 4; ctx.strokeStyle = '#1787d8'; ctx.stroke();
     }
-    // shops that buy fish; their names once zoomed in
-    const tag = (x: number, y: number, color: string, letter: string, name: string) => {
-      ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(x - 7.5, y - 7.5, 15, 15, 3); ctx.fill(); ctx.stroke();
-      ctx.font = '700 10px system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(letter, x, y + 0.5);
-      if (this.scale < 0.75 && letter !== 'D') return;
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#222';
-      ctx.strokeText(name, x, y + 15); ctx.fillText(name, x, y + 15);
+
+    this.all ??= mapPlaces(this.city, this.shops, this.stands, this.pads).sort((a, b) => a.rank - b.rank);
+    this.key(new Set(['boat' as MapKind, ...this.all.map((p) => p.kind)]));
+    // nothing on top of anything else. Worked out for the whole city, not just what is on the screen, so that
+    // nothing comes and goes while the map is dragged
+    const taken: number[][] = [];
+    const free = (x: number, y: number, a: number, b: number) => taken.every((t) => Math.abs(t[0] - x) >= t[2] + a || Math.abs(t[1] - y) >= t[3] + b);
+    if (this.city.home) { const [x, y] = toScreen(this.city.home.x, this.city.home.z); taken.push([x, y, 13, 13]); }
+
+    // the icons: the best known first, the rest as there is room, so more of them come up on zooming in
+    this.seen = [];
+    const gap = R + (this.scale < 0.3 ? 5 : 2.5), put = (p: MapPlace, always = false) => {
+      const [x, y] = toScreen(p.x, p.z);
+      if (!always && !free(x, y, gap, gap)) return;
+      taken.push([x, y, gap, gap]);
+      if (x > -R && y > -R && x < w + R && y < h + R) this.seen.push({ p, x, y });
     };
-    for (const q of this.shops) { const [sx, sy] = toScreen(q.x, q.z); tag(sx, sy, q.color, q.name[0], q.name); }
-    for (const q of this.stands) { const [sx, sy] = toScreen(q.x, q.z); tag(sx, sy, '#5b3fa8', 'B', q.name); }
+    if (this.card) put(this.card, true);
+    for (const p of this.all) if (p.rank === 0 && p !== this.card) put(p);
+
+    // the parts of the city, the only words on the map
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.lineJoin = 'round';
+    const areas = [...this.city.places].sort((a, b) => +(a.kind !== 'suburb') - +(b.kind !== 'suburb'));
+    const words: [string, number, number][] = [];
+    for (const p of areas) {
+      if (p.kind !== 'suburb' && this.scale < (MINOR.test(p.n) ? 0.9 : 0.45)) continue;
+      const [x, y] = toScreen(p.x, p.z), a = ctx.measureText(p.n).width / 2 + 5;
+      if (!free(x, y, a, 10)) continue;
+      taken.push([x, y, a, 10]);
+      words.push([p.n, x, y]);
+    }
+
+    for (const p of this.all) if (p.rank > 0 && p !== this.card && (p.rank < 5 || this.scale > 0.22)) put(p);
+    this.sea ??= this.boats.map((b) => ({ x: 0, z: 0, name: b.spec ? b.spec.label[0].toUpperCase() + b.spec.label.slice(1) : 'Boat', kind: 'boat', rank: 4 }));
+    this.sea.forEach((p, i) => { p.x = this.boats[i].pos.x; p.z = this.boats[i].pos.z; if (p !== this.card) put(p); });
+    for (const { p, x, y } of this.seen) {
+      const big = p === this.card || p === this.hover ? R + 3 : R, s = sprite(p.kind, big, dpr);
+      ctx.drawImage(s, x - big - 2, y - big - 2, big * 2 + 4, big * 2 + 4);
+      if (!p.id || !this.visited.has(p.id)) continue;
+      // been there
+      ctx.beginPath(); ctx.arc(x + big * 0.75, y - big * 0.75, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#23a455'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + big * 0.75 - 2.3, y - big * 0.75); ctx.lineTo(x + big * 0.75 - 0.6, y - big * 0.75 + 1.8); ctx.lineTo(x + big * 0.75 + 2.4, y - big * 0.75 - 1.8);
+      ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    for (const [n, x, y] of words) {
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#3f434a';
+      ctx.strokeText(n, x, y); ctx.fillText(n, x, y);
+    }
     if (this.goal) {
       const [sx, sy] = toScreen(this.goal.x, this.goal.z);
-      ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = '#ffc928'; ctx.stroke();
-    }
-    // helipads
-    ctx.font = '700 11px system-ui, sans-serif';
-    for (const p of this.pads) {
-      const [sx, sy] = toScreen(p.x, p.z);
-      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#1d6fb8'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.fillText('H', sx, sy + 0.5);
-    }
-    // boats to take: a little hull and sail
-    for (const b of this.boats) {
-      const [sx, sy] = toScreen(b.pos.x, b.pos.z);
-      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#0a9a88'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.beginPath();
-      ctx.moveTo(sx - 5.5, sy + 1.5); ctx.lineTo(sx + 5.5, sy + 1.5); ctx.lineTo(sx + 3.5, sy + 4.5); ctx.lineTo(sx - 3.5, sy + 4.5); ctx.closePath();
-      ctx.moveTo(sx - 0.3, sy - 5.5); ctx.lineTo(sx + 4, sy + 0.2); ctx.lineTo(sx - 0.3, sy + 0.2); ctx.closePath(); ctx.fill();
-    }
-    // landmarks
-    ctx.font = '600 12px system-ui, sans-serif';
-    for (const l of this.city.landmarks) {
-      const [sx, sy] = toScreen(l.x, l.z);
-      ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2);
-      ctx.fillStyle = this.visited.has(l.id) ? '#3a9d5d' : '#d9534f';
-      ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#222';
-      ctx.strokeText(l.n, sx, sy - 14); ctx.fillText(l.n, sx, sy - 14);
+      ctx.beginPath(); ctx.arc(sx, sy, 15, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = '#ffc928'; ctx.stroke();
     }
     if (this.city.home) {
       const [sx, sy] = toScreen(this.city.home.x, this.city.home.z);
       ctx.beginPath(); ctx.moveTo(sx, sy - 10); ctx.lineTo(sx + 10, sy - 1); ctx.lineTo(sx + 6.5, sy - 1); ctx.lineTo(sx + 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy + 8); ctx.lineTo(sx - 6.5, sy - 1); ctx.lineTo(sx - 10, sy - 1); ctx.closePath();
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2463a8'; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
-      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#2463a8';
-      ctx.strokeText('Home', sx, sy - 15); ctx.fillText('Home', sx, sy - 15);
     }
     // player
     const [px, py] = toScreen(this.player.x, this.player.z);
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(Math.PI - this.player.facing);
-    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(0, 3); ctx.lineTo(-7, 7); ctx.closePath();
+    ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(8.5, 8.5); ctx.lineTo(0, 4); ctx.lineTo(-8.5, 8.5); ctx.closePath();
     ctx.fillStyle = '#1e6fd9'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
     ctx.restore();
+    // the name of what the mouse is on
+    const over = this.seen.find((s) => s.p === this.hover);
+    if (over) {
+      ctx.font = '600 13px system-ui, sans-serif';
+      const n = over.p.name, a = ctx.measureText(n).width / 2 + 9, x = Math.min(w - a - 6, Math.max(a + 6, over.x)), y = over.y < 50 ? over.y + 30 : over.y - 30;
+      ctx.beginPath(); ctx.roundRect(x - a, y - 13, a * 2, 26, 8); ctx.fillStyle = 'rgba(22,24,28,0.92)'; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(n, x, y + 0.5);
+    }
   }
+  private sea: MapPlace[] | null = null;
 }
