@@ -55,7 +55,7 @@ export class BigMap {
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
       // a finger is never quite still: a tap may wander a little
       if (!this.drag.moved && Math.abs(dx) + Math.abs(dy) <= (e.pointerType === 'touch' ? 10 : 3)) return;
-      this.drag.moved = true;
+      this.drag.moved = this.moved = true;
       this.cx -= dx / this.scale; this.cz -= dy / this.scale;
       this.drag.x = e.clientX; this.drag.y = e.clientY;
       this.draw();
@@ -154,11 +154,27 @@ export class BigMap {
     this.open = true;
     this.fingers.clear();
     this.drag = null;
+    this.moved = false;
     this.player = { x: px, z: pz, facing };
-    this.cx = (px - this.city.bounds.minX) / MAP_MPP;
-    this.cz = (pz - this.city.bounds.minZ) / MAP_MPP;
+    this.centre();
     this.el.parentElement!.classList.add('open');
     this.hover = null; this.pick(null);
+    this.draw();
+  }
+  /** the map has been dragged away from the player, and stays where it was left */
+  private moved = false;
+  private centre() {
+    this.cx = (this.player.x - this.city.bounds.minX) / MAP_MPP;
+    this.cz = (this.player.z - this.city.bounds.minZ) / MAP_MPP;
+  }
+  private drawn = 0;
+  /** called all the time while the map is open: the arrow goes and turns as he does, and the map with it */
+  follow(x: number, z: number, facing: number) {
+    const p = this.player, now = performance.now(), turn = Math.abs(Math.atan2(Math.sin(facing - p.facing), Math.cos(facing - p.facing)));
+    if ((Math.hypot(x - p.x, z - p.z) < 0.3 && turn < 0.02) || now - this.drawn < 50) return;
+    this.drawn = now;
+    this.player = { x, z, facing };
+    if (!this.moved) this.centre();
     this.draw();
   }
   hide() {

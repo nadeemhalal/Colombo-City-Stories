@@ -129,7 +129,7 @@ function loadPlace(): Left | null {
 async function main() {
   // after a graphics fault browsers refuse to draw for a while: say so now, not after loading the whole city
   if (!document.createElement('canvas').getContext('webgl2')) throw new NoGraphics();
-  setLoading('Downloading Colombo map data…', 0.05);
+  setLoading('Building road networks…', 0.05);
   const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
   const city = (await res.json()) as CityData;
@@ -157,7 +157,7 @@ async function main() {
   const siteList = prepareServices(city);
   const mended = mendRoads(city);
 
-  setLoading('Mapping the coastline and Beira Lake…', 0.15);
+  setLoading('Filling Beira Lake…', 0.15);
   await nextFrame();
   const mask = buildWalkMask(city, 2.5);
 
@@ -177,7 +177,7 @@ async function main() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
 
-  setLoading(`Raising ${city.buildings.length.toLocaleString()} buildings…`, 0.25);
+  setLoading('Raising the skyline…', 0.25);
   await nextFrame();
   const collision = new Collision();
   collision.decks = decks;
@@ -214,7 +214,7 @@ async function main() {
   const startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
   void post.warmUp(scene, 0, startPos);
 
-  setLoading(`Planting ${(city.trees.length / 4).toLocaleString()} trees…`, 0.5);
+  setLoading('Creating hope…', 0.5);
   await nextFrame();
   const trees = await Trees.load(city, collision, `${import.meta.env.BASE_URL}models/`);
   scene.add(trees.far, trees.near);
@@ -238,7 +238,7 @@ async function main() {
   scene.add(planes.group);
   void post.warmUp(scene, 0, startPos);
 
-  setLoading('Drawing the map…', 0.65);
+  setLoading('Drawing your map…', 0.65);
   await nextFrame();
   const visited = loadVisited();
   const cityMap = renderCityMap(city, mask);
@@ -250,7 +250,7 @@ async function main() {
   const input = new Input(canvas);
   const touch = new TouchControls(input), tilt = new Tilt();
   // the rigged model if public/models/player.glb is there, otherwise the built-in shape figure
-  setLoading('Dressing the player…', 0.72);
+  setLoading('Dressing Midan…', 0.72);
   const character: PlayerFigure = (await RiggedCharacter.load(`${import.meta.env.BASE_URL}models/player.glb`)) ?? new Character();
   scene.add(character.root);
   try { character.setOutfit(Number(localStorage.getItem('seeColombo.outfit') ?? 0) || 0); } catch { /* storage blocked */ }
@@ -279,7 +279,7 @@ async function main() {
   };
 
   // traffic and tuk-tuks
-  setLoading('Starting the traffic and people…', 0.82);
+  setLoading('Starting the tuk-tuks…', 0.82);
   await nextFrame();
   await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`), buildings.loadKit(`${import.meta.env.BASE_URL}models/`)]);
   const graph = new RoadGraph(city);
@@ -289,7 +289,7 @@ async function main() {
   const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; buildings.setLow(quality === 'low'); };
   crowdDetail();
   scene.add(peds.group);
-  setLoading('Opening the lobbies…', 0.88);
+  setLoading('Loading experiences…', 0.88);
   await nextFrame();
   const interiors = new Interiors(city, collision, startPos);
   scene.add(interiors.group);
@@ -898,7 +898,7 @@ async function main() {
   // overlays
   const start = $('start');
   const loading = $('loading');
-  setLoading('Turning on the lights…', 0.95);
+  setLoading('Setting everything up…', 0.95);
   await nextFrame();
   const lit = post.warmUp(scene, 30000, startPos);
   // the graphics chip is busy for a second or two: the map is drawn meanwhile
@@ -1246,6 +1246,12 @@ async function main() {
   /** which way the rod points, and how long the player has been trying to walk off */
   let rodH = 0, rodT = 0;
 
+  /** for the arrow on the big map: where he is and which way he is going, or on foot which way he looks */
+  const whereabouts = (): [number, number, number] => {
+    const pose = riding?.train.pose[riding.car], v = flying ?? sailing ?? driving;
+    return [player.pos.x, player.pos.z, v ? v.heading : rides.on ? rides.on.heading : pose ? pose.h : follow.yaw + Math.PI];
+  };
+
   renderer.setAnimationLoop(() => {
     timer.update();
     // while paused the world stands still: no time passes and key presses are ignored
@@ -1257,7 +1263,7 @@ async function main() {
 
     if (input.wasPressed('KeyM')) {
       if (bigmap.open) { bigmap.hide(); input.free = input.wantLock = true; input.lock(); }
-      else { bigmap.show(player.pos.x, player.pos.z, driving?.heading ?? (riding ? riding.train.pose[riding.car].h : player.facing)); input.free = input.wantLock = false; input.unlock(); }
+      else { bigmap.show(...whereabouts()); input.free = input.wantLock = false; input.unlock(); }
     }
     phone.paused = paused || bigmap.open;
     if (input.wasPressed('KeyP') && !paused && !bigmap.open && !talk.open && fadeT <= 0) { menu.close(); phone.toggle(); }
@@ -1860,8 +1866,9 @@ async function main() {
     }));
     minimap.route = bigmap.route = busJob.route?.path ?? goalWay;
     bigmap.goal = busJob.active ? busJob.beacon : goal;
+    if (bigmap.open) bigmap.follow(...whereabouts());
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal && goal.label !== MARKER ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];
-    minimap.markers = fly ? airfield.pads.filter((p) => Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 1500).map((p) => ({ x: p.x, z: p.z, color: '#2f8fe0' })).concat(taxi.markers()) : boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers();
+    minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers();
     if (rides.called) next.push({ x: rides.called.x, z: rides.called.z, color: '#ffc928' });
     // whoever is on the way with a siren
     for (const u of emergency.marks()) if (Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 400) next.push({ x: u.x, z: u.z, color: u.kind === 'police' ? '#3b6cff' : '#1fb866' });
