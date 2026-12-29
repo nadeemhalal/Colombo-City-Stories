@@ -32,6 +32,7 @@ import { Interiors, prepareHotels } from './world/interiors';
 import { Airfield, Blast, prepareAirfield } from './world/airfield';
 import { buildTownHall, prepareTownHall } from './world/townHall';
 import { buildRedMosque, prepareRedMosque } from './world/redMosque';
+import { buildFortStation, prepareFortStation } from './world/fortStation';
 import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
@@ -135,6 +136,7 @@ async function main() {
   prepareHarbour(city);
   prepareTownHall(city);
   prepareRedMosque(city);
+  prepareFortStation(city);
   prepareHome(city);
   const fuelList = prepareStations(city);
   const placeList = preparePlaces(city);
@@ -184,13 +186,13 @@ async function main() {
   const landmarks = buildLandmarks(city, collision);
   const itc = buildItc(city, collision);
   const towers = buildTowers(collision);
-  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision);
+  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision), fortStation = buildFortStation(collision);
   const malls = buildMalls(collision, city.buildings.some((b) => b.n === 'One Galle Face'));
   const fort = buildFort(collision), hotel = buildGalleFaceHotel(collision);
   const home = buildHome(city, collision);
   const kalyani = buildKalyani(city, decks, collision);
   const portCity = buildPortCity(city, footbridge, decks, collision, mask);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
+  scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, portCity.lights);
   scene.add(lamps.group);
   const contact = new ContactShadows();
@@ -280,7 +282,7 @@ async function main() {
   await nextFrame();
   const grass = new Grass(city, growth, tarmac, collision, mask);
   scene.add(grass.mesh);
-  peds.setSpots(halts.spots);
+  peds.setSpots([...halts.spots, ...fortStation.spots]);
   traffic.furniture = furniture;
   const sight = new Sight(collision);
   traffic.sight = peds.sight = sight;
@@ -531,14 +533,16 @@ async function main() {
     if (!riding) return;
     trainJob.end('You left the train.');
     const d = riding;
-    // step down on the side we boarded, or the other side if that one is blocked
-    let placed = false;
+    // out on the side we boarded, or the other side if that one is blocked; onto a platform sooner than down to the ground
+    let best = -1, out = { x: 0, z: 0, y: 0, side: d.side };
     for (const side of [d.side, -d.side as 1 | -1]) {
-      trains.doorPos({ ...d, side }, doorV, 2.2);
-      if (isLand(mask, doorV.x, doorV.z) && !collision.pointBlocked(doorV.x, 0.5, doorV.z)) { player.teleport(doorV.x, doorV.z, 0); placed = true; break; }
+      trains.doorPos({ ...d, side }, doorV, 2.4);
+      const y = collision.groundAt(doorV.x, doorV.z, 1.2);
+      const good = isLand(mask, doorV.x, doorV.z) && !collision.pointBlocked(doorV.x, y + 0.5, doorV.z) ? (y > 0.5 ? 2 : 1) : 0;
+      if (good > best) { best = good; out = { x: doorV.x, z: doorV.z, y, side }; }
     }
-    if (!placed) { trains.doorPos(d, doorV, 2.2); player.teleport(doorV.x, doorV.z, 0); }
-    player.facing = d.train.pose[d.car].h + (Math.PI / 2) * d.side;
+    player.teleport(out.x, out.z, out.y);
+    player.facing = d.train.pose[d.car].h + (Math.PI / 2) * out.side;
     riding = null;
     trains.riding = null;
   };
@@ -1545,6 +1549,7 @@ async function main() {
     towers.update(env.night);
     townHall.update(env.night);
     redMosque.update(env.night);
+    fortStation.update(env.night);
     fort.update(env.night);
     malls.update(env.night);
     hotel.update(env.night);

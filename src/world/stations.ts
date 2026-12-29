@@ -19,7 +19,7 @@ const TOP = 0.95; // height of a railway platform
 const DECK = 6.1; // and of the footbridge
 const Y = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 /** in metres: x along, z towards whoever looks at it */
-const frame = (x: number, y: number, z: number, h: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(Y, h), ONE);
+export const frame = (x: number, y: number, z: number, h: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(Y, h), ONE);
 
 interface P { x: number; z: number; nx: number; nz: number; dx: number; dz: number; s: number }
 /** points every `step` m along polyline p, from `from` to `to` metres either side of (segment i, t) */
@@ -70,23 +70,23 @@ function loft(pts: P[], side: number, prof: V2[], hex: number): Part {
 /** two slopes of tiles, t thick, from a to b with the ridge in the middle */
 const gable = (a: number, b: number, eaves: number, ridge: number, t = 0.12): V2[] => [[a, eaves], [(a + b) / 2, ridge], [b, eaves], [b, eaves - t], [(a + b) / 2, ridge - t], [a, eaves - t]];
 
-const bench = (): Part[] => [
+export const bench = (): Part[] => [
   ...[-0.14, 0, 0.14].map((z) => box(1.8, 0.05, 0.11, 0, 0.46, z, WOOD)), ...[0.62, 0.8].map((y) => box(1.8, 0.12, 0.04, 0, y, -0.22, WOOD)),
   ...[0.75, -0.75].flatMap((x) => [box(0.06, 0.45, 0.4, x, 0.22, 0, IRON), box(0.06, 0.45, 0.05, x, 0.66, -0.25, IRON)]),
 ];
 /** a tea and newspaper kiosk, open towards +z */
-const kiosk = (hex: number): Part[] => [
+export const kiosk = (hex: number): Part[] => [
   box(2.4, 1.0, 1.3, 0, 0.5, 0, hex), box(2.4, 1.3, 0.08, 0, 1.65, -0.61, hex), ...[1.16, -1.16].map((x) => box(0.08, 1.3, 1.3, x, 1.65, 0, hex)), box(2.7, 0.1, 2.0, 0, 2.35, 0.25, TILE),
   box(2.3, 0.05, 1.4, 0, 1.03, 0.05, WOOD), box(2.2, 0.04, 0.3, 0, 1.55, -0.42, WOOD), box(0.9, 0.05, 0.12, 0, 2.27, 0.2, GLOW),
   ...[0xc8102e, 0xe8b81e, 0x2b6cb0, 0x3e7a52, 0xe58e1a, 0xf1ede0].flatMap((c, i) => [box(0.26, 0.28, 0.2, -0.85 + i * 0.34, 1.71, -0.42, c), box(0.24, 0.12, 0.3, -0.85 + i * 0.34, 1.12, 0.35, [0xf1ede0, 0xe8b81e, 0xc8102e][i % 3])]),
 ];
-const clock = (): Part[] => [
+export const clock = (): Part[] => [
   limb([0, 0.42, 0], [0, 0.9, 0], 0.025, IRON), col(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 20).rotateX(Math.PI / 2), IRON), col(new THREE.CylinderGeometry(0.36, 0.36, 0.18, 20).rotateX(Math.PI / 2), WHITE),
   ...[1, -1].flatMap((s) => [box(0.035, 0.24, 0.01, 0, 0.1, 0.1 * s, 0x1b1b1b), box(0.2, 0.035, 0.01, 0.08 * s, 0, 0.1 * s, 0x1b1b1b)]),
 ];
 
 /** a sign with words painted on it, readable from both sides; the middle of it at y */
-function sign(text: string, w: number, h: number, m: THREE.Matrix4, look = { back: '#f4f1e6', ink: '#1b1b1b' }) {
+export function sign(text: string, w: number, h: number, m: THREE.Matrix4, look = { back: '#f4f1e6', ink: '#1b1b1b' }) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = Math.round((512 * h) / w);
   const x = c.getContext('2d')!, H = c.height;
@@ -131,7 +131,8 @@ export class Stations {
       const b = { p: p.slice(i, i + 4), x0: Math.min(p[i], p[i + 2]) - 4, x1: Math.max(p[i], p[i + 2]) + 4, z0: Math.min(p[i + 1], p[i + 3]) - 4, z1: Math.max(p[i + 1], p[i + 3]) + 4 };
       for (let x = b.x0 >> 5; x <= b.x1 >> 5; x++) for (let z = b.z0 >> 5; z <= b.z1 >> 5; z++) { const k = x * 100000 + z, l = this.boxes.get(k); if (l) l.push(b); else this.boxes.set(k, [b]); }
     }
-    for (const st of city.trains?.stations ?? []) this.railway(st);
+    // (Fort is hand-made, in fortStation.ts)
+    for (const st of city.trains?.stations ?? []) if (st.n !== 'Colombo Fort') this.railway(st);
     const buses: { m: THREE.Matrix4; c: number }[] = [];
     // the Central Bus Station is on the map as buildings only
     for (const s of [{ n: 'Central Bus Station', x: 1300, z: -20 }, ...(city.busStations ?? [])]) this.busStand(s, buses);

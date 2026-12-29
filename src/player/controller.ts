@@ -9,6 +9,7 @@ const SWIM = { easy: 1.7, fast: 2.9 };
 const GRAVITY = 20;
 const JUMP_V = 6.4; // ~1 m jump
 const RADIUS = 0.32;
+const STEP = 0.3; // kerbs and stairs up to this height are walked up
 const MANTLE_MAX = 1.8; // ledges up to this height above the feet can be climbed
 
 export class PlayerController {
@@ -117,7 +118,8 @@ export class PlayerController {
       const nz = this.pos.z + (this.vel.y * dt) / steps;
       this.pos.x = Math.min(this.limit.maxX, Math.max(this.limit.minX, nx));
       this.pos.z = Math.min(this.limit.maxZ, Math.max(this.limit.minZ, nz));
-      const res = this.collision.resolve(this.pos, RADIUS, this.pos.y);
+      // on foot, kerbs and stairs are stepped up without a jump
+      const res = this.collision.resolve(this.pos, RADIUS, this.pos.y + (this.onGround && !this.swimming ? STEP : 0));
       blockedBy = Math.min(blockedBy, res.blockedBy);
       // deep enough, one swims under the boats
       if (this.depth < 3) {
@@ -166,8 +168,8 @@ export class PlayerController {
     this.velY -= GRAVITY * dt;
     this.pos.y += this.velY * dt;
     const ground = this.overWater() ? -50 : this.collision.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, 0));
-    // keep to the floor walking down an escalator or off a kerb instead of hopping
-    const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3 && (!!this.collision.spaceAt(this.pos.x, this.pos.y + 0.3, this.pos.z) || (ground > 0 && this.collision.decks?.level(this.pos.x, this.pos.z, this.pos.y) != null));
+    // keep to the floor walking down stairs or an escalator, or off a kerb instead of hopping
+    const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3;
     if (this.pos.y <= ground || stick) {
       if (!this.onGround) this.landed = -this.velY;
       this.pos.y = ground;

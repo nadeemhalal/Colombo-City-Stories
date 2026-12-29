@@ -60,7 +60,7 @@ export const STORIES: Story[] = [
     'My grandfather went to work by tram. Yes, here! Electric trams ran in Colombo from 1899 until 1960.',
     'One line went from Fort to Grandpass, another past the railway station to Borella.',
     'They say bits of the old rail still show through the road near the Old Town Hall. Look down when you cross. Actually no, look at the buses first.'] },
-  { id: 'olcott', title: 'The colonel outside the station', where: 'Fort Railway Station', x: 798, z: 110, pages: [
+  { id: 'olcott', title: 'The colonel outside the station', where: 'Fort Railway Station', x: 803.7, z: 95.4, pages: [
     'The statue outside Fort Station, with the beard? That’s Henry Steel Olcott. An American, a colonel from their Civil War.',
     'He came here in 1880, became a Buddhist, and helped start Buddhist schools across the island. Some of the biggest schools in Colombo go back to that.',
     'So every morning, thousands of people running for the train go past a colonel from New Jersey.'] },
