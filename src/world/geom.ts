@@ -23,6 +23,7 @@ export class MeshBuilder {
     for (const [k, size] of Object.entries(extra)) this.extra[k] = { size, data: [] };
   }
   get count() { return this.pos.length / 3; }
+  private built = false;
 
   vert(x: number, y: number, z: number, nx = 0, ny = 1, nz = 0, c?: THREE.Color, ex?: Record<string, number[]>) {
     this.pos.push(x, y, z);
@@ -46,17 +47,17 @@ export class MeshBuilder {
 
   /** the same as build, cut into squares `size` metres across that share their points, so that only those in view are drawn */
   tiles(size: number): THREE.BufferGeometry[] {
-    const whole = this.build(), by = new Map<string, number[]>(), p = this.pos;
-    for (let i = 0; i < this.idx.length; i += 3) {
-      const a = this.idx[i], k = `${Math.floor(p[a * 3] / size)},${Math.floor(p[a * 3 + 2] / size)}`;
+    const p = this.pos, idx = this.idx, wide = this.count > 65535, whole = this.build(), by = new Map<string, number[]>();
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], k = `${Math.floor(p[a * 3] / size)},${Math.floor(p[a * 3 + 2] / size)}`;
       let l = by.get(k);
       if (!l) by.set(k, (l = []));
-      l.push(a, this.idx[i + 1], this.idx[i + 2]);
+      l.push(a, idx[i + 1], idx[i + 2]);
     }
     return [...by.values()].map((l) => {
       const g = new THREE.BufferGeometry(), b = new THREE.Box3(), v = new THREE.Vector3();
       for (const [n, a] of Object.entries(whole.attributes)) g.setAttribute(n, a);
-      g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(l, 1) : new THREE.Uint16BufferAttribute(l, 1));
+      g.setIndex(wide ? new THREE.Uint32BufferAttribute(l, 1) : new THREE.Uint16BufferAttribute(l, 1));
       // (their own bounds: the shared points reach across the whole city)
       for (const i of l) b.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
       g.boundingBox = b;
@@ -65,7 +66,9 @@ export class MeshBuilder {
     });
   }
 
+  /** once only: the lists it was collected in are let go, or they stay for good with whatever still refers to this */
   build(): THREE.BufferGeometry {
+    if (this.built) console.warn('shape built twice: the second one is empty');
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
@@ -74,6 +77,10 @@ export class MeshBuilder {
     g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
+    this.built = true;
+    this.pos = []; this.nor = []; this.idx = [];
+    if (this.col) this.col = [];
+    for (const e of Object.values(this.extra)) e.data = [];
     return dropAfterUpload(g);
   }
 }

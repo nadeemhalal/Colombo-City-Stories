@@ -5,12 +5,15 @@ import { addLampLight } from './lamplight';
 import type { Building, CityData, Flat } from '../types';
 import { BUILDING_STYLES, ROAD_TYPES } from '../types';
 import { MeshBuilder, chunkedInstances } from './geom';
+import { PHONE } from '../ui/device';
+import { isGentle } from './quality';
 
 // Buildings are built in 250 m chunks, in full detail only near the player (streamed in and out as you
 // move), with a cheap box per building standing in for everything further away.
 const CHUNK = 250;
-const DETAIL_IN = 520; // build full detail for chunks closer than this (m, to the chunk edge)
-const DETAIL_OUT = 760; // and drop it again beyond this
+// a phone hasn't the memory for as much, least of all one that ran out before
+const DETAIL_IN = PHONE ? (isGentle() ? 200 : 300) : 520; // build full detail for chunks closer than this (m, to the chunk edge)
+const DETAIL_OUT = PHONE ? DETAIL_IN + 140 : 760; // and drop it again beyond this
 
 // Colombo street colours: whitewash and cream, sun-faded pastels, ochre, terracotta, mint and
 // sky blue; colonial buildings in buff, cream and red brick.

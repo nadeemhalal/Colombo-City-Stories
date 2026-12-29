@@ -24,6 +24,21 @@ const GENTLE = 'seeColombo.gentle';
 let gentle = false;
 try { gentle = localStorage.getItem(GENTLE) === '1'; } catch { /* storage blocked */ }
 export const isGentle = () => gentle;
+
+// A phone short of memory stops the page without a word, and then opens it again: if the last game ended with
+// neither a goodbye nor a switch to another app, take the lighter way this time instead of stopping again.
+const ALIVE = 'seeColombo.alive';
+/** the last game on this phone was cut off */
+export let cutOff = false;
+if (PHONE) {
+  const say = (on: boolean) => { try { if (on) localStorage.setItem(ALIVE, '1'); else localStorage.removeItem(ALIVE); } catch { /* storage blocked */ } };
+  try { cutOff = localStorage.getItem(ALIVE) === '1'; } catch { /* storage blocked */ }
+  if (cutOff) { gentle = true; try { localStorage.setItem(GENTLE, '1'); } catch { /* storage blocked */ } }
+  say(!document.hidden);
+  document.addEventListener('visibilitychange', () => say(!document.hidden));
+  window.addEventListener('pagehide', () => say(false));
+  window.addEventListener('pageshow', () => say(!document.hidden));
+}
 /** remember it until the player picks a quality */
 export function goGentle(on: boolean) {
   gentle = on;
@@ -65,7 +80,7 @@ export const resetEase = () => { step = 0; slowT = fastT = crawlT = 0; raises = 
 export function applyQuality(q: Quality, renderer: THREE.WebGLRenderer, post: Post, sun: THREE.DirectionalLight) {
   const low = q === 'low';
   // a phone's screen is small but very dense: one picture dot per CSS pixel would look coarse there
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, gentle ? Math.min(...STEPS[q]) : STEPS[q][step]));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, gentle ? (PHONE ? 1 : Math.min(...STEPS[q])) : STEPS[q][step]));
   const size = renderer.getSize(new THREE.Vector2());
   renderer.setSize(size.x, size.y, false);
   post.setSamples(low || gentle ? 0 : 4);

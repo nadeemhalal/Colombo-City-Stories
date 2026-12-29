@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHONE } from '../ui/device';
 
 // Photo textures for roads, ground, walls and roofs (built by scripts/build-textures.ts). Each colour
 // image averages to the same grey and is multiplied into the colour a surface already has. They load in
@@ -21,6 +22,21 @@ const pixel = (rgb: number[], colorSpace: THREE.ColorSpace) => {
 const PLAIN = pixel([162, 162, 162], THREE.SRGBColorSpace); // MID in sRGB
 const FLAT = pixel([128, 128, 255], THREE.NoColorSpace);
 
+/** half as wide and half as high on a phone, whose screen can't show the difference: a quarter of the memory */
+function forPhone(t: THREE.Texture) {
+  const im = t.image as HTMLImageElement;
+  if (!PHONE || im.width < 1024) return;
+  const c = document.createElement('canvas');
+  c.width = im.width / 2; c.height = im.height / 2;
+  const g = c.getContext('2d');
+  if (!g) return;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, 0, 0, c.width, c.height);
+  t.image = c;
+  // the graphics chip has it now
+  t.onUpdate = () => { c.width = c.height = 1; };
+}
+
 const cache = new Map<string, { value: THREE.Texture }>();
 
 function uniform(file: string, colour: boolean) {
@@ -30,6 +46,7 @@ function uniform(file: string, colour: boolean) {
     cache.set(file, u);
     const slot = u;
     new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${file}.webp`, (t) => {
+      forPhone(t);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = colour ? 8 : 2;

@@ -63,6 +63,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
   #loading.ready .foot { grid-template-columns: 1fr; }
   #loading.ready .keys { justify-content: flex-start; }
 }
+/* on a phone the posters stand still: each moving layer is a picture of its own in memory, just while the city is built */
+@media (pointer: coarse) { #loading .scene img { animation: none; will-change: auto; transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) {
   #loading .scene img, #loading.ready #loading-msg { animation: none; }
 }
@@ -284,6 +286,8 @@ body.touch #loc-road { display: -webkit-box; -webkit-box-orient: vertical; -webk
 body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
 @media (orientation: portrait) { body.touch:has(#job.show) #job-toast { top: calc(200px + var(--t)); } }
 @media (orientation: landscape) {
+  /* beside the round buttons at the top, and above the ones for the thumb */
+  body.touch #phone-note { right: calc(68px + var(--r)); top: calc(76px + var(--t)); width: min(320px, 44vw); font-size: 13px; padding: 7px 12px; }
   body.touch.phoning #job, body.touch.phoning #job-toast { left: calc(126px + var(--l)); transform: none; max-width: calc(100% - 478px - var(--l) - var(--r)); min-width: 0; }
 }
 /* the list of keys needs the room (phones show a short text instead) */

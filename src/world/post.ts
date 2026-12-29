@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHONE } from '../ui/device';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -276,12 +277,32 @@ export class Post {
    * `wait`: until they are done, or `wait` milliseconds have passed.
    */
   async warmUp(scene: THREE.Scene, wait = 0) {
+    if (PHONE) return this.warmUpGently(scene, wait);
     const old = this.renderer.getRenderTarget();
     // they depend on what they draw to
     this.renderer.setRenderTarget(this.composer.readBuffer);
     const done = wait ? this.renderer.compileAsync(scene, this.camera) : this.renderer.compile(scene, this.camera);
     this.renderer.setRenderTarget(old);
     if (wait) await Promise.race([done, new Promise((r) => setTimeout(r, wait))]);
+  }
+
+  /** a few at a time: a phone that works out a hundred at once runs out of memory */
+  private async warmUpGently(scene: THREE.Scene, wait: number) {
+    if (!wait) return;
+    const seen = new Set<string>(), list: THREE.Object3D[] = [], end = performance.now() + wait;
+    scene.traverse((o) => {
+      const m = o as THREE.InstancedMesh;
+      if (!m.material) return;
+      const k = `${[m.material].flat().map((q) => q.id)} ${!!m.isInstancedMesh} ${!!m.instanceColor} ${!!(m as unknown as THREE.SkinnedMesh).isSkinnedMesh} ${m.receiveShadow}`;
+      if (!seen.has(k)) { seen.add(k); list.push(o); }
+    });
+    for (let i = 0; i < list.length && performance.now() < end; i += 24) {
+      const few = { traverse: (f: (o: THREE.Object3D) => void) => list.slice(i, i + 24).forEach(f), traverseVisible: () => {} } as unknown as THREE.Object3D, old = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.composer.readBuffer);
+      const done = this.renderer.compileAsync(few, this.camera, scene);
+      this.renderer.setRenderTarget(old);
+      await Promise.race([done, new Promise((r) => setTimeout(r, 6000))]);
+    }
   }
 
   render() { this.composer.render(); }

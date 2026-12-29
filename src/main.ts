@@ -35,7 +35,7 @@ import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
-import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle } from './world/quality';
+import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle, cutOff } from './world/quality';
 import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
@@ -261,12 +261,16 @@ async function main() {
   await nextFrame();
   const interiors = new Interiors(city, collision);
   scene.add(interiors.group);
+  // (a pause after each big piece lets the browser clear away what it was made from)
+  await nextFrame();
   const trains = new Trains(city);
   scene.add(trains.group);
   const furniture = new StreetFurniture(city, graph, collision, tarmac);
   scene.add(furniture.group);
+  await nextFrame();
   const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
   scene.add(halts.group, limits.group);
+  await nextFrame();
   const grass = new Grass(city, growth, tarmac, collision, mask);
   scene.add(grass.mesh);
   peds.setSpots(halts.spots);
@@ -793,6 +797,7 @@ async function main() {
     if (!started) {
       loading.classList.add('hidden');
       setTimeout(() => loading.remove(), 700);
+      if (cutOff) wallet.toast('Your phone stopped the game last time, so it now draws a little less. Closing other apps helps too.', 8);
     }
     if (!started && touch.active) {
       // more room to play, where the browser allows it (iPhones don't)

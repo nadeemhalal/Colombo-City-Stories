@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { PHONE } from '../ui/device';
 
 // Street-lamp light in the world instead of on the screen. Every lamp's pool of light is painted once
-// into a city-wide texture (a light map, about 2.5 m per texel). Materials that opt in sample it at
+// into a city-wide texture (a light map, 2.5 m per texel, 4 on a phone). Materials that opt in sample it at
 // their world position and add sodium-orange light to their diffuse lighting, so the road, pavement,
 // walls, cars and people under a lamp are lit, with no extra lights and no screen-space glow.
 
-const M_PER_PX = 2.5;
+const M_PER_PX = PHONE ? 4 : 2.5;
 const POOL_R = 15; // metres
 const SODIUM = new THREE.Color(1.0, 0.62, 0.3);
 
@@ -20,34 +21,23 @@ export const lampUniforms = {
 export function buildLampMap(bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, heads: { x: number; z: number; y?: number }[]) {
   const sx = bounds.maxX - bounds.minX, sz = bounds.maxZ - bounds.minZ;
   const w = Math.min(4096, Math.ceil(sx / M_PER_PX)), h = Math.min(4096, Math.ceil(sz / M_PER_PX));
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, w, h);
-  // where two pools meet the brighter one counts: added up, they burn white patches into the road
-  g.globalCompositeOperation = 'lighten';
-  // one soft pool sprite, stamped at every lamp
-  const r = Math.ceil(POOL_R / (sx / w));
-  // red for the lamps in the streets, green for the ones up on the raised roads
-  const [street, deck] = ['255,0,0', '0,255,0'].map((rgb) => {
-  const spr = document.createElement('canvas');
-  spr.width = spr.height = r * 2;
-  const sg = spr.getContext('2d')!;
-  const grd = sg.createRadialGradient(r, r, 0, r, r, r);
-  grd.addColorStop(0, `rgba(${rgb},0.85)`);
-  grd.addColorStop(0.3, `rgba(${rgb},0.55)`);
-  grd.addColorStop(0.65, `rgba(${rgb},0.18)`);
-  grd.addColorStop(1, `rgba(${rgb},0)`);
-  sg.fillStyle = grd;
-  sg.fillRect(0, 0, r * 2, r * 2);
-  return spr;
-  });
+  // two bytes a dot, painted straight into them: a canvas takes four, and stays in memory beside the graphics chip's copy
+  const px = new Uint8Array(w * h * 2), kx = w / sx, kz = h / sz;
+  const STOPS = [[0, 0.85], [0.3, 0.55], [0.65, 0.18], [1, 0]];
+  const pool = (t: number) => { for (let i = 1; i < 4; i++) if (t < STOPS[i][0]) { const [t0, a0] = STOPS[i - 1], [t1, a1] = STOPS[i]; return a0 + ((a1 - a0) * (t - t0)) / (t1 - t0); } return 0; };
   for (const l of heads) {
-    const px = ((l.x - bounds.minX) / sx) * w, pz = ((l.z - bounds.minZ) / sz) * h;
-    g.drawImage((l.y ?? 0) > 3 ? deck : street, px - r, pz - r);
+    const u = (l.x - bounds.minX) * kx, v = (l.z - bounds.minZ) * kz, ch = (l.y ?? 0) > 3 ? 1 : 0; // the streets, and up on the raised roads
+    for (let j = Math.max(0, Math.floor(v - POOL_R * kz)); j < Math.min(h, v + POOL_R * kz); j++) for (let i = Math.max(0, Math.floor(u - POOL_R * kx)); i < Math.min(w, u + POOL_R * kx); i++) {
+      const a = pool(Math.hypot((i + 0.5 - u) / kx, (j + 0.5 - v) / kz) / POOL_R), at = (j * w + i) * 2 + ch;
+      // where two pools meet they close in on full brightness: added up, they burn white patches into the road
+      px[at] += Math.round((255 - px[at]) * a);
+    }
   }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = new THREE.DataTexture(px, w, h, THREE.RGFormat);
+  tex.unpackAlignment = 1;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  tex.onUpdate = () => { tex.image = { data: new Uint8Array(0), width: w, height: h }; };
   tex.colorSpace = THREE.NoColorSpace;
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;

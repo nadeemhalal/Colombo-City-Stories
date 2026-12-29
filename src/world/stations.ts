@@ -143,6 +143,8 @@ export class Stations {
       m.castShadow = m.receiveShadow = true;
       this.group.add(m);
     }
+    // the pieces they were put together from take as much again
+    this.regions.clear();
     const type = VEHICLE_TYPES.find((t) => t.name === 'bus')!, fleet = new THREE.InstancedMesh(trafficShape(type), mat, Math.max(1, buses.length)), c = new THREE.Color();
     buses.forEach((b, i) => { fleet.setMatrixAt(i, b.m); fleet.setColorAt(i, c.setHex(b.c)); });
     fleet.count = buses.length;
