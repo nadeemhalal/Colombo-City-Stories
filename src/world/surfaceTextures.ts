@@ -41,6 +41,15 @@ function forPhone(t: THREE.Texture, whole: boolean) {
 }
 
 const cache = new Map<string, { value: THREE.Texture }>();
+/** none are fetched before the map is here: it is what everything waits for, and should have the line to itself */
+let waiting: (() => void)[] | null = [];
+export function fetchTextures() {
+  for (const f of waiting ?? []) f();
+  waiting = null;
+  // those of the house fronts, which would only be asked for once the houses are being built
+  signSheet();
+  useTextures({}, ['plaster', 'tiles']);
+}
 
 function uniform(file: string, colour: boolean) {
   let u = cache.get(file);
@@ -48,13 +57,14 @@ function uniform(file: string, colour: boolean) {
     u = { value: colour ? PLAIN : FLAT };
     cache.set(file, u);
     const slot = u;
-    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${file}.webp`, (t) => {
+    const get = () => new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/${file}.webp`, (t) => {
       forPhone(t, CLOSE.includes(file));
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.anisotropy = colour ? 8 : 2;
       slot.value = t;
     }, undefined, () => console.warn(`Could not load the ${file} texture`));
+    if (waiting) waiting.push(get); else get();
   }
   return u;
 }

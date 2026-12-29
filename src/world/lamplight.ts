@@ -23,14 +23,19 @@ export function buildLampMap(bounds: { minX: number; maxX: number; minZ: number;
   const w = Math.min(4096, Math.ceil(sx / M_PER_PX)), h = Math.min(4096, Math.ceil(sz / M_PER_PX));
   // two bytes a dot, painted straight into them: a canvas takes four, and stays in memory beside the graphics chip's copy
   const px = new Uint8Array(w * h * 2), kx = w / sx, kz = h / sz;
-  const STOPS = [[0, 0.85], [0.3, 0.55], [0.65, 0.18], [1, 0]];
-  const pool = (t: number) => { for (let i = 1; i < 4; i++) if (t < STOPS[i][0]) { const [t0, a0] = STOPS[i - 1], [t1, a1] = STOPS[i]; return a0 + ((a1 - a0) * (t - t0)) / (t1 - t0); } return 0; };
+  const pool = (t: number) => (t < 0.3 ? 0.85 + ((0.55 - 0.85) * t) / 0.3 : t < 0.65 ? 0.55 + ((0.18 - 0.55) * (t - 0.3)) / (0.65 - 0.3) : t < 1 ? 0.18 + ((0 - 0.18) * (t - 0.65)) / (1 - 0.65) : 0);
   for (const l of heads) {
     const u = (l.x - bounds.minX) * kx, v = (l.z - bounds.minZ) * kz, ch = (l.y ?? 0) > 3 ? 1 : 0; // the streets, and up on the raised roads
-    for (let j = Math.max(0, Math.floor(v - POOL_R * kz)); j < Math.min(h, v + POOL_R * kz); j++) for (let i = Math.max(0, Math.floor(u - POOL_R * kx)); i < Math.min(w, u + POOL_R * kx); i++) {
-      const ex = (i + 0.5 - u) / kx, ez = (j + 0.5 - v) / kz, a = pool(Math.sqrt(ex * ex + ez * ez) / POOL_R), at = (j * w + i) * 2 + ch;
-      // where two pools meet they close in on full brightness: added up, they burn white patches into the road
-      px[at] += Math.round((255 - px[at]) * a);
+    const i0 = Math.max(0, Math.floor(u - POOL_R * kx)), i1 = Math.min(w, u + POOL_R * kx), j1 = Math.min(h, v + POOL_R * kz);
+    for (let j = Math.max(0, Math.floor(v - POOL_R * kz)); j < j1; j++) {
+      const ez = (j + 0.5 - v) / kz;
+      for (let i = i0; i < i1; i++) {
+        const ex = (i + 0.5 - u) / kx, d = Math.sqrt(ex * ex + ez * ez) / POOL_R;
+        if (d >= 1) continue;
+        const at = (j * w + i) * 2 + ch;
+        // where two pools meet they close in on full brightness: added up, they burn white patches into the road
+        px[at] += Math.round((255 - px[at]) * pool(d));
+      }
     }
   }
   const tex = new THREE.DataTexture(px, w, h, THREE.RGFormat);

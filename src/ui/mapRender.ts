@@ -9,7 +9,7 @@ export let MAP_MPP = 2;
 
 export interface RoadLabel { x: number; z: number; a: number; n: string; major: boolean }
 
-/** The whole city on one canvas, used by both the minimap and the full map. It is empty until `paint` is called. */
+/** The whole city on one canvas, used by both the minimap and the full map. It is empty until `paint` has been run through. */
 export function renderCityMap(city: CityData, mask: LandMask) {
   const { minX, minZ, maxX, maxZ } = city.bounds;
   MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (PHONE ? 6e6 : 13e6)));
@@ -18,7 +18,8 @@ export function renderCityMap(city: CityData, mask: LandMask) {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  const paint = () => {
+  // in some fifty short pieces, so that nothing has to wait for the whole of it
+  const paint = function* () {
     // land / water from the mask
     const mc = document.createElement('canvas');
     // (every second cell on a phone: iPhones draw nothing at all on a canvas of more than 16.7 million dots)
@@ -33,6 +34,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(mc, (mask.minX - minX) / MAP_MPP, (mask.minZ - minZ) / MAP_MPP, (mw * S * mask.res) / MAP_MPP, (mh * S * mask.res) / MAP_MPP);
     mc.width = mc.height = 0; // gives its memory back at once
+    yield;
 
     const tx = (x: number) => (x - minX) / MAP_MPP;
     const tz = (z: number) => (z - minZ) / MAP_MPP;
@@ -52,6 +54,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
       ctx.fillStyle = areaCol[AREA_KINDS[a.k]] ?? '#ccc';
       ctx.fill('evenodd');
     }
+    yield;
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -67,6 +70,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
       for (let k = i; k < Math.min(i + 400, city.buildings.length); k++) path(city.buildings[k].p, true);
       ctx.fill();
       ctx.stroke();
+      if (i % 3200 === 0) yield;
     }
 
     // rails
@@ -96,6 +100,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
           path(r.p, false);
           ctx.stroke();
         }
+        yield;
       }
     }
   };

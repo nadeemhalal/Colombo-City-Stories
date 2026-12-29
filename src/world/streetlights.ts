@@ -53,8 +53,12 @@ export class StreetLights {
       if (d < 12 || d > 85) return;
       const k = Math.floor(a.x / 160) * 1000 + Math.floor(a.z / 160), v = strung.get(k) ?? strung.set(k, []).get(k)!;
       for (const [y, sag] of [[6.55, 0.5], [6.4, 0.75], [6.2, 0.62], [5.75, 1.0]]) {
-        const at = (i: number) => { const t = i / 7; return [a.x + (b.x - a.x) * t, y - sag * (d / 50) * 4 * t * (1 - t), a.z + (b.z - a.z) * t]; };
-        for (let i = 0; i < 7; i++) v.push(...at(i), ...at(i + 1));
+        let x0 = a.x, y0 = y, z0 = a.z;
+        for (let i = 1; i < 8; i++) {
+          const t = i / 7, x1 = a.x + (b.x - a.x) * t, y1 = y - sag * (d / 50) * 4 * t * (1 - t), z1 = a.z + (b.z - a.z) * t;
+          v.push(x0, y0, z0, x1, y1, z1);
+          x0 = x1; y0 = y1; z0 = z1;
+        }
       }
     };
     for (const r of city.roads) {

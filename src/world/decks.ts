@@ -216,7 +216,10 @@ function raiseBridge(city: CityData, decks: Decks, streets: RoadIndex) {
 function raise(city: CityData, decks: Decks | null, streets: RoadIndex, up: Set<Road>, top0: number, grade: number): Road[] {
   const HIGH = top0, GRADE = grade;
   const street = new Set<string>();
-  for (const r of city.roads) if (!up.has(r)) for (let i = 0; i < r.p.length; i += 2) street.add(key(r.p, i));
+  // (only points that may be on one of these roads: writing out all the others takes longer than the rest together)
+  const xs = new Set<number>();
+  for (const r of up) for (let i = 0; i < r.p.length; i += 2) xs.add(r.p[i]);
+  for (const r of city.roads) if (!up.has(r)) for (let i = 0; i < r.p.length; i += 2) if (xs.has(r.p[i])) street.add(key(r.p, i));
 
   interface N { x: number; z: number; y: number; low: boolean; to: [number, number][] }
   const nodes: N[] = [], byKey = new Map<string, number>();

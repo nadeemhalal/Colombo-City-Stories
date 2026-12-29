@@ -15,8 +15,8 @@ function shoreMap(city: CityData, full: LandMask) {
   const b = { minX: full.minX, minZ: full.minZ, maxX: full.minX + full.w * full.res, maxZ: full.minZ + full.h * full.res };
   // the natural shore: swells run on past the piers
   const m = buildLandMask(b, RES, city.coast, city.water, [], city.land), { w, h } = m, N = w * h, k = RES / full.res;
-  const solid = new Uint8Array(N);
-  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) solid[r * w + c] = full.data[Math.min(full.h - 1, Math.floor((r + 0.5) * k)) * full.w + Math.min(full.w - 1, Math.floor((c + 0.5) * k))] > 127 ? 1 : 0;
+  const solid = new Uint8Array(N), col = Int32Array.from({ length: w }, (_, c) => Math.min(full.w - 1, Math.floor((c + 0.5) * k)));
+  for (let r = 0, i = 0; r < h; r++) for (let c = 0, from = Math.min(full.h - 1, Math.floor((r + 0.5) * k)) * full.w; c < w; c++, i++) solid[i] = full.data[from + col[c]] >> 7;
 
   // chamfer distances, to land and to water
   const far = 200, dist = (land: boolean) => {
@@ -47,9 +47,10 @@ function shoreMap(city: CityData, full: LandMask) {
   let sd = new Float32Array(N);
   for (let i = 0; i < N; i++) sd[i] = toLand[i] ? toLand[i] - RES / 2 : -(toWater[i] - RES / 2);
   // only the cells near a shore are worked on below: further inland nothing can reach, further out nothing is kept
-  const some: number[] = [];
-  for (let r = 1; r < h - 1; r++) for (let c = 1; c < w - 1; c++) { const v = sd[r * w + c]; if (v <= REACH + 10 && v >= -INLAND - 45) some.push(r * w + c); }
-  const strip = Int32Array.from(some);
+  const some = new Int32Array(N);
+  let found = 0;
+  for (let r = 1; r < h - 1; r++) for (let i = r * w + 1, e = i + w - 2; i < e; i++) { const v = sd[i]; if (v <= REACH + 10 && v >= -INLAND - 45) some[found++] = i; }
+  const strip = some.subarray(0, found);
   // round off the steps of the cells
   for (let pass = 0; pass < 2; pass++) {
     const o = sd.slice();
@@ -65,27 +66,30 @@ function shoreMap(city: CityData, full: LandMask) {
   const ways = new Uint8Array(N), sweep = (dr: number) => {
     const f = new Uint8Array(N);
     // row by row, the one each looks at first
-    for (let n = 0; n < h; n++) for (let c = 0, r = dr > 0 ? h - 1 - n : n; c < w; c++) {
-      const i = r * w + c, q = r + dr;
-      f[i] = walls[i] > 127 ? 0 : c === 0 || q < 0 || q >= h ? 1 : f[q * w + c - 1];
-      ways[i] += f[i];
+    for (let n = 0; n < h; n++) {
+      const r = dr > 0 ? h - 1 - n : n, i0 = r * w, q = r + dr, edge = q < 0 || q >= h, by = dr * w - 1;
+      for (let i = i0; i < i0 + w; i++) if (walls[i] < 128 && (edge || i === i0 || f[i + by])) { f[i] = 1; ways[i]++; }
     }
   };
   sweep(0); sweep(1); sweep(-1);
   let ex = new Float32Array(N);
-  for (let i = 0; i < N; i++) ex[i] = Math.min(1, ways[i] / 1.5);
+  const open = [0, 1 / 1.5, 1, 1];
+  for (let i = 0; i < N; i++) ex[i] = open[ways[i]];
   // carry it a few steps inland and no further (lake banks stay quiet), for the wash up the beach, and soften it
   for (let pass = 0; pass < 5; pass++) {
     const o = ex.slice();
     for (const i of strip) {
       if (sd[i] > REACH) continue;
-      o[i] = m.data[i] > 127 || solid[i] ? Math.max(ex[i], ex[i - 1], ex[i + 1], ex[i - w], ex[i + w]) : (ex[i] * 2 + ex[i - 1] + ex[i + 1] + ex[i - w] + ex[i + w]) / 6;
+      const v = ex[i], a = ex[i - 1], e = ex[i + 1], n = ex[i - w], s = ex[i + w];
+      if (m.data[i] > 127 || solid[i]) { let t = v > a ? v : a; if (e > t) t = e; if (n > t) t = n; o[i] = s > t ? s : t; }
+      else o[i] = (v * 2 + a + e + n + s) / 6;
     }
     ex = o;
   }
   const data = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) {
-    data[i * 4] = THREE.MathUtils.clamp(Math.round(((sd[i] + INLAND) / REACH) * 255), 0, 255);
+    const v = sd[i];
+    data[i * 4] = v >= REACH ? 255 : v <= -INLAND ? 0 : Math.min(255, Math.round(((v + INLAND) / REACH) * 255));
     data[i * 4 + 1] = Math.round(ex[i] * 255);
     data[i * 4 + 2] = solid[i] && m.data[i] < 128 && sd[i] > 6 ? 255 : 0;
     data[i * 4 + 3] = 255;
@@ -112,14 +116,21 @@ function rippleTexture() {
   add(H, 8, 1); add(H, 16, 0.6); add(H, 32, 0.34); add(H, 64, 0.16);
   add(B, 4, 0.6); add(B, 8, 0.4);
   // foam gathers in a net: the edges between cells
-  const P = Array.from({ length: 90 }, () => [R() * N, R() * N]);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let a = 1e9, b = 1e9;
-    for (const [px, py] of P) {
-      const dx = Math.abs(px - x), dy = Math.abs(py - y), ex = Math.min(dx, N - dx), ey = Math.min(dy, N - dy), d = Math.sqrt(ex * ex + ey * ey);
-      if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  const P = Float64Array.from({ length: 180 }, () => R() * N), across = new Float64Array(90);
+  for (let y = 0; y < N; y++) {
+    for (let p = 0; p < 90; p++) { const d = Math.abs(P[p * 2 + 1] - y), e = d < N - d ? d : N - d; across[p] = e * e; }
+    for (let x = 0; x < N; x++) {
+      let a = 1e18, b = 1e18; // the two nearest, squared
+      for (let p = 0; p < 90; p++) {
+        if (across[p] >= b) continue;
+        let d = P[p * 2] - x;
+        if (d < 0) d = -d;
+        if (d > N - d) d = N - d;
+        d = d * d + across[p];
+        if (d < a) { b = a; a = d; } else if (d < b) b = d;
+      }
+      lace[y * N + x] = Math.max(0, 1 - (Math.sqrt(b) - Math.sqrt(a)) / 7) ** 1.4;
     }
-    lace[y * N + x] = Math.max(0, 1 - (b - a) / 7) ** 1.4;
   }
   const data = new Uint8Array(N * N * 4), c8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {

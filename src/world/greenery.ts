@@ -40,9 +40,15 @@ export class Growth {
     const small = [4, 0, 0.16], big = [8, 0, 0.42], tree = [4, 255, 0.3];
     const put = ([R, to, a]: number[], x: number, z: number) => {
       const u = (x - B.minX) / PX, v = (z - B.minZ) / PX;
-      for (let j = Math.max(0, Math.floor(v - R)); j < Math.min(h, v + R); j++) for (let i = Math.max(0, Math.floor(u - R)); i < Math.min(w, u + R); i++) {
-        const f = Math.sqrt((i + 0.5 - u) ** 2 + (j + 0.5 - v) ** 2) / R;
-        if (f < 1) px[j * w + i] += (to - px[j * w + i]) * a * (f < 0.5 ? 1 - 0.8 * f : 1.2 * (1 - f));
+      const i0 = Math.max(0, Math.floor(u - R)), i1 = Math.min(w, u + R), j1 = Math.min(h, v + R);
+      for (let j = Math.max(0, Math.floor(v - R)); j < j1; j++) {
+        const dy = j + 0.5 - v;
+        for (let i = i0, at = j * w + i0; i < i1; i++, at++) {
+          const dx = i + 0.5 - u, q = dx * dx + dy * dy;
+          if (q >= R * R) continue;
+          const f = Math.sqrt(q) / R;
+          px[at] += (to - px[at]) * a * (f < 0.5 ? 1 - 0.8 * f : 1.2 * (1 - f));
+        }
       }
     };
     for (const b of city.buildings) {

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import './style.css';
-import type { CityData } from './types';
+import { earlySamples } from './world/earlyShaders';
+import { unpackCity } from './world/cityFile';
+import { fetchTextures } from './world/surfaceTextures';
 import { buildWalkMask, isLand } from './world/landmask';
 import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
@@ -132,12 +134,48 @@ function loadPlace(): Left | null {
 }
 
 async function main() {
-  // after a graphics fault browsers refuse to draw for a while: say so now, not after loading the whole city
-  if (!document.createElement('canvas').getContext('webgl2')) throw new NoGraphics();
   setLoading('Building road networks…', 0.05);
-  const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
+  const download = fetch(`${import.meta.env.BASE_URL}data/city.bin`);
+  download.catch(() => { /* told below */ });
+
+  const canvas = $('game') as HTMLCanvasElement;
+  // reversed depth keeps far-off surfaces from flickering and lets the GPU skip hidden pixels; three.js
+  // falls back to the (much slower) logarithmic depth buffer where the browser lacks it
+  let renderer: THREE.WebGLRenderer;
+  // after a graphics fault browsers refuse to draw for a while: say so now, not after loading the whole city
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, reversedDepthBuffer: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' }); } catch { throw new NoGraphics(); }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setSize(canvas.clientWidth || 1, canvas.clientHeight || 1, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // asking the driver after each shader whether it went well stops everything until it has answered
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  softShadows();
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
+  const env = new Environment(scene, renderer);
+  let quality = detectQuality(renderer);
+  const post = new Post(renderer, scene, camera, quality === 'low' ? 0 : 4);
+  applyQuality(quality, renderer, post, env.sun);
+  // the player's tuk-tuk headlight
+  const headlight = new THREE.SpotLight(0xfff0d0, 0, 40, 0.5, 0.7, 1.5);
+  headlight.position.set(0, 1.05, 1.3);
+  headlight.target.position.set(0, 0, 14);
+  // always in the scene, dark until you drive: adding a light later makes every material rebuild its shader,
+  // which froze the game for seconds on getting in
+  scene.add(headlight, headlight.target);
+  // while the map is on its way, the graphics chip gets on with the shaders. They depend on the sky's light being there
+  env.update(16.5 * 60, 1, new THREE.Vector3());
+  post.update(env.night, env.sunDir, env.glow);
+  post.render();
+  post.warmUp(earlySamples());
+
+  const res = await download;
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
-  const city = (await res.json()) as CityData;
+  const city = unpackCity(await res.arrayBuffer());
+  fetchTextures();
   mendLine(city);
   const footbridge = prepareSeafront(city);
   const decks = prepareDecks(city);
@@ -168,22 +206,6 @@ async function main() {
   await nextFrame();
   const mask = buildWalkMask(city, 2.5);
 
-  const canvas = $('game') as HTMLCanvasElement;
-  // reversed depth keeps far-off surfaces from flickering and lets the GPU skip hidden pixels; three.js
-  // falls back to the (much slower) logarithmic depth buffer where the browser lacks it
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, reversedDepthBuffer: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-  renderer.setSize(canvas.clientWidth || 1, canvas.clientHeight || 1, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  // asking the driver after each shader whether it went well stops everything until it has answered
-  renderer.debug.checkShaderErrors = import.meta.env.DEV;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  softShadows();
-
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
-
   setLoading('Raising the skyline…', 0.25);
   await nextFrame();
   const collision = new Collision();
@@ -194,17 +216,6 @@ async function main() {
   const places = new Places(placeList, collision);
   const services = new Services(siteList, collision);
   scene.add(places.group, services.group);
-  const env = new Environment(scene, renderer);
-  let quality = detectQuality(renderer);
-  const post = new Post(renderer, scene, camera, quality === 'low' ? 0 : 4);
-  applyQuality(quality, renderer, post, env.sun);
-  // the player's tuk-tuk headlight
-  const headlight = new THREE.SpotLight(0xfff0d0, 0, 40, 0.5, 0.7, 1.5);
-  headlight.position.set(0, 1.05, 1.3);
-  headlight.target.position.set(0, 0, 14);
-  // always in the scene, dark until you drive: adding a light later makes every material rebuild its shader,
-  // which froze the game for seconds on getting in
-  scene.add(headlight, headlight.target);
   plantLimits(city, mask);
   const growth = new Growth(city);
   // (after that, as trees in the pavement don't turn a paved street green)
@@ -215,8 +226,7 @@ async function main() {
   scene.add(water.mesh, ground, surfaces);
   const buildings = buildBuildings(city);
   scene.add(buildings.group);
-  // the shaders of what stands there so far, while the rest is being built. They depend on the sky's light being there
-  env.update(16.5 * 60, 1, new THREE.Vector3());
+  // the shaders of what stands there so far, while the rest is being built
   const saved = loadPlace(), gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
   const startPos = new THREE.Vector3(saved?.x ?? city.home?.x ?? gf?.x ?? 0, 0, saved?.z ?? city.home?.z ?? gf?.z ?? 0);
   void post.warmUp(scene, 0, startPos);
@@ -946,11 +956,14 @@ async function main() {
   const loading = $('loading');
   setLoading('Setting everything up…', 0.95);
   await nextFrame();
-  const lit = post.warmUp(scene, 30000, startPos);
-  // the graphics chip is busy for a second or two: the map is drawn meanwhile
+  // the map is drawn while the graphics chip is busy, and what is left of it once the game is ready
+  const painting = cityMap.paint();
+  let lit = false;
+  const wait = post.warmUp(scene, 30000, startPos).then(() => { lit = true; });
   await nextFrame();
-  cityMap.paint();
-  await lit;
+  while (!lit && !painting.next().done) await nextFrame();
+  await wait;
+  post.standIns(scene, startPos);
   // (said once the first picture is there: that one takes a few seconds)
   let drawn = false;
   // pause: Esc pauses and Esc resumes; any key (or a click) starts the game, so no clicking is needed
@@ -1958,6 +1971,7 @@ async function main() {
       loading.classList.add('ready');
       // then the insides of the buildings elsewhere, the aircraft, the shaders of the rest of the city and the finer vehicles
       const later = () => {
+        if (!painting.next().done) return void setTimeout(later, 30);
         // one small piece at a time, with room between them for the game
         if (hangar.length) rollOut(0);
         else if (!interiors.more()) return void post.warmUp(scene, 30000).then(() => { interiors.warmUp(); return loadDetailedVehicles(`${import.meta.env.BASE_URL}models/`); });

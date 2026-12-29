@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CityData } from '../types';
+import type { CityData, Road } from '../types';
 import type { Collision } from './collision';
 import { isLand, type LandMask } from './landmask';
 import { frame, box, solidBuilder } from './towerKit';
@@ -51,6 +51,7 @@ export class Airfield {
     const R = 6.5;
     /** the nearest open spot on the ground to (x, z) */
     const open = (x: number, z: number, from: number) => {
+      const about = city.roads.filter((r) => r.t <= 6 && r.p.some((v, i) => (i % 2 ? Math.abs(v - z) : Math.abs(v - x)) < 1200));
       for (let d = from; d < 140; d += 4) for (let k = 0; k < 24; k++) {
         const a = (k / 24) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
         let ok = true, roads: [number, number, number][] | null = null;
@@ -59,7 +60,7 @@ export class Airfield {
           if (!isLand(mask, q.x, q.z)) { ok = false; break; }
           collision.resolve(q, 1.6, 0.2);
           if (q.x !== sx || q.z !== sz) ok = false;
-          if (ok) for (const r2 of (roads ??= this.nearRoads(city, px, pz))) if (Math.hypot(r2[0] - sx, r2[1] - sz) < r2[2] / 2 + 1) ok = false;
+          if (ok) for (const r2 of (roads ??= this.nearRoads(about, px, pz))) if (Math.hypot(r2[0] - sx, r2[1] - sz) < r2[2] / 2 + 1) ok = false;
         }
         if (ok) return { x: px, z: pz };
       }
@@ -148,10 +149,9 @@ export class Airfield {
     this.group.add(dots, this.sock);
   }
 
-  private nearRoads(city: CityData, x: number, z: number): [number, number, number][] {
+  private nearRoads(roads: Road[], x: number, z: number): [number, number, number][] {
     const out: [number, number, number][] = [];
-    for (const r of city.roads) {
-      if (r.t > 6) continue;
+    for (const r of roads) {
       for (let i = 0; i + 3 < r.p.length; i += 2) {
         const ax = r.p[i], az = r.p[i + 1], ex = r.p[i + 2] - ax, ez = r.p[i + 3] - az, t = THREE.MathUtils.clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1), px = ax + ex * t, pz = az + ez * t;
         if (Math.hypot(px - x, pz - z) < 24) out.push([px, pz, r.w]);

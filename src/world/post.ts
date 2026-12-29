@@ -272,7 +272,7 @@ export class Post {
   private w = 1;
   private h = 1;
 
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, samples = 4) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, samples = 4) {
     const size = renderer.getSize(new THREE.Vector2());
     this.w = size.x || 1; this.h = size.y || 1;
     // reversed depth needs a floating-point depth buffer for its precision
@@ -368,17 +368,94 @@ export class Post {
    * own work. Left to the first picture they are done one by one, and the game stands still until the last.
    * `wait`: until they are done, or `wait` milliseconds have passed. With `at`, only what can be made out from there.
    */
-  async warmUp(all: THREE.Scene, wait = 0, at?: THREE.Vector3) {
+  async warmUp(all: THREE.Scene | THREE.Object3D[], wait = 0, at?: THREE.Vector3) {
+    if (Array.isArray(all)) return this.compile(all);
     if (PHONE) return this.warmUpGently(all, wait, at);
     const some: THREE.Object3D[] = [];
-    if (at) all.traverse((o) => { if (this.seenFrom(o, at)) some.push(o); });
-    const scene = at ? { traverse: (f: (o: THREE.Object3D) => void) => some.forEach(f), traverseVisible: () => {} } as unknown as THREE.Object3D : all;
-    const old = this.renderer.getRenderTarget();
-    // they depend on what they draw to
-    this.renderer.setRenderTarget(this.composer.readBuffer);
-    const done = wait ? this.renderer.compileAsync(scene, this.camera, all) : this.renderer.compile(scene, this.camera, all);
-    this.renderer.setRenderTarget(old);
+    // one of each kind will do: the shader depends on the material, how the thing is drawn and what its points carry
+    const seen = new Set<string>();
+    all.traverse((o) => {
+      const m = o as THREE.InstancedMesh, g = m.geometry;
+      if (!m.material || !g || (at && (!this.seenFrom(o, at) || this.away(m, at)))) return;
+      let k = `${[m.material].flat().map((q) => q.id)},${m.type},${!!m.isInstancedMesh},${!!m.instanceColor},${!!m.morphTexture},${!!(m as unknown as THREE.SkinnedMesh).isSkinnedMesh},${m.receiveShadow}`;
+      for (const n in g.attributes) k += `,${n}${g.attributes[n].itemSize}`;
+      for (const n in g.morphAttributes) k += `,${n}${g.morphAttributes[n as 'position']!.length}`;
+      if (!seen.has(k)) { seen.add(k); some.push(o); }
+    });
+    const done = this.compile(some, !!wait);
     if (wait) await Promise.race([done, new Promise((r) => setTimeout(r, wait))]);
+  }
+
+  /** has the shaders of these worked out, and those of the shadows they cast; resolves when they are done, if `wait` */
+  private compile(some: THREE.Object3D[], wait = false) {
+    const list = (l: THREE.Object3D[]) => ({ traverse: (f: (o: THREE.Object3D) => void) => l.forEach(f), traverseVisible: () => {} }) as unknown as THREE.Object3D;
+    const r = this.renderer, old = r.getRenderTarget(), shades = some.flatMap((o) => this.shades(o)), fog = this.scene.fog;
+    // they depend on what they draw to
+    r.setRenderTarget(this.composer.readBuffer);
+    const run = (l: THREE.Object3D[]) => (wait ? r.compileAsync(list(l), this.camera, this.scene) : r.compile(list(l), this.camera, this.scene));
+    const done = [run(some)];
+    if (shades.length) { this.scene.fog = null; done.push(run(shades)); this.scene.fog = fog; }
+    r.setRenderTarget(old);
+    return Promise.all(done);
+  }
+
+  private shadowKinds = new Map<string, THREE.Material>();
+  /** the same thing as it is drawn into the shadow map: three.js gives it a plain material there (see its WebGLShadowMap) */
+  private shades(o: THREE.Object3D): THREE.Object3D[] {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.castShadow) return [];
+    return [m.material].flat().map((q) => {
+      const s = q as THREE.MeshStandardMaterial, side = s.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][s.side];
+      let d = m.customDepthMaterial;
+      if (!d) {
+        const k = `${side},${s.map?.uuid},${s.alphaMap?.uuid},${s.alphaTest}`;
+        d = this.shadowKinds.get(k);
+        if (!d) this.shadowKinds.set(k, (d = new THREE.MeshDepthMaterial({ side, map: s.map ?? null, alphaMap: s.alphaMap ?? null, alphaTest: s.alphaTest })));
+      } else d.side = side;
+      const twin = Object.create(m) as THREE.Mesh;
+      twin.material = d;
+      return twin;
+    });
+  }
+
+  /** what stands far off and has a shader of its own (the towers on the skyline) starts in plain paint, and gets
+   *  its own look as soon as the driver has it ready: the game need not wait for some forty of them */
+  standIns(all: THREE.Scene, at: THREE.Vector3) {
+    const key = (m: THREE.Material) => m.customProgramCacheKey(), near = new Set<string>(), far: [THREE.Mesh, THREE.Material][] = [];
+    all.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.material) return;
+      if (this.away(m, at) && !Array.isArray(m.material)) far.push([m, m.material]);
+      else for (const q of [m.material].flat()) near.add(key(q));
+    });
+    const by = new Map<string, [THREE.Mesh, THREE.Material][]>();
+    for (const q of far) if (this.seenFrom(q[0], at)) { const k = key(q[1]); if (!near.has(k)) (by.get(k) ?? by.set(k, []).get(k)!).push(q); }
+    const plain = new Map<string, THREE.Material>();
+    const stand = (m: THREE.Material) => {
+      const s = m as THREE.MeshStandardMaterial;
+      if (m.transparent) return plain.get('') ?? plain.set('', new THREE.MeshBasicMaterial({ visible: false })).get('')!;
+      const c = s.color?.getHexString() ?? 'ffffff', v = s.vertexColors, k = c === 'ffffff' && !v ? 'a7a8a6' : c;
+      return plain.get(k + v) ?? plain.set(k + v, new THREE.MeshStandardMaterial({ color: `#${k}`, roughness: 0.8, vertexColors: v })).get(k + v)!;
+    };
+    const kinds = [...by.values()];
+    for (const l of kinds) for (const [m, own] of l) m.material = stand(own);
+    const next = async () => {
+      const some = kinds.splice(0, 6);
+      if (!some.length) { for (const m of plain.values()) m.dispose(); return; }
+      const twins = some.flat().map(([m, own]) => { const t = Object.create(m) as THREE.Mesh; t.material = own; return t; });
+      await Promise.race([this.compile(twins, true), new Promise((r) => setTimeout(r, 15000))]);
+      for (const l of some) for (const [m, own] of l) m.material = own;
+      setTimeout(next, 50);
+    };
+    setTimeout(next, 100);
+  }
+
+  private away(m: THREE.Mesh, at: THREE.Vector3) {
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh || !m.frustumCulled) return false;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    m.updateWorldMatrix(true, false);
+    const b = this.ball.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+    return Math.hypot(b.center.x - at.x, b.center.z - at.z) - b.radius > 600;
   }
 
   private ball = new THREE.Sphere();
@@ -399,16 +476,12 @@ export class Post {
     const seen = new Set<string>(), list: THREE.Object3D[] = [], end = performance.now() + wait;
     scene.traverse((o) => {
       const m = o as THREE.InstancedMesh;
-      if (!m.material || (at && !this.seenFrom(o, at))) return;
+      if (!m.material || (at && (!this.seenFrom(o, at) || this.away(m, at)))) return;
       const k = `${[m.material].flat().map((q) => q.id)} ${!!m.isInstancedMesh} ${!!m.instanceColor} ${!!(m as unknown as THREE.SkinnedMesh).isSkinnedMesh} ${m.receiveShadow}`;
       if (!seen.has(k)) { seen.add(k); list.push(o); }
     });
     for (let i = 0; i < list.length && performance.now() < end; i += 24) {
-      const few = { traverse: (f: (o: THREE.Object3D) => void) => list.slice(i, i + 24).forEach(f), traverseVisible: () => {} } as unknown as THREE.Object3D, old = this.renderer.getRenderTarget();
-      this.renderer.setRenderTarget(this.composer.readBuffer);
-      const done = this.renderer.compileAsync(few, this.camera, scene);
-      this.renderer.setRenderTarget(old);
-      await Promise.race([done, new Promise((r) => setTimeout(r, 6000))]);
+      await Promise.race([this.compile(list.slice(i, i + 24), true), new Promise((r) => setTimeout(r, 6000))]);
     }
   }
 

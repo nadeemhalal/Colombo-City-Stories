@@ -1,5 +1,5 @@
 import type { Building, CityData, Flat } from '../types';
-import { buildLandMask, isLand } from './landmask';
+import { buildLandMask, isLand, waterBlocks } from './landmask';
 
 /** metres of dry ground between any wall and the water */
 const BANK = 2.4;
@@ -31,11 +31,7 @@ function outset(p: Flat, d: number): Flat {
 export function mendBanks(city: CityData) {
   const m = buildLandMask(city.bounds, 1.25, city.coast, city.water, [], city.land), { w, h, data } = m;
   // squares of 16 cells with water in or beside them; hardly any building is in one
-  const bw = (w >> 4) + 3, near = new Uint8Array(bw * ((h >> 4) + 3));
-  for (let r = 0; r < h; r++) for (let row = data.subarray(r * w, (r + 1) * w), c = row.indexOf(0); c >= 0; c = row.indexOf(0, ((c >> 4) + 1) << 4)) {
-    const k = ((r >> 4) + 1) * bw + (c >> 4) + 1;
-    if (near[k] !== 2) { for (const q of [-bw, 0, bw]) for (const e of [-1, 0, 1]) near[k + q + e] ||= 1; near[k] = 2; }
-  }
+  const { bw, near } = waterBlocks(w, h, data);
   const by = (x: number, z: number) => { const c = Math.floor((x - m.minX) / m.res), r = Math.floor((z - m.minZ) / m.res); return c >= 0 && r >= 0 && c < w && r < h && near[((r >> 4) + 1) * bw + (c >> 4) + 1] > 0; };
   const wet = (x: number, z: number) => !isLand(m, x, z), gone = new Set<Building>(), pads: Flat[] = [];
   for (const b of city.buildings) {

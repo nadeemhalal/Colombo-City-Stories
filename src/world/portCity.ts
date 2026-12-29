@@ -69,7 +69,15 @@ export function buildPortCity(city: CityData, bridge: Road | null, decks: Decks,
   const paths = city.roads.filter((r) => r.t === 7 && r.w === 5 && !r.up);
   const wet = (x: number, z: number) => !isLand(mask, x, z);
   for (const r of paths) {
-    const others = new RoadIndex(city.roads.filter((q) => q !== r && !(q.n === r.n && q.w === r.w)), () => true);
+    // (only those that come near it: this is asked for every path)
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < r.p.length; i += 2) { x0 = Math.min(x0, r.p[i]); x1 = Math.max(x1, r.p[i]); z0 = Math.min(z0, r.p[i + 1]); z1 = Math.max(z1, r.p[i + 1]); }
+    const others = new RoadIndex(city.roads.filter((q) => {
+      if (q === r || (q.n === r.n && q.w === r.w)) return false;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (let i = 0; i < q.p.length; i += 2) { a0 = Math.min(a0, q.p[i]); a1 = Math.max(a1, q.p[i]); b0 = Math.min(b0, q.p[i + 1]); b1 = Math.max(b1, q.p[i + 1]); }
+      return a0 < x1 + 30 && a1 > x0 - 30 && b0 < z1 + 30 && b1 > z0 - 30;
+    }), () => true);
     for (const side of [1, -1]) {
       let pts: V3[] = [], out: { x: number; z: number }[] = [], lamp = 6;
       const end = () => {

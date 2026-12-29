@@ -111,14 +111,29 @@ export function buildLandMask(
   return mask;
 }
 
+/** which blocks of 16 x 16 cells have water in them (2) or beside them (1); block (0, 0) is at (1, 1) */
+export function waterBlocks(w: number, h: number, data: Uint8Array) {
+  const bw = (w >> 4) + 3, near = new Uint8Array(bw * ((h >> 4) + 3));
+  for (let r = 0; r < h; r++) {
+    const row = data.subarray(r * w, (r + 1) * w), at = ((r >> 4) + 1) * bw + 1;
+    // from one stretch of water to the next
+    for (let c = row.indexOf(0); c >= 0;) {
+      const e = row.indexOf(255, c), end = e < 0 ? w : e;
+      for (let k = at + (c >> 4), last = at + ((end - 1) >> 4); k <= last; k++) if (near[k] !== 2) {
+        for (let q = -bw; q <= bw; q += bw) for (let i = k + q - 1; i <= k + q + 1; i++) near[i] ||= 1;
+        near[k] = 2;
+      }
+      c = e < 0 ? -1 : row.indexOf(0, e);
+    }
+  }
+  return { bw, near };
+}
+
 /** paint piers / breakwaters / bridges as land */
 function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: number; p: Flat }[]) {
   // blocks of 16 x 16 cells with water in or beside them: most roads are nowhere near any
-  const bw = (w >> 4) + 3, near = new Uint8Array(bw * ((h >> 4) + 3));
-  for (let r = 0; r < h; r++) for (let row = data.subarray(r * w, (r + 1) * w), c = row.indexOf(0); c >= 0; c = row.indexOf(0, ((c >> 4) + 1) << 4)) {
-    const k = ((r >> 4) + 1) * bw + (c >> 4) + 1;
-    if (near[k] !== 2) { for (const q of [-bw, 0, bw]) for (const e of [-1, 0, 1]) near[k + q + e] ||= 1; near[k] = 2; }
-  }
+  if (!piers.length) return;
+  const { bw, near } = waterBlocks(w, h, data);
   for (const pier of piers) {
     const p = pier.p;
     const half = pier.w / 2, rad = Math.ceil(half / res);
