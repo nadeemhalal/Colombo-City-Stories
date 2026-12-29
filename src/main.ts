@@ -1362,7 +1362,9 @@ async function main() {
     }
     character.root.updateMatrixWorld();
     fishing.update(dt, input, fishing.busy && !fly && !driving && !riding && !tumble.active && blackout <= 0 && !player.swimming ? character.root.localToWorld(handV.copy(ROD_HAND)) : null, rodH, !!warm);
-    character.animate(dt, riding || rides.on || boat || player.swimming || fishing.busy ? 0 : player.vel.length(), riding || rides.on || boat ? true : player.onGround, player.velY, player.sprinting);
+    // brought to a stop in the middle of a run (to talk, or to fish): no longer running, whatever the keys last said
+    const pace = riding || rides.on || boat || player.swimming || fishing.busy ? 0 : player.vel.length();
+    character.animate(dt, pace, riding || rides.on || boat ? true : player.onGround, player.velY, player.sprinting && pace > 0.15);
     $('speed').classList.toggle('show', !!driving || !!rides.on || !!riding || !!fly || !!boat);
     if (fly) {
       $('speed-val').textContent = String(Math.round(fly.groundSpeed * 3.6));
