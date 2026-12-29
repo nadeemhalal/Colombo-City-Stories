@@ -91,7 +91,7 @@ const setLoading = (msg: string, done?: number) => {
 };
 class NoGraphics extends Error {}
 // the theme music, started by the page itself (index.html)
-const theme = (window as unknown as { theme?: { level(v: number): void; leave(busy: () => boolean): void; stop(): void } }).theme;
+const theme = (window as unknown as { theme?: { ready(): void; level(v: number): void; leave(busy: () => boolean): void; stop(): void } }).theme;
 
 // yield so the loading text can paint (setTimeout, not rAF, so a hidden tab still loads)
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
@@ -1629,6 +1629,7 @@ async function main() {
       drawn = true;
       setLoading(touch.active ? 'Tap to play' : 'Press any key to start', 1);
       loading.classList.add('ready');
+      theme?.ready();
     }
     if (shootNow) {
       shootNow = false;
