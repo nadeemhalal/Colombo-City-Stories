@@ -6,29 +6,58 @@ import { beyond, type RoadGraph } from '../traffic/roadGraph';
 import type { CityData } from '../types';
 import { isLand, type LandMask } from './landmask';
 import type { Collision } from './collision';
-import { NORTH, inNorth, uv, BIA } from './airportSite';
+import { NORTH, approach, inNorth, onAirport } from './airportSite';
+import { EDGE, inOutline } from './outline';
+import { PHONE } from '../ui/device';
+import { RoadIndex } from './roads';
 
 // Where the roads leave the map: a barrier right across, and a board that says so.
 
 const { box, limb, merge } = partKit;
 
-/** a belt of trees outside the limits, so that the city doesn't end in an empty plain. Call before the trees are planted */
+/** trees past the limits, so that the city doesn't end in an empty plain: a belt right at the border, then thickets out to the edge drawn in outline.ts and beyond it. Call before the trees are planted */
 export function plantLimits(city: CityData, mask: LandMask) {
-  const B = city.bounds, cx = (a: number, lo: number, hi: number) => Math.max(lo + 3, Math.min(hi - 3, a));
+  const B = city.bounds, roads = new RoadIndex(city.roads, (r) => !r.up);
   let n = 7;
   const r = () => (n = (n * 16807) % 2147483647) / 2147483647;
-  const belt = (x0: number, z0: number, x1: number, z1: number, ox: number, oz: number) => {
+  // no trees between the rails
+  const tracks = new Set<string>(), cell = (x: number, z: number) => `${Math.round(x / 8)},${Math.round(z / 8)}`;
+  for (const p of city.rails) for (let i = 0; i + 3 < p.length; i += 2) {
+    const L = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+    for (let s = 0; s <= L; s += 5) { const x = p[i] + ((p[i + 2] - p[i]) * s) / (L || 1), z = p[i + 1] + ((p[i + 3] - p[i + 1]) * s) / (L || 1); for (const o of [-5, 5]) { tracks.add(cell(x + o, z)); tracks.add(cell(x, z + o)); } }
+  }
+  const plant = (x: number, z: number) => {
+    // open towards the airports, and under the ways in to their runways
+    if (inNorth(x, z) || onAirport(x, z, 20) || approach(x, z) || Math.hypot(x - 3470, z + 5960) < 22) return;
+    if (isLand(mask, x, z) && !roads.on(x, z, 2) && !tracks.has(cell(x, z))) city.trees.push(x, z, r() < 0.2 ? 0 : 1, 0.85 + 0.55 * r());
+  };
+  // where the thickets are
+  const thick = (x: number, z: number) => Math.sin(x / 47 + Math.sin(z / 71) * 1.6) + Math.sin(z / 39 + Math.sin(x / 58) * 1.4) > 0.25;
+  const belt = (x0: number, z0: number, x1: number, z1: number, ox: number, oz: number, wave = 0) => {
     const L = Math.hypot(x1 - x0, z1 - z0);
     for (const [out, gap] of [[7, 9], [20, 8], [38, 9]]) for (let s = 0; s < L; s += gap * (0.6 + 0.8 * r())) {
-      const o = out + r() * 9, x = x0 + ((x1 - x0) * s) / L + ox * o, z = z0 + ((z1 - z0) * s) / L + oz * o;
-      // open towards the airport, and under the way in to its runway
-      const [u, v] = uv(BIA, x, z);
-      if (inNorth(x, z) || (u < 0 && u > -700 && Math.abs(v) < 90) || Math.hypot(x - 3470, z + 5960) < 22) continue;
-      if (isLand(mask, cx(x, B.minX, B.maxX), cx(z, B.minZ, B.maxZ))) city.trees.push(x, z, r() < 0.3 ? 0 : 1, 0.9 + 0.5 * r());
+      const o = out * (1 + wave * (1 + Math.sin(s / 61) + 0.7 * Math.sin(s / 23 + 1))) + r() * 9;
+      plant(x0 + ((x1 - x0) * s) / L + ox * o, z0 + ((z1 - z0) * s) / L + oz * o);
     }
   };
-  belt(NORTH.minX, B.minZ, NORTH.minX, -5960, -1, 0); belt(3560, -5960, 3560, NORTH.minZ, -1, 0); belt(3560, NORTH.minZ, NORTH.maxX, NORTH.minZ, 0, -1); belt(NORTH.maxX, NORTH.minZ, NORTH.maxX, B.minZ, 1, 0);
-  belt(B.maxX, B.minZ, B.maxX, B.maxZ, 1, 0); belt(B.minX, B.minZ, B.maxX, B.minZ, 0, -1); belt(B.minX, B.maxZ, B.maxX, B.maxZ, 0, 1);
+  belt(NORTH.minX, B.minZ, NORTH.minX, -5960, -1, 0); belt(3560, -5960, 3560, NORTH.minZ + 300, -1, 0); belt(NORTH.maxX, NORTH.minZ + 300, NORTH.maxX, B.minZ, 1, 0, 0.6);
+  belt(B.maxX, B.minZ, B.maxX, B.maxZ, 1, 0, 0.8); belt(B.minX, B.minZ, NORTH.minX, B.minZ, 0, -1); belt(B.minX, B.maxZ, B.maxX, B.maxZ, 0, 1, 0.8);
+  // between the border and the edge
+  const inner = (x: number, z: number) => x < B.maxX + 45 && z < B.maxZ + 45 && (z > B.minZ || x > NORTH.minX) && x < NORTH.maxX + 45;
+  const gap = PHONE ? 26 : 19;
+  for (let z = NORTH.minZ; z < B.maxZ + 300; z += gap) for (let x = z > B.maxZ ? 1900 : B.maxX + 45; x < 6200; x += gap) {
+    const px = x + r() * gap, pz = z + r() * gap;
+    if (thick(px, pz) && !inner(px, pz) && inOutline(px, pz)) plant(px, pz);
+  }
+  // along the edge itself, and the woods beyond
+  for (let i = 0; i + 3 < EDGE.length; i += 2) {
+    const dx = EDGE[i + 2] - EDGE[i], dz = EDGE[i + 3] - EDGE[i + 1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+    for (let s = 0; s < L; s += gap) {
+      const put = (o: number) => { const u = s + r() * gap; plant(EDGE[i] + ux * u + uz * o, EDGE[i + 1] + uz * u - ux * o); };
+      put(r() * 8); put(10 + r() * 14);
+      for (let o = 30; o < 280; o += gap * 1.2) if (thick(EDGE[i] + ux * s + uz * o, EDGE[i + 1] + uz * s - ux * o)) put(o + r() * gap);
+    }
+  }
 }
 
 export class CityLimits {

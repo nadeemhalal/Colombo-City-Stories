@@ -3,7 +3,7 @@ import { PHONE } from './device';
 import type { CityData, Flat } from '../types';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 import type { LandMask } from '../world/landmask';
-import { SEA_BLUE, around, paintAround } from './mapLand';
+import { SEA_BLUE, around, paintAround, trimOutside } from './mapLand';
 import { mapBounds } from '../world/airportSite';
 import { airportShapes } from '../world/airports';
 
@@ -117,6 +117,7 @@ export function renderCityMap(city: CityData, mask: LandMask) {
         yield;
       }
     }
+    ctx.save(); ctx.scale(1 / MAP_MPP, 1 / MAP_MPP); ctx.translate(-minX, -minZ); trimOutside(ctx, around(city)); ctx.restore();
   };
 
   // street name anchors (drawn live so they stay upright)

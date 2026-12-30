@@ -10,6 +10,7 @@ import { NORTH } from './airportSite';
 import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
+import { wildMask } from './outline';
 
 /** Land plane cut out by the land mask (sea and lakes show the water plane underneath). */
 export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
@@ -51,6 +52,12 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
     t.needsUpdate = true;
     aroundUniforms.uFar.value = t;
     aroundUniforms.uFarBox.value.set(far.minX, far.minZ, far.w * far.res, far.h * far.res);
+    const g = wildMask(), wild = new THREE.DataTexture(g.data, g.w, g.h, THREE.RedFormat);
+    wild.unpackAlignment = 1;
+    wild.magFilter = wild.minFilter = THREE.LinearFilter;
+    wild.needsUpdate = true;
+    aroundUniforms.uWild.value = wild;
+    aroundUniforms.uWildBox.value.set(g.minX, g.minZ, g.w * g.res, g.h * g.res);
   }
   const mesh = new THREE.Mesh(geo, addLampLight(mat, 0.8));
   mesh.receiveShadow = true;
@@ -59,7 +66,7 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   return mesh;
 }
 
-const aroundUniforms = { uFar: { value: null as THREE.Texture | null }, uFarBox: { value: new THREE.Vector4(0, 0, 1, 1) } };
+const aroundUniforms = { uFar: { value: null as THREE.Texture | null }, uFarBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uWild: { value: null as THREE.Texture | null }, uWildBox: { value: new THREE.Vector4(0, 0, 1, 1) } };
 
 // Photo textures laid out in world space, plus broad stains and patches in the shader.
 type Surface = 'asphalt' | 'pavement' | 'grass' | 'dirt' | 'footway' | 'paint';
@@ -84,7 +91,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
       .replace('#include <common>', `#include <common>
         varying vec3 vWorldP; varying vec3 vRel;
         uniform float uWet, uRain, uRainT;
-        ${kind === 'dirt' ? 'uniform sampler2D uFar; uniform vec4 uFarBox;' : ''}
+        ${kind === 'dirt' ? 'uniform sampler2D uFar, uWild; uniform vec4 uFarBox, uWildBox;' : ''}
         float gShine = 0.0; vec2 gRing = vec2(0.0); // how mirror-like the water on it is, and the rings of drops falling in
         ${samplers}
         ${SURFACE_GLSL}
@@ -108,13 +115,17 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           vec2 grow = growth(w);
           // open plots green over in this climate; only paths and yards stay bare
           grow.x = max(grow.x, 0.92 * smoothstep(0.32, 0.46, 0.75 * sn(w * 0.11 + 60.0) + 0.25 * mid) * (1.0 - smoothstep(0.05, 0.4, grow.y)));
+          // past the edge of the city: fields and woods
+          float wild = smoothstep(0.25, 0.75, texture2D(uWild, (w - uWildBox.xy) / uWildBox.zw).r + (sn(w * 0.02) - 0.5) * 0.5);
+          grow = mix(grow, vec2(0.97, 0.0), wild);
+          vec3 land = mix(vec3(1.0), mix(vec3(0.5, 0.66, 0.5), vec3(1.25, 1.2, 0.9), smoothstep(0.42, 0.56, sn(w * 0.0065 + 8.0) * 0.7 + big * 0.3)), wild);
           vec3 mixC = vec3(0.0), mixN = vec3(0.0);
           float gr = grow.x, pv = grow.y * (1.0 - gr), er = 1.0 - gr - pv;
           if (er > 0.01) { ${lay('sand', 0.7)}
             vec3 e = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.3), smoothstep(0.5, 0.8, big) * 0.35) * (0.86 + 0.25 * mid);
             mixC += e * sCol * er; mixN += sNor * er; }
           if (gr > 0.01) { ${lay('grass', 0.55)}
-            mixC += mix(vec3(0.15, 0.225, 0.065), vec3(0.3, 0.27, 0.12), smoothstep(0.5, 0.85, big) * 0.6) * (0.8 + 0.4 * mid) * sCol * gr; mixN += sNor * gr; }
+            mixC += mix(vec3(0.15, 0.225, 0.065), vec3(0.3, 0.27, 0.12), smoothstep(0.5, 0.85, big) * 0.6) * (0.8 + 0.4 * mid) * land * sCol * gr; mixN += sNor * gr; }
           if (pv > 0.01) { ${lay('pavement', 0.5)}
             mixC += vec3(0.3, 0.285, 0.255) * (0.72 + 0.35 * big + 0.12 * mid) * sCol * pv; mixN += sNor * pv; }
           diffuseColor.rgb = mixC; sNor = normalize(mixN); sCol = vec3(1.0);` : lay(main, 0.7)}

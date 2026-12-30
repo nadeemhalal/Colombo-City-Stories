@@ -1,4 +1,5 @@
 import type { CityData, Flat, Road } from '../types';
+import { northEnd } from './outline';
 import type { LandMask } from './landmask';
 import { frame, type Frame } from './towerKit';
 
@@ -52,7 +53,7 @@ export function keepOnMap(p: { x: number; z: number }, B: CityData['bounds']) {
   // (at the old border only the stretch in front of the airport is open)
   if (north && p.z > B.minZ - 6 && (wasX < NORTH.minX || wasX > NORTH.maxX)) { p.z = B.minZ + 4; p.x = Math.min(B.maxX - 4, Math.max(B.minX - 400, p.x)); return; }
   p.x = Math.min(x1, Math.max(x0, p.x));
-  p.z = Math.min(B.maxZ - 4, Math.max(NORTH.minZ, p.z));
+  p.z = Math.min(B.maxZ - 4, Math.max(NORTH.minZ, northEnd(p.x) + 12, p.z));
 }
 
 /** the part of the world the maps show in detail: a little past the edges, where the roads go on */
