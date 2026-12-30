@@ -87,7 +87,7 @@ export class Emergency {
     const g = traffic.graph;
     // vehicles at the kerb by each station and hospital
     for (const s of sites.sites) {
-      const kinds = s.kind === 'police' ? (s.minor ? ['policejeep'] : ['policejeep', 'policecar']) : s.er ? ['ambulance', 'ambulance'] : s.minor ? [] : ['ambulance'];
+      const kinds = s.kind === 'police' ? ['policejeep', 'policecar', 'policecar'] : s.er ? ['ambulance', 'ambulance'] : s.minor ? [] : ['ambulance'];
       const spots: { x: number; z: number; h: number; d: number }[] = [];
       for (const id of g.edgesNear(s.x, s.z, 70)) {
         const e = g.edges[id], A = g.nodes[e.a];

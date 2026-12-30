@@ -10,6 +10,7 @@ import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models'
 import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
 import { airportPlans } from './airportInside';
+import { venuePlans } from './venues';
 import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
@@ -365,6 +366,9 @@ export function prepareHotels(city: CityData) {
 /** somebody indoors. hold: stopped to talk to the player, lag: how long they have stood talking in all */
 interface Guest { p: Interior['people'][number]; b: Interior; ph: number; k: number; look: Look; hold: boolean; lag: number; h: number }
 
+/** the two everybody comes to talk to */
+const leads = (w: Guest) => w.p.who === 'mayor' || w.p.who === 'amma';
+
 export interface Doorway { name: string; x: number; z: number; facing: number }
 
 const NEAR = 260;
@@ -483,7 +487,7 @@ export class Interiors {
       add('Lotus Tower', face(lt.x + Math.cos(a) * 34.4, lt.z + Math.sin(a) * 34.4, -Math.cos(a), -Math.sin(a)), lotus);
     }
 
-    out.push(...airportPlans());
+    out.push(...airportPlans(), ...venuePlans());
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
     if (city.home) add(HOME_NAME, HOME, homeRooms);
 
@@ -530,15 +534,17 @@ export class Interiors {
     const N = all.length, opt = new Float32Array(N * 4), ca = new Float32Array(N * 4), cb = new Float32Array(N * 4), acc = new Float32Array(N);
     // a dozen outfits are enough for a crowd that is never all in one place
     const closet = Array.from({ length: 21 }, (_, i) => { const l = KINDS[i % KINDS.length](); dress(rand, l, false); l.acc &= ~16; return l; });
+    const STAFF: Record<string, Look[]> = { police: [looks.officer(rand), looks.officer(rand, true)], doctor: [looks.medical(rand), looks.medical(rand)], nurse: [looks.medical(rand, true), looks.medical(rand, true)] };
     const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
     for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
     for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe]) ci(c);
     const who = all.map(({ p, b }, i) => {
-      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : closet[(i * 5 + 3) % closet.length];
+      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : p.who && STAFF[p.who] ? STAFF[p.who][i % 2] : closet[(i * 5 + 3) % closet.length];
       put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
       return old?.who[i] ?? { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
     });
+    // (staff wear what goes with the job)
     const palTex = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat, THREE.FloatType);
     palTex.needsUpdate = true;
     const mat = addIndoorLight(personMaterial(palTex), indoor.always);
@@ -597,15 +603,15 @@ export class Interiors {
     if (this.inside) this.crowd?.who.forEach((w, i) => {
       if (w.b.space.name !== this.inside) return;
       const q = this.where(w), dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz);
-      if (Math.abs(q.y - y) > 1 || d > (w.p.who ? 3 : 2.1)) return;
+      if (Math.abs(q.y - y) > 1 || d > (leads(w) ? 3 : 2.1)) return;
       const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
       if (ahead < 0.1 && d > 0.9) return;
-      const s = d - ahead - (w.p.who ? 5 : 0);
+      const s = d - ahead - (leads(w) ? 5 : 0);
       if (s < bs) { bs = s; best = i; }
     });
     return best;
   }
-  guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: w.p.who }; }
+  guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: leads(w) ? (w.p.who as 'mayor' | 'amma') : undefined }; }
   private worn = 0;
   /** change the mayor's saree */
   wear: (n: number) => void = (n) => { this.worn = n; };
@@ -683,7 +689,7 @@ export class Interiors {
         w.h += turn * (w.hold || !w.p.to ? Math.min(1, dt * 5) : 1);
         const far = Math.hypot(o.x - c.x, o.z - c.z);
         if (!warm && (Math.abs(o.y - c.y) > (in_ ? 14 : 5) || far > (in_ ? 60 : 34))) continue;
-        const k = far >= 9 ? 1 : w.p.who ? 2 : 0, B = C.bodies[k], j = n[k]++;
+        const k = far >= 9 ? 1 : leads(w) ? 2 : 0, B = C.bodies[k], j = n[k]++;
         B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s.set(w.k * w.look.girth, w.k, w.k * w.look.girth)));
         B.at.anim.setXYZW(j, this.t * 5.2 + w.ph, o.walk * 0.55, 0, 0);
         for (const [key, size] of [['opt', 4], ['ca', 4], ['cb', 4], ['acc', 1]] as const) for (let e = 0; e < size; e++) B.at[key].array[j * size + e] = L[key][i * size + e];

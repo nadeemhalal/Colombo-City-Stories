@@ -337,6 +337,8 @@ export class Traffic {
   onWrecked: ((a: Agent, vx: number, vz: number, spin: number, closing: number, along: number, side: number, his: boolean) => boolean) | null = null;
   /** a driver the player has run into, once the vehicle has come to rest */
   onShaken: ((a: Agent) => void) | null = null;
+  /** how much of the traffic is out at this hour, 0 to 1 */
+  share = 1;
   /** buildings, trees and posts (set by main) */
   collision: Collision | null = null;
 
@@ -941,12 +943,15 @@ export class Traffic {
     for (let me = 0; me < this.agents.length; me++) {
       const a = this.agents[me];
       if (a.edge < 0 && VEHICLE_TYPES[a.type].rare) continue;
+      // at night most of them are at home: they go when they are out of sight, and stay away till morning
+      const home = (me * 7919) % this.agents.length >= this.share * this.agents.length;
+      if (home && a.edge < 0) continue;
       const away = a.edge < 0 ? Infinity : Math.hypot(a.x - player.x, a.z - player.z);
       if (!(a.hire && a.edge >= 0) && away > DESPAWN && (jumped || away > 620 || !this.sight?.sees(a.x, a.z, VEHICLE_TYPES[a.type].len / 2, 620))) {
         // a few a frame: looking for hidden places takes time
         if (!jumped && ++this.tries > 5) { if (a.edge >= 0) { this.release(a); a.edge = -1; } continue; }
         this.release(a);
-        if (VEHICLE_TYPES[a.type].rare) { a.edge = -1; continue; }
+        if (home || VEHICLE_TYPES[a.type].rare) { a.edge = -1; continue; }
         this.spawn(a, player, jumped ? 15 : SPAWN_MIN, SPAWN_MAX, !jumped);
         continue;
       }
@@ -1223,4 +1228,12 @@ export class Traffic {
     amber.count = na; red.count = nr;
     amber.instanceMatrix.needsUpdate = red.instanceMatrix.needsUpdate = true;
   }
+}
+
+/** how busy the roads are by the hour: quiet from nine at night until eight in the morning */
+export function trafficShare(h: number) {
+  const at: [number, number][] = [[0, 0.3], [1, 0.2], [4.5, 0.2], [7, 0.5], [7.9, 0.6], [8.2, 1], [20.9, 1], [21.1, 0.6], [22.5, 0.4], [24, 0.3]];
+  h = ((h % 24) + 24) % 24;
+  for (let i = 1; i < at.length; i++) if (h <= at[i][0]) { const [a, p] = at[i - 1], [b, q] = at[i]; return p + ((q - p) * (h - a)) / (b - a); }
+  return 1;
 }

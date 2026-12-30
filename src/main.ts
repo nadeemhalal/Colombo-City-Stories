@@ -73,7 +73,8 @@ import { mendLine } from './trains/line';
 import { mendBanks } from './world/banks';
 import { Emergency, STAFF } from './game/emergency';
 import { Health, HealthBars } from './game/health';
-import { prepareServices, Services } from './world/services';
+import { Services } from './world/services';
+import { onVenue, prepareVenues, VenueFronts, venueFronts, venues, venueSpots } from './world/venues';
 import { SettingsPanel } from './ui/settings';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
@@ -88,7 +89,7 @@ import { Fishing, type Spot } from './game/fishing';
 import { BusJob, LINES } from './game/busJob';
 import { TrainJob } from './game/trainJob';
 import { RoadGraph } from './traffic/roadGraph';
-import { Traffic, HARD_HIT, STOREY, roofOf, type Agent, type Box, type Circle } from './traffic/traffic';
+import { Traffic, HARD_HIT, STOREY, roofOf, trafficShare, type Agent, type Box, type Circle } from './traffic/traffic';
 import { TukTuk, Vehicle, isElectric } from './player/vehicle';
 import { Boat, Fleet, prepareHarbour, SEA } from './player/boat';
 import { Aircraft, flownLike, type AircraftKind } from './player/aircraft';
@@ -207,9 +208,9 @@ async function main() {
   mendBanks(city);
   prepareHome(city);
   const showroomList = prepareShowrooms(city);
+  prepareVenues(city);
   const fuelList = prepareStations(city);
   const placeList = preparePlaces(city);
-  const siteList = prepareServices(city);
   const mended = mendRoads(city);
 
   setLoading('Filling Beira Lake…', 0.15);
@@ -226,12 +227,12 @@ async function main() {
   for (const b of city.buildings) if (!b.model && !b.open) collision.addPolygon(b.p, b.holes, b.h);
   scene.add(buildOpenRoofs(city, collision));
   const places = new Places(placeList, collision);
-  const services = new Services(siteList, collision);
-  scene.add(places.group, services.group);
+  const services = new Services(venues), venueWalls = new VenueFronts(collision), spots = venueSpots();
+  scene.add(places.group, venueWalls.group);
   plantLimits(city, mask);
   const growth = new Growth(city);
   // (after that, as trees in the pavement don't turn a paved street green)
-  plantStreets(city, collision, tarmac, mask, [...placeList, ...siteList, ...showroomFronts()]);
+  plantStreets(city, collision, tarmac, mask, [...placeList, ...venueFronts(), ...showroomFronts()]);
   const ground = buildGround(city, mask);
   const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
   const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
@@ -338,7 +339,7 @@ async function main() {
   const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
   scene.add(halts.group, limits.group);
   await nextFrame();
-  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z));
+  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || onVenue(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z));
   scene.add(grass.mesh);
   void post.warmUp(scene, 0, startPos);
   peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
@@ -457,7 +458,7 @@ async function main() {
   }, (v) => scrap(v));
   scene.add(showrooms.group);
   scene.add(stations.group, smoke.group);
-  bigmap.shops = minimap.shops = [...siteList, ...places.all, ...stations.all, ...showroomList];
+  bigmap.shops = minimap.shops = [...venues, ...places.all, ...stations.all, ...showroomList];
   bigmap.stands = stands;
   let standT = 0;
 
@@ -1226,19 +1227,13 @@ async function main() {
     vehicle: () => driving, heading: () => driving?.heading ?? player.facing, adopt: (info) => adopt(info), scrap: (v) => scrap(v), seen: (x, z, r) => sight.sees(x, z, r, 300), way: (x, z, tx, tz) => busJob.guide(x, z, tx, tz),
   }, (x, z) => isLand(mask, x, z));
   scene.add(emergency.group);
-  const DOCTOR = 2500;
-  /** at the door of a hospital or a police station: what he can do there */
+  /** in a hospital or a police station: what he can do there */
   const doorCue = (): { text: string; go: () => void } | null => {
     if (driving || !player.onGround || player.pos.y > 1) return null;
-    const { x, z } = player.pos;
-    if (health.hp < 0.97) {
-      const h = services.near('hospital', x, z, 3);
-      if (h) return { text: h.free ? 'See a doctor (free)' : `See a doctor (${rs(DOCTOR)})`, go: () => {
-        if (!h.free && !wallet.spend(DOCTOR)) { wallet.toast(`A visit here is ${rs(DOCTOR)}. The government hospitals are free.`, 6); return; }
-        fade(h.free ? 'You take a number and wait.' : 'You see the doctor.', () => { health.heal(); minutes += h.free ? 90 : 20; wallet.toast('As good as new.'); });
-      } };
-    }
-    if (trouble.count && services.near('police', x, z, 3)) return { text: 'Give yourself up', go: () => trouble.caught(true) };
+    const { x, z } = player.pos, at = spots.find((q) => Math.hypot(q.x - x, q.z - z) < 1.7);
+    if (!at) return null;
+    if (at.act === 'doctor' && health.hp < 0.97) return { text: 'See a doctor (free)', go: () => fade('You take a number and wait.', () => { health.heal(); minutes += 90; wallet.toast('As good as new.'); }) };
+    if (at.act === 'desk' && trouble.count) return { text: 'Give yourself up', go: () => trouble.caught(true) };
     return null;
   };
 
@@ -1472,7 +1467,7 @@ async function main() {
     const talkLabel = !someone ? '' : `Talk to ${nameOf(nearPed >= 0 ? { id: nearPed, kind: peds.peds[nearPed].kind, fem: peds.peds[nearPed].fem, special: peds.peds[nearPed].post?.name } : { id: 500 + nearGuest, kind: interiors.guest(nearGuest).kind, fem: interiors.guest(nearGuest).fem, special: interiors.guest(nearGuest).who })}`;
     const nearBay = free && !nearTuk && !interiors.inside && player.pos.y < 1 ? emergency.bay(player.pos.x, player.pos.z, 1.6) : null;
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
-    const cue = nearTrain ? null : story.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && story.step === 'off' && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : free && !interiors.inside && story.step === 'off' ? doorCue() : null);
+    const cue = nearTrain ? null : story.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && story.step === 'off' && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : free && story.step === 'off' ? doorCue() : null);
     if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;
@@ -1825,6 +1820,7 @@ async function main() {
     const myR = driving ? Math.min(driving.reach, 1.6) : rides.on || player.pos.y > 0.7 ? 0 : 0.45;
     furniture.update(dt, env.night);
     sight.update(camera);
+    traffic.share = trafficShare(minutes / 60);
     traffic.update(dt, driving ? driving.pos : player.pos, myR, others.concat(people, peds.crossers(), mine));
     peds.hour = minutes / 60;
     peds.vehicles = traffic.boxes(parked.filter((v) => !v.fallen && v.pos.y < STOREY).map((v) => ({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2 })).concat(emergency.boxes()));
@@ -1931,7 +1927,7 @@ async function main() {
     portCity.update(env.night);
     home.update(env.night);
     places.update(env.night);
-    services.update(env.night);
+    venueWalls.update(player.pos.x, player.pos.z, env.night);
     itc.update(env.night, camera.position.x, camera.position.z);
     water.follow(camera.position, harbour.boats.map((b) => ({ x: b.pos.x, z: b.pos.z, r: b.spec.half })));
     water.uniforms.uTime.value = t;
@@ -2082,7 +2078,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { venues, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

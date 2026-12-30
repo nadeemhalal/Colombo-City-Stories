@@ -14,7 +14,7 @@ const KINDS = {
   stage: ['Theatres and cinemas', '#7b46b8', 'M4 6h16v3.6a2.4 2.4 0 0 0 0 4.8V18H4v-3.6a2.4 2.4 0 0 0 0-4.8zM10.2 8.8v6.4l5-3.2z'],
   sport: ['Stadiums', '#3a7d2c', 'M7 4h10v1.6h3v2.6a4 4 0 0 1-3.6 4 5 5 0 0 1-3.2 2.5v2.5h2.9V20H7.9v-2.8h2.9v-2.5a5 5 0 0 1-3.2-2.5A4 4 0 0 1 4 8.2V5.600h3zM5.600 7.200v1a2.300 2.300 0 0 0 1.400 2.100V7.200zM18.400 7.200H17v3.100a2.300 2.300 0 0 0 1.400-2.100z'],
   office: ['Government and offices', '#3d4f6d', 'M6 4h12v16h-4.4v-3.400h-3.200V20H6zM8.400 6.600v2h2.200v-2zM13.400 6.600v2h2.200v-2zM8.400 10.200v2h2.200v-2zM13.400 10.200v2h2.200v-2z'],
-  study: ['Schools and university', '#5a4fb0', 'M12 5l10 4.500-10 4.500L2 9.500zM6 12.800l6 2.700 6-2.700v3.700c-1.600 1.500-3.600 2.200-6 2.200s-4.400-.7-6-2.200z'],
+  study: ['University', '#5a4fb0', 'M12 5l10 4.500-10 4.500L2 9.500zM6 12.800l6 2.700 6-2.700v3.700c-1.600 1.500-3.600 2.200-6 2.200s-4.400-.7-6-2.200z'],
   police: ['Police stations', '#1b3f9c', 'M12 3.200l7.500 2.600v5.400c0 4.700-3 8.100-7.500 9.800-4.500-1.700-7.500-5.100-7.500-9.800V5.800zM12 7.300l-1.300 2.700-2.900.4 2.100 2-.5 2.900 2.600-1.400 2.600 1.400-.5-2.900 2.100-2-2.900-.4z'],
   hospital: ['Hospitals', '#d3302f', 'M9.800 4.500h4.400v5.300h5.300v4.400h-5.300v5.300H9.800v-5.300H4.500V9.800h5.300z'],
   bridge: ['Bridges', '#4b7285', 'M3 15.200h18v2.300h-2.400V20h-2.200v-2.500H7.600V20H5.400v-2.500H3zM5.400 5h2.200v1.800c2 3.400 6.800 3.400 8.800 0V5h2.200v9h-2.200V9.900c-2.500 2.500-6.300 2.500-8.800 0V14H5.400z'],
@@ -94,7 +94,6 @@ export const landmarkKind = (id: string): MapKind => kindOf.get(id) ?? 'sight';
 const NAMED: [MapKind, number, RegExp, RegExp?][] = [
   ['mall', 2, /^One Galle Face$|^Havelock City Mall$|^The Mall at Port City/],
   ['hotel', 4, /hotel|^hilton colombo$|^cinnamon (grand|lakeside|red)/i, /plaza/i],
-  ['hospital', 3, /hospital/i, /dutch|ward/i],
   ['stage', 6, /cinema|^savoy 3d|^lionel wendt/i],
   ['mosque', 7, /mosque|masjid/i],
   ['temple', 7, /viharaya|^alan.*temple/i],
@@ -102,7 +101,6 @@ const NAMED: [MapKind, number, RegExp, RegExp?][] = [
   ['kovil', 7, /kovil/i],
   ['museum', 5, /maritime museum|natural history|planetarium|economic history/i],
   ['office', 6, /^president's house$|^supreme courts/i],
-  ['study', 8, /^(ananda college|gothami balika vidyalaya|mahanama college auditorium|royal college senior hostel|international school|vidura primary school|chundikuli girls college|st\.joseph's college chapel)$/i],
 ];
 
 /** everything that stands still on the map; the same place never twice */

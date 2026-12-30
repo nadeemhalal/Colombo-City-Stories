@@ -224,7 +224,7 @@ export class Pedestrians {
     }
     while (kids >= 2) {
       const n = Math.min(kids, rand() < 0.5 ? 3 : 2), m: Member[] = [];
-      for (let k = 0; k < n; k++) m.push({ look: kidLook(rand, true, rand() < 0.5), kid: true, school: true, ox: [0, 0.6, -0.6][k], oz: 0 });
+      for (let k = 0; k < n; k++) m.push({ look: kidLook(rand, false, rand() < 0.5), kid: true, ox: [0, 0.6, -0.6][k], oz: 0 });
       take(m);
     }
     if (kids === 1 && groups.length) { groups[0].push({ look: kidLook(rand, false, rand() < 0.5), kid: true, ox: 0, oz: 1.1 }); kids--; }

@@ -60,7 +60,7 @@ const long = (p: Flat) => { let l = 0; for (let i = 0; i + 3 < p.length; i += 2)
 
 /** Call once every site has been claimed, before the ground is made. */
 export function mendRoads(city: CityData) {
-  const key = (p: Flat, i: number) => `${p[i]},${p[i + 1]}`, b = city.bounds, stats = { joined: 0, removed: 0, ends: 0, crossed: joinCrossings(city) };
+  const key = (p: Flat, i: number) => `${p[i]},${p[i + 1]}`, b = city.bounds, stats = { joined: 0, removed: 0, unused: 0, ends: 0, crossed: joinCrossings(city) };
   const outside = (x: number, z: number) => x < b.minX + 25 || x > b.maxX - 25 || z < b.minZ + 25 || z > b.maxZ - 25;
   /** how many road ends and middles meet at each point (ok: which roads count) */
   const meet = (ok: (r: Road) => boolean) => {
@@ -132,6 +132,24 @@ export function mendRoads(city: CityData) {
     });
     stats.removed += before - city.roads.length;
   }
+
+  // ---- lanes that nobody uses: they lead off a street, serve nothing with a name, and stop
+  const kept: [number, number, number][] = [...city.landmarks.map((l): [number, number, number] => [l.x, l.z, 110]), ...(city.busStations ?? []).map((q): [number, number, number] => [q.x, q.z, 90])];
+  for (let pass = 0; pass < 4; pass++) {
+    m = meet((r) => !r.up && r.t !== FOOTWAY);
+    const before = city.roads.length;
+    city.roads = city.roads.filter((r) => {
+      if (r.up || r.n || r.t !== SERVICE) return true;
+      const p = r.p, e = p.length - 2;
+      if (m.get(key(p, 0)) !== 1 && m.get(key(p, e)) !== 1) return true;
+      return outside(p[0], p[1]) || outside(p[e], p[e + 1]) || kept.some(([x, z, d]) => Math.hypot(p[0] - x, p[1] - z) < d || Math.hypot(p[e] - x, p[e + 1] - z) < d);
+    });
+    stats.unused += before - city.roads.length;
+    if (before === city.roads.length) break;
+  }
+  // and footpaths left hanging where such a lane was
+  m = meet((r) => !r.up);
+  city.roads = city.roads.filter((r) => r.up || r.n || r.t !== FOOTWAY || m.get(key(r.p, 0)) !== 1 || m.get(key(r.p, r.p.length - 2)) !== 1 || long(r.p) > 60);
 
   // ---- what is left: lanes that really do end
   m = meet((r) => !r.up && r.t !== FOOTWAY);
