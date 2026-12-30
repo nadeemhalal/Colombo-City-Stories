@@ -76,14 +76,13 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
 /** where a fishing rod is held, in the figure's own space */
 export type PhonePose = 'look' | 'call' | 'selfie';
 /** where the phone is for each: beside the right hand, in root space, and its tilt about x and y */
-const PHONE_AT: Record<PhonePose, [number, number, number, number, number]> = { look: [-0.12, 1.24, 0.34, -0.9, 0], call: [-0.125, 1.63, 0.05, -0.25, 1.35], selfie: [-0.52, 1.36, 0.5, 0, 0] };
+const PHONE_AT: Record<PhonePose, [number, number, number, number, number]> = { look: [-0.12, 1.24, 0.34, -0.9, 0], call: [-0.115, 1.6, 0.05, -0.25, 1.35 - Math.PI], selfie: [-0.52, 1.36, 0.5, 0, 0] };
 export const ROD_HAND = new THREE.Vector3(-0.08, 1.06, 0.4);
 
 const HEIGHT = 1.74;
 const PUNCH_SPEED = 1.7;
-/** multiplied into the textures: near-black hair, and skin nudged toward the player's portrait */
-const HAIR_TINT = 0x2a211b;
-const SKIN_TINT = 0xe2cbbb;
+/** multiplied into the hair's grey picture: near black */
+const HAIR_TINT = 0x4b403a;
 
 /** name patterns per animation slot, first match wins */
 const CLIP_NAMES: Record<string, RegExp[]> = {
@@ -202,7 +201,7 @@ export class RiggedCharacter implements PlayerFigure {
         // the hairstyle textures are neutral grey, meant to be tinted
         if (/hair|brow|beard/i.test(`${m.name} ${mt.name}`)) mt.color.setHex(HAIR_TINT);
         // skin: the pack's roughness map reads glossy and washed out under the tropical sun
-        if (skin) { mt.roughnessMap = null; mt.metalnessMap = null; mt.roughness = 0.66; mt.metalness = 0; mt.color.setHex(SKIN_TINT); }
+        if (skin) { mt.roughnessMap = null; mt.metalnessMap = null; mt.roughness = 0.66; mt.metalness = 0; }
         addLampLight(mt);
         addIndoorLight(mt, indoor.player);
       }
@@ -516,8 +515,21 @@ export class RiggedCharacter implements PlayerFigure {
     if (!ua || !la || !hand) return;
     this.root.updateMatrixWorld(true);
     const dir = new THREE.Vector3(-0.8, -1, -0.2).transformDirection(this.root.matrixWorld);
-    this.reach(ua, la, hand, this.root.localToWorld(new THREE.Vector3(x - 0.03, y - 0.11, z - 0.05)), dir);
     for (const [b, q] of this.fist) if (b.name.endsWith('_r')) b.quaternion.copy(q);
+    // the closed hand goes round the lower end of the phone: reach, see where the hand came to, and correct
+    const grip = [this.bones.get('middle_01_r'), this.bones.get('middle_03_r'), this.bones.get('thumb_03_r')];
+    const want = new THREE.Vector3(0, -0.045, 0).applyEuler(this.handset.rotation).add(this.handset.position), wrist = want.clone(), v = new THREE.Vector3(), held = new THREE.Vector3();
+    for (let i = 0; i < 3; i++) {
+      this.reach(ua, la, hand, this.root.localToWorld(v.copy(wrist)), dir);
+      this.root.updateMatrixWorld(true);
+      held.set(0, 0, 0);
+      let n = 0;
+      for (const b of grip) if (b) { held.add(b.getWorldPosition(v)); n++; }
+      if (!n) return;
+      this.root.worldToLocal(held.divideScalar(n));
+      if (i < 2) wrist.add(want).sub(held);
+    }
+    this.handset.position.add(held).sub(want);
   }
 
   /** both hands on the rod: the right at the grip (see ROD_HAND), the left further up */
