@@ -14,6 +14,11 @@ const A = Math.atan2(0.2666, 0.9638);
 const F = frame(972.9, -420.1, Math.sin(A), Math.cos(A), Math.cos(A), -Math.sin(A));
 const NAME = 'Jami Ul Alfar Mosque';
 let here = false;
+/** the doorway under the clock tower stands open: half its width, and where its pointed top begins */
+const DOOR = 1, HEAD = 0.14 + 4.9 * 0.62;
+/** the way in, looking inwards (u to the left of whoever comes in) */
+export const MOSQUE = 'Red Mosque', MOSQUE_DOOR = frame(px(F, 15.5, 0), pz(F, 15.5, 0), -F.ux, -F.uz, F.dx, F.dz);
+export const hasRedMosque = () => here;
 
 /** Call before the buildings are built. */
 export function prepareRedMosque(city: CityData) {
@@ -143,8 +148,9 @@ export function buildRedMosque(collision: Collision) {
     };
     const bands = [line(0), line(0.13), line(0.3)], put = (l: [number, number][], oo: number) => l.map(([x, yy]) => at(W, a + x, y + yy, oo));
     // from the middle of the sill: the outline is not a convex shape
-    const g = put(bands[0], o + 0.03), ga = bands[0], mid = at(W, a, y, o + 0.03);
-    for (let i = 0; i + 1 < g.length; i++) quad([mid, g[i], g[i + 1]], [W.dx, 0, W.dz], door ? PLAIN : GLASS, door ? DARK : CREAM, [0, ga[i][0], ga[i + 1][0]], [0, ga[i][1], ga[i + 1][1]]);
+    const g = put(bands[0], o + 0.03), ga = bands[0], mid = at(W, a, y + (door ? h * 0.62 : 0), o + 0.03);
+    // (a doorway is only filled above its head: below that you walk in)
+    for (let i = door ? 1 : 0; i + 1 < g.length - (door ? 1 : 0); i++) quad([mid, g[i], g[i + 1]], [W.dx, 0, W.dz], door ? PLAIN : GLASS, door ? DARK : CREAM, [0, ga[i][0], ga[i + 1][0]], [0, ga[i][1], ga[i + 1][1]]);
     for (const [k, col, oo] of [[0, RED, 0.1], [1, CREAM, 0.07]] as const) {
       const p = put(bands[k], o + oo), q = put(bands[k + 1], o + oo);
       for (let i = 0; i + 1 < p.length; i++) quad([p[i], p[i + 1], q[i + 1], q[i]], [W.dx, 0, W.dz], PLAIN, col, [0, 0, 0, 0], [0, 0, 0, 0]);
@@ -166,8 +172,11 @@ export function buildRedMosque(collision: Collision) {
 
   // ---------- the mosque of 1909 ----------
   const U0 = 6.5, U1 = 24.5, MID = 15.5, FLOOR = 6, TOP = 12;
-  box(U0, U1, 0, TOP, 0.9, 16, STRIPE, CREAM, 0, ROOF);
-  box(U0 - 0.05, U1 + 0.05, 0, 0.7, 0.82, 16, PLAIN, DEEP);
+  // (no walls across the rooms inside: behind the clock tower and at the back they begin above the ceiling)
+  const IN = FLOOR - 0.3, V0 = MID - 2.8, V1 = MID + 2.8;
+  panel(WALL.n, 0.9, 16, 0, TOP, -U0, STRIPE); panel(WALL.s, 0.9, 16, 0, TOP, U1, STRIPE); panel(WALL.e, U0, U1, IN, TOP, 16, STRIPE);
+  for (const [p, q, y] of [[U0, V0, 0], [V0, V1, IN], [V1, U1, 0]]) panel(WALL.w, p, q, y, TOP, -0.9, STRIPE);
+  box(U0 - 0.05, V0, 0, 0.7, 0.82, 0.95, PLAIN, DEEP); box(V1, U1 + 0.05, 0, 0.7, 0.82, 0.95, PLAIN, DEEP);
   cornice(U0, U1, 0.9, 16, FLOOR - 0.2, 0.3, 'n'); cornice(U0, U1, 0.9, 16, TOP, 0.55, 'wn');
   // the parapet
   for (const [a, b, c, d] of [[U0, U1, 0.6, 0.95], [U0, U1, 15.65, 16], [U0, U0 + 0.35, 0.95, 15.65], [U1 - 0.35, U1, 0.95, 15.65]]) { box(a, b, TOP + 0.4, TOP + 1.8, c, d, STRIPE); box(a - 0.08, b + 0.08, TOP + 1.8, TOP + 1.98, c - 0.08, d + 0.08); }
@@ -206,9 +215,11 @@ export function buildRedMosque(collision: Collision) {
   // the clock tower
   {
     const a = MID - 2.8, b = MID + 2.8, d0 = -0.4, d1 = 5.2, mid = 2.4, T = 14.2;
-    box(a, b, 0, T, d0, d1, TWIST); for (const [q, r] of [[a - 0.1, MID - 1.35], [MID + 1.35, b + 0.1]]) box(q, r, 0, 0.9, d0 - 0.1, d1, PLAIN, DEEP);
+    for (const [p, q, y] of [[a, MID - DOOR, 0], [MID - DOOR, MID + DOOR, HEAD], [MID + DOOR, b, 0]]) panel(WALL.w, p, q, y, T, -d0, TWIST, RED);
+    panel(WALL.e, a, b, IN, T, d1, TWIST, RED); panel(WALL.n, d0, d1, 0, T, -a, TWIST, RED); panel(WALL.s, d0, d1, 0, T, b, TWIST, RED);
+    for (const [q, r] of [[a - 0.1, MID - 1.35], [MID + 1.35, b + 0.1]]) box(q, r, 0, 0.9, d0 - 0.1, d0 + 0.02, PLAIN, DEEP);
     box(MID - 1.35, MID + 1.35, 0, 0.14, d0 - 0.75, d0, PLAIN, CREAM);
-    panel(WALL.w, MID - 1.75, MID + 1.75, 0, 5.7, 0.44, STRIPE); panel(WALL.w, MID - 1.55, MID + 1.55, 6.5, 13.3, 0.44, CHECK);
+    for (const [p, q, y] of [[MID - 1.75, MID - DOOR, 0], [MID - DOOR, MID + DOOR, HEAD], [MID + DOOR, MID + 1.75, 0]]) panel(WALL.w, p, q, y, 5.7, 0.44, STRIPE); panel(WALL.w, MID - 1.55, MID + 1.55, 6.5, 13.3, 0.44, CHECK);
     arch(WALL.w, MID, 0.14, 2, 4.9, 0.46, true); arch(WALL.w, MID, 7, 1.7, 4.6, 0.46);
     panel(WALL.w, MID - 0.55, MID + 0.55, 12.2, 13.1, 0.47, LATTICE);
     for (const W of [WALL.n, WALL.s]) { const o = W === WALL.n ? -a : b; panel(W, 1.3, 3.5, 12.4, 13.4, o + 0.04, CHECK); }
@@ -284,7 +295,7 @@ export function buildRedMosque(collision: Collision) {
       const [q, r] = hall[(i + 1) % hall.length], w = Math.hypot(q - u, r - d), nu = ((r - d) / w) * Math.sign(area), nd = (-(q - u) / w) * Math.sign(area);
       const n: V3 = [L.ux * nu + L.dx * nd, 0, L.uz * nu + L.dz * nd], P = (k: number, y: number, o: number): V3 => { const uu = u + (q - u) * k + nu * o, dd = d + (r - d) * k + nd * o; return [px(L, uu, dd), y, pz(L, uu, dd)]; };
       const strip = (y0: number, y1: number, o: number, fin: number, col = RED, v0 = y0) => quad([P(0, y0, o), P(1, y0, o), P(1, y1, o), P(0, y1, o)], n, fin, col, [run, run + w, run + w, run], [v0, v0, v0 + y1 - y0, v0 + y1 - y0]);
-      strip(0, H, 0, WING, CREAM); strip(H - 1.1, H - 0.2, 0.12, LATTICE); strip(H - 0.2, H + 0.1, 0.35, PLAIN); strip(H + 0.1, H + 1.1, 0, RAIL, CREAM, 0);
+      if (i) strip(0, H, 0, WING, CREAM); else strip(6, H, 0, WING, CREAM, 6); strip(H - 1.1, H - 0.2, 0.12, LATTICE); strip(H - 0.2, H + 0.1, 0.35, PLAIN); strip(H + 0.1, H + 1.1, 0, RAIL, CREAM, 0);
       quad([P(0, H + 0.1, 0.35), P(1, H + 0.1, 0.35), P(1, H + 0.1, 0), P(0, H + 0.1, 0)], [0, 1, 0], PLAIN, RED, [0, 0, 0, 0], [0, 0, 0, 0]);
       quad([P(0, H - 1.1, 0.12), P(1, H - 1.1, 0.12), P(1, H - 1.1, 0), P(0, H - 1.1, 0)], [0, -1, 0], PLAIN, RED, [0, 0, 0, 0], [0, 0, 0, 0]);
       run += Math.round(w / 3.2) * 3.2;

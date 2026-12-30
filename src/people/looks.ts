@@ -224,6 +224,8 @@ export function soloLook(r: R): Look {
   if (x < 0.91) return tourist(r, chance(r, 0.5));
   return elder(r, chance(r, 0.5));
 }
+/** a man come to pray: a long white shirt over a plain sarong */
+export const faithful = (r: R): Look => ({ ...base(r, false), kind: 'sarong', lower: LOWER.sarong, top: TOP.kurta, topC: pick(r, [0xf2f0ea, 0xe8e6df, 0xdfe5ea]), lowerC: pick(r, SARONG), hair: HAIR.short });
 export const looks = { officer, paramedic, medical, officeMan, casualMan, sarongMan, sareeLady, dressLady, officeWoman, hijabi, genz, tourist, elder };
 
 /** children: heights 1.0 to 1.4 m */

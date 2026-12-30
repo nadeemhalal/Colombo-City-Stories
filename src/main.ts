@@ -37,7 +37,9 @@ import { buildMalls, prepareMalls } from './world/malls';
 import { Interiors, prepareHotels } from './world/interiors';
 import { Airfield, Blast, onStrip, prepareAirfield } from './world/airfield';
 import { buildTownHall, prepareTownHall } from './world/townHall';
-import { buildRedMosque, prepareRedMosque } from './world/redMosque';
+import { buildRedMosque, MOSQUE, prepareRedMosque } from './world/redMosque';
+import { buildMuseum, MUSEUM, onMuseum, prepareMuseum } from './world/museum';
+import { buildTheatre, onTheatre, prepareTheatre, THEATRE } from './world/nelumPokuna';
 import { buildFortStation, prepareFortStation } from './world/fortStation';
 import { Statues, statueAt } from './world/statues';
 import { buildTemples, onHolyGround, prepareTemples } from './world/temples';
@@ -206,6 +208,8 @@ async function main() {
   prepareHarbour(city);
   prepareTownHall(city);
   prepareRedMosque(city);
+  prepareMuseum(city);
+  prepareTheatre(city);
   prepareFortStation(city);
   prepareTemples(city);
   prepareIndependenceHall(city);
@@ -256,7 +260,7 @@ async function main() {
   const landmarks = buildLandmarks(city, collision);
   const itc = buildItc(city, collision);
   const towers = buildTowers(collision);
-  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision), fortStation = buildFortStation(collision), temples = buildTemples(collision), independence = buildIndependenceHall(collision);
+  const townHall = buildTownHall(city, collision), redMosque = buildRedMosque(collision), museum = buildMuseum(collision), theatre = buildTheatre(collision), fortStation = buildFortStation(collision), temples = buildTemples(collision), independence = buildIndependenceHall(collision);
   const malls = buildMalls(collision, city.buildings.some((b) => b.n === 'One Galle Face'));
   const fort = buildFort(collision), fortOld = buildFortOld(collision), hotel = buildGalleFaceHotel(collision);
   const home = buildHome(city, collision);
@@ -265,7 +269,7 @@ async function main() {
   const circuit = buildCircuit(collision);
   scene.add(circuit.group);
   const statues = new Statues();
-  scene.add(statues.group, landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, fortOld.group, hotel.group, home.group, kalyani.group, portCity.group);
+  scene.add(statues.group, landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, museum.group, theatre.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, fortOld.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, [...portCity.lights, ...circuit.lights, ...apronLamps()]);
   scene.add(lamps.group, lamps.wires);
   const contact = new ContactShadows();
@@ -343,7 +347,7 @@ async function main() {
   const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
   scene.add(halts.group, limits.group);
   await nextFrame();
-  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || onVenue(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z));
+  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || onVenue(x, z) || onMuseum(x, z) || onTheatre(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z));
   scene.add(grass.mesh);
   void post.warmUp(scene, 0, startPos);
   peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
@@ -1338,6 +1342,12 @@ async function main() {
 
   const nearWorship = (x: number, z: number) => worship.some((l) => Math.hypot(l.x - x, l.z - z) < 45);
   // up onto a platform out of the water is fine there, up the walls of a temple is not
+  /** where people pray nobody boxes or dances */
+  const prayer = () => (interiors.inside ? interiors.inside === MOSQUE : onHolyGround(player.pos.x, player.pos.z));
+  const WELCOME: Record<string, string> = {
+    [MOSQUE]: 'You leave your shoes at the door. Speak softly in here.', [MUSEUM]: 'The National Museum, open since 1877. Look, but don’t touch.', [THEATRE]: 'The Nelum Pokuna Theatre. The doors either side lead to the stage.',
+  };
+  let wasIn: string | null = null; const greeted = new Map<string, number>();
   player.climbs = (x, z) => (statueAt(x, z, 0.1) ? 0 : nearWorship(x, z) ? 2 : Infinity);
   /** the episode has been taken up again where it was left */
   let picked = false;
@@ -1690,7 +1700,7 @@ async function main() {
         else if (player.landed > 15) { health.knock(player.landed, 13, 34); sound.bump(player.landed); tumble.start(player.vel.x, player.vel.y, 0.6, player.landed); }
         player.landed = 0;
         // blows follow one another for as long as he keeps hitting: fists, then feet, then a flying kick
-        if (input.wasPressed('KeyF') || punchQueued) moves.press();
+        if (input.wasPressed('KeyF') || punchQueued) { if (prayer()) wallet.toast('Not in here. This is a place of prayer.', 3); else moves.press(); }
         const blow = moves.fight(dt, !player.swimming && !player.climb && !player.crouching && player.wading < 0.6, !player.onGround);
         if (blow.start) {
           // turned to whoever is right in front of him
@@ -1712,7 +1722,8 @@ async function main() {
             if (peds.floored) aid.offer(peds.floored, false);
           }
         }
-        if (input.wasPressed('KeyX') && player.onGround && !player.swimming && player.vel.length() < 0.5) { const d = moves.dance(); player.crouching = false; wallet.toast(d ? `${d}. ${touch.active ? 'Dance' : 'X'} again for the next one.` : 'Enough dancing.', 3); }
+        if (input.wasPressed('KeyX') && prayer()) wallet.toast('Not in here. This is a place of prayer.', 3);
+        else if (input.wasPressed('KeyX') && player.onGround && !player.swimming && player.vel.length() < 0.5) { const d = moves.dance(); player.crouching = false; wallet.toast(d ? `${d}. ${touch.active ? 'Dance' : 'X'} again for the next one.` : 'Enough dancing.', 3); }
       }
     }
     if (!paused) {
@@ -1967,6 +1978,8 @@ async function main() {
     towers.update(env.night);
     townHall.update(env.night);
     redMosque.update(env.night);
+    museum.update(env.night);
+    theatre.update(env.night);
     fortStation.update(env.night);
     temples.update(env.night);
     statues.update(dt, player.pos.x, player.pos.z, env.night);
@@ -2055,6 +2068,7 @@ async function main() {
         if (!serves()) wail = false;
         traffic.wailer = wail ? { x: driving!.pos.x, z: driving!.pos.z, heading: driving!.heading } : null;
         if (wail && (wailT -= dt) <= 0) { wailT = 1.1; sound.siren(0.7, driving!.type.name === 'ambulance'); }
+        if (interiors.inside !== wasIn) { wasIn = interiors.inside; const w = wasIn && WELCOME[wasIn]; if (w && t - (greeted.get(wasIn!) ?? -1e9) > 90) { greeted.set(wasIn!, t); wallet.toast(w, 5); } }
         if (!talk.open) admirers.update(dt, free && !interiors.inside && !menu.open && !phone.open && !coach.early && story.step === 'off' && !trouble.count && player.pos.y < 1 && !player.swimming && !onHolyGround(player.pos.x, player.pos.z), body.fit, player.pos.x, player.pos.z);
         trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding || rides.on) || fadeT > 0 || talk.open, () => !interiors.inside && peds.about(player.pos.x, player.pos.z, 30) > 2);
         aid.update(dt, (k) => input.wasPressed(k), player.pos.x, player.pos.z, driving ? Math.abs(driving.speed) : null, player.vel.length() < 0.5, menu.open || talk.open || phone.open || !!interiors.inLift, story.step !== 'off' || fadeT > 0 || blackout > 0 || !!(flying || sailing || riding || rides.on || interiors.inside));

@@ -7,10 +7,11 @@ import type { Collision } from './collision';
 import { frame, px, pz, type Frame } from './towerKit';
 import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
-import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
+import { dress, faithful, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
 import { airportPlans } from './airportInside';
 import { venuePlans } from './venues';
+import { hallPlans } from './greatHalls';
 import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
@@ -487,7 +488,7 @@ export class Interiors {
       add('Lotus Tower', face(lt.x + Math.cos(a) * 34.4, lt.z + Math.sin(a) * 34.4, -Math.cos(a), -Math.sin(a)), lotus);
     }
 
-    out.push(...airportPlans(), ...venuePlans());
+    out.push(...airportPlans(), ...venuePlans(), ...hallPlans());
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
     if (city.home) add(HOME_NAME, HOME, homeRooms);
 
@@ -534,7 +535,7 @@ export class Interiors {
     const N = all.length, opt = new Float32Array(N * 4), ca = new Float32Array(N * 4), cb = new Float32Array(N * 4), acc = new Float32Array(N);
     // a dozen outfits are enough for a crowd that is never all in one place
     const closet = Array.from({ length: 21 }, (_, i) => { const l = KINDS[i % KINDS.length](); dress(rand, l, false); l.acc &= ~16; return l; });
-    const STAFF: Record<string, Look[]> = { police: [looks.officer(rand), looks.officer(rand, true)], doctor: [looks.medical(rand), looks.medical(rand)], nurse: [looks.medical(rand, true), looks.medical(rand, true)] };
+    const STAFF: Record<string, Look[]> = { police: [looks.officer(rand), looks.officer(rand, true)], doctor: [looks.medical(rand), looks.medical(rand)], nurse: [looks.medical(rand, true), looks.medical(rand, true)], faithful: [faithful(rand), faithful(rand)] };
     const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
     for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
     for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe]) ci(c);
