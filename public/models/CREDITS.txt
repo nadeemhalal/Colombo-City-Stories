@@ -16,8 +16,10 @@ The vehicles are generic shapes, not copies of a particular make, and carry no b
 Built with: npm run scenery
 
 
-people.bin
+people.bin, faces.webp
 
-Heads, hands, arms, legs, feet and one hairstyle are reshaped from Quaternius models (Superhero_Male_FullBody, Hair_SimpleParted; CC0 1.0).
+Heads, eyes, eyebrows and skin are made from the MakeHuman base mesh and system assets by the MakeHuman team -
+http://www.makehumancommunity.org (CC0 1.0). Hands, arms, legs, feet and one hairstyle are reshaped from Quaternius
+models (Superhero_Male_FullBody, Hair_SimpleParted; CC0 1.0).
 Clothes, other hair and accessories are original work by scripts/blender/people.py.
 Built with: npm run scenery -- people

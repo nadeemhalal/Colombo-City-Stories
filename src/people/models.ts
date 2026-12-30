@@ -12,8 +12,10 @@ import { addLampLight } from '../world/lamplight';
 //     limb: 0 body, 1 left leg, 2 right leg, 3 left arm, 4 right arm, 5 head, 6 skirts and hems
 //   aWhen = group * 4096 + mask, when the part shows. Group 0: always. 1 to 4 (lower, top, hair,
 //     head): bit <style> of the mask is set. 5: the person carries it (mask is the ACC bit). 6: they
-//     don't. 7: figure (1 men, 2 women; + 4: but not with the sleek hair).
-//   colour: shading and tint of the slot's colour, 255 = 1.25
+//     don't. 7: figure (1 men, 2 women; + 4: but not with the sleek hair; + 8: children, whose mesh has only their own heads).
+//   uv: place in faces.webp: skin, lips and eyes relative to the slot's colour (x 0.7), alpha: 1 skin, 0.1 eyebrow,
+//     which takes the hair's colour. Everything but heads points at a plain patch.
+//   colour: shading and tint of the slot's colour, 255 = 1.25; alpha: whiskers, 0 none
 // Per instance: aOpt = styles (lower, top, hair, head), aAcc = accessory bits, aColA / aColB =
 // palette indices (skin, top, lower, hair / accent, shoes) plus figure and stoop, aAnim = pose.
 // Local forward is +Z, the person's left is +X, feet at y = 0, top of the head about 1.72 m.
@@ -31,17 +33,38 @@ export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella:
 export const HIP_Y = 0.928;
 const KNEE_Y = 0.518, SHOULDER_Y = 1.34, ELBOW_Y = 1.1, NECK_Y = 1.47;
 
-interface Level { position: Float32Array; when: Uint16Array; normal: Int8Array; color: Uint8Array; part: Uint8Array; index: Uint16Array }
+interface Level { position: Float32Array; when: Uint16Array; normal: Int8Array; color: Uint8Array; part: Uint8Array; uv: Uint16Array; index: Uint16Array }
 let levels: Level[] = [];
 /** close up, across the street, far away */
 export const DETAIL_LEVELS = 3;
 
+/** the picture of faces; until it is there, plain skin */
+const faces = { value: plainFace() as THREE.Texture };
+function plainFace() {
+  const t = new THREE.DataTexture(new Uint8Array([218, 218, 218, 255]), 1, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+async function loadFaces(url: string) {
+  try {
+    const t = await new THREE.TextureLoader().loadAsync(url);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    faces.value = t;
+  } catch (e) {
+    console.warn('the picture of faces could not be loaded:', e);
+  }
+}
+
 export async function loadPeople(base: string) {
   try {
-    const r = await fetch(`${base}people.bin`);
+    const [r] = await Promise.all([fetch(`${base}people.bin`), loadFaces(`${base}faces.webp`)]);
     if (!r.ok) throw new Error(`${r.status}`);
-    const buf = await r.arrayBuffer(), dv = new DataView(buf);
-    if (dv.getUint32(0, false) !== 0x50504c31) throw new Error('not a people file'); // 'PPL1'
+    let buf = await r.arrayBuffer(), dv = new DataView(buf);
+    // the browser may still hold the file of an older version
+    if (dv.getUint32(0, false) !== 0x50504c32) { buf = await (await fetch(`${base}people.bin`, { cache: 'reload' })).arrayBuffer(); dv = new DataView(buf); }
+    if (dv.getUint32(0, false) !== 0x50504c32) throw new Error('not a people file'); // 'PPL2'
     const n = dv.getUint32(4, true);
     const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))) as { points: number; index: number }[];
     let at = 8 + n;
@@ -52,12 +75,13 @@ export async function loadPeople(base: string) {
       const normal = new Int8Array(buf, take(p * 4), p * 4);
       const cs = new Uint8Array(buf, take(p * 4), p * 4);
       const limb = new Uint8Array(buf, take(p * 4), p * 4);
+      const uv = new Uint16Array(buf, take(p * 4), p * 2);
       const color = new Uint8Array(p * 4), part = new Uint8Array(p * 4);
       for (let i = 0; i < p * 4; i += 4) {
-        color.set([cs[i], cs[i + 1], cs[i + 2], 255], i);
+        color.set([cs[i], cs[i + 1], cs[i + 2], limb[i + 3]], i);
         part.set([cs[i + 3], limb[i], limb[i + 1], limb[i + 2]], i);
       }
-      return { position: Float32Array.from(raw, (v) => v / 12000), when, normal, color, part, index: new Uint16Array(buf, take(index * 2), index) };
+      return { position: Float32Array.from(raw, (v) => v / 12000), when, normal, color, part, uv, index: new Uint16Array(buf, take(index * 2), index) };
     });
   } catch (e) {
     console.warn('people could not be loaded, the streets will be empty:', e);
@@ -78,7 +102,7 @@ export function personGeometry(kid: boolean, level: number, worn: Wardrobe): THR
   const any = (s: Set<number>, mask: number) => [...s].some((v) => (mask >> v) & 1);
   const used = (w: number) => {
     const grp = w >> 12, m = w & 4095;
-    return grp === 1 ? any(worn.lower, m) : grp === 2 ? any(worn.top, m) : grp === 3 ? any(worn.hair, m) : grp === 4 ? any(worn.head, m) : grp === 5 ? (worn.acc & m) > 0 : true;
+    return grp === 1 ? any(worn.lower, m) : grp === 2 ? any(worn.top, m) : grp === 3 ? any(worn.hair, m) : grp === 4 ? any(worn.head, m) : grp === 5 ? (worn.acc & m) > 0 : grp === 7 ? (m & 8) > 0 === kid : true;
   };
   const map = new Int32Array(L.when.length).fill(-1), from: number[] = [], index: number[] = [];
   for (const i of L.index) {
@@ -90,19 +114,21 @@ export function personGeometry(kid: boolean, level: number, worn: Wardrobe): THR
     index.push(map[i]);
   }
   const n = from.length;
-  const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), part = new Uint8Array(n * 4), when = new Uint16Array(n);
+  const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), part = new Uint8Array(n * 4), when = new Uint16Array(n), uv = new Uint16Array(n * 2);
   from.forEach((i, k) => {
     const s = kid && L.part[i * 4 + 1] === 5 ? 1 + (0.28 * L.part[i * 4 + 2]) / 255 : 1;
     pos[k * 3] = L.position[i * 3] * s;
     pos[k * 3 + 1] = NECK_Y + (L.position[i * 3 + 1] - NECK_Y) * s;
     pos[k * 3 + 2] = -0.03 + (L.position[i * 3 + 2] + 0.03) * s;
     for (let c = 0; c < 4; c++) { nor[k * 4 + c] = L.normal[i * 4 + c]; col[k * 4 + c] = L.color[i * 4 + c]; part[k * 4 + c] = L.part[i * 4 + c]; }
-    when[k] = L.when[i];
+    when[k] = L.when[i] >> 12 === 7 ? L.when[i] & ~8 : L.when[i];
+    uv[k * 2] = L.uv[i * 2]; uv[k * 2 + 1] = L.uv[i * 2 + 1];
   });
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
   g.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
   g.setAttribute('aPart', new THREE.BufferAttribute(part, 4));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
   g.setAttribute('aWhen', new THREE.BufferAttribute(when, 1));
   g.setIndex(index);
   return g;
@@ -261,7 +287,8 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
   shader.vertexShader = INJECT_DECL + shader.vertexShader;
   if (colours) {
     shader.uniforms.uPal = palette!;
-    shader.vertexShader = 'uniform sampler2D uPal;\nvarying float vRough;\n' + shader.vertexShader
+    shader.uniforms.uFaces = faces;
+    shader.vertexShader = 'uniform sampler2D uPal;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 posed = position;
         pose(posed, objectNormal);`)
@@ -270,6 +297,10 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
       .replace('#include <color_vertex>', `#include <color_vertex>
         {
           float sl = aPart.x;
+          vHairy = vColor.a;
+          vColor.a = 1.0;
+          vFace = uv;
+          vBrow = texelFetch(uPal, ivec2(int(aColA.w + 0.5), 0), 0).rgb;
           vColor.rgb *= 1.25;
           vRough = sl < 0.5 ? 0.5 : sl < 1.5 ? 0.58 : sl < 3.5 ? 0.9 : sl < 4.5 ? 0.5 : 0.75;
           if (sl > 0.5) {
@@ -277,7 +308,13 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
             vColor.rgb *= texelFetch(uPal, ivec2(int(idx + 0.5), 0), 0).rgb;
           }
         }`);
-    shader.fragmentShader = 'varying float vRough;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
+    shader.fragmentShader = 'uniform sampler2D uFaces;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec4 fc = texture2D(uFaces, vFace);
+          diffuseColor.rgb = mix(diffuseColor.rgb * fc.rgb / 0.7, vBrow, max((1.0 - fc.a) * 0.95, vHairy));
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
   } else {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 nDummy = vec3(0.0, 1.0, 0.0); pose(transformed, nDummy); }`);
@@ -289,7 +326,7 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const pal = { value: palette as THREE.Texture };
   m.onBeforeCompile = (s) => inject(s, true, pal);
-  m.customProgramCacheKey = () => 'pedestrian-v7';
+  m.customProgramCacheKey = () => 'pedestrian-v8';
   addLampLight(m);
   return m;
 }
