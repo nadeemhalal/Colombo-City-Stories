@@ -1,8 +1,8 @@
 """Parts for Colombo's street fronts: window bays, balconies, shops with real rooms, roof clutter.
 
-  blender -b -P facades.py -- <out facades.glb> <out pettah.glb>
+  blender -b -P facades.py -- <out facades.glb> <out oldtown.glb>
 
-The parts from shop_sarees on are only used in Pettah and go in the second file, which loads after the game has started.
+The parts from shop_sarees on are only used in Pettah and Fort and go in the second file, which loads after the game has started.
 
 Every part stands on a wall: x along it, y up, z out towards the street, origin at the middle of its foot.
 Bays are 3 m wide and 3.4 m high, shops 5 m by 3.4 m; the game stretches them to fit (src/world/facadeKit.ts).
@@ -294,7 +294,7 @@ p = part('top_colonial', 14)
 for y0, y1, z in ((-.2, -.06, .24), (-.06, .06, .34), (.06, .18, .48), (.95, 1.08, .34)): p.box(-h2, h2, y0, y1, -.05, z, TRIM, WHITE, 'lr')
 for i in range(12): x = -h2 + .125 + i * .25; p.box(x - .05, x + .05, -.05, .06, .3, .43, TRIM, WHITE, 'k')
 for i in range(9):
-    x = -1.2 + i * .3; p.lathe(x, .2, [(.06, .18), (.055, .26), (.03, .33), (.075, .48), (.06, .62), (.03, .78), (.055, .88), (.06, .95)], TRIM, WHITE, 7)
+    x = -1.2 + i * .3; p.lathe(x, .2, [(.06, .18), (.03, .32), (.075, .5), (.03, .8), (.06, .95)], TRIM, WHITE, 5)
 p.box(-h2, -h2 + .18, .18, 1.2, .04, .38, TRIM); p.box(h2 - .18, h2, .18, 1.2, .04, .38, TRIM)
 
 p = part('dish', 15)
@@ -737,6 +737,182 @@ for i in range(n):
     p.quad((a, f(a), .3), (b, f(b), .3), (b, f(b) + .07, .3), (a, f(a) + .07, .3), TRIM); p.quad((a, f(a) + .07, .3), (b, f(b) + .07, .3), (b, f(b) + .07, 0), (a, f(a) + .07, 0), TRIM)
 for s in (-1, 1): a, b = sorted((s * 1.0, s * h2)); p.box(a, b, .75, .84, 0, .3, TRIM, WHITE)
 for k in range(12): a, b = k / 12 * math.tau, (k + 1) / 12 * math.tau; m = (0, .72, .25); p.quad(m, (math.cos(a) * .2, .72 + math.sin(a) * .2, .25), (math.cos(b) * .2, .72 + math.sin(b) * .2, .25), m, TRIM)
+
+# ------------------------------------------------------------- Fort: banks and trading houses of a hundred years ago
+def arch(p, x0, x1, y0, y1, z, cx, r, spring, depth, slot=WALL, col=WHITE, band=.13, bslot=TRIM, bcol=WHITE, n=10, other=None, inner=None):
+    """a wall face from y0 to y1 with a round-headed opening down to y0; other: every second stone of the band"""
+    if cx - r > x0: p.quad((x0, y0, z), (cx - r, y0, z), (cx - r, y1, z), (x0, y1, z), slot, col)
+    if cx + r < x1: p.quad((cx + r, y0, z), (x1, y0, z), (x1, y1, z), (cx + r, y1, z), slot, col)
+    inner = inner or col; k = z - depth; q = lambda t, R, d: (cx - math.cos(t) * R, spring + math.sin(t) * R, d)
+    p.quad((cx - r, y0, z), (cx - r, spring, z), (cx - r, spring, k), (cx - r, y0, k), slot, inner); p.quad((cx + r, y0, k), (cx + r, spring, k), (cx + r, spring, z), (cx + r, y0, z), slot, inner)
+    for i in range(n):
+        a, b = math.pi * i / n, math.pi * (i + 1) / n; A, B = q(a, r, z), q(b, r, z)
+        p.quad(A, B, (B[0], y1, z), (A[0], y1, z), slot, col); p.quad(A, q(a, r, k), q(b, r, k), B, slot, inner)
+        if band:
+            s, c = (other if other and i % 2 else (bslot, bcol)); f = z + .05
+            p.quad(q(b, r, f), q(a, r, f), q(a, r + band, f), q(b, r + band, f), s, c); p.quad(q(a, r + band, z), q(b, r + band, z), q(b, r + band, f), q(a, r + band, f), s, c); p.quad(q(b, r, z), q(a, r, z), q(a, r, f), q(b, r, f), s, c)
+
+
+TEAK, BRASS, GRANITE = rgb(0x4a2c18), rgb(0xc79a4a), rgb(0x8d8980)
+
+
+def arcade(p, wall, floor):
+    """two arches on piers with a walk behind them"""
+    for s in (-1, 1): arch(p, *sorted((0, s * SW)), -.3, 3.12, Z, s * 1.25, .93, 1.95, .62, inner=(.42, .38, .32))
+    for x, w in ((-SW + .16, .16), (0, .32), (SW - .16, .16)):  # plinths and the mouldings the arches spring from
+        p.box(x - w, x + w, -.3, .42, -.3, Z + .05, OWN, GRANITE, 'k'); p.box(x - w - .02, x + w + .02, 1.86, 1.97, -.34, Z + .06, TRIM, WHITE, 'k')
+    for s in (-1.25, 1.25): p.box(s - .09, s + .09, 2.8, 3.08, Z, Z + .12, TRIM, WHITE, 'k')
+    p.box(-SW, SW, 3.12, 3.28, 0, Z + .1, TRIM, WHITE, 'klr'); p.box(-SW, SW, 3.28, 3.42, 0, Z + .24, TRIM, WHITE, 'klr')
+    x = SW - .02; c = 2.98
+    p.quad((-x, FL, BACK), (x, FL, BACK), (x, c, BACK), (-x, c, BACK), OWN, wall)
+    p.quad((-x, FL, -.3), (-x, FL, BACK), (-x, c, BACK), (-x, c, -.3), OWN, wall); p.quad((x, FL, BACK), (x, FL, -.3), (x, c, -.3), (x, c, BACK), OWN, wall)
+    p.quad((-x, c, BACK), (x, c, BACK), (x, c, -.3), (-x, c, -.3), OWN, rgb(0xe6e2d6))
+    for i in range(8): z = BACK + .15 + i * .29; p.box(-x, x, c - .1, c, z, z + .07, OWN, TEAK, 'klrt')
+    p.box(-SW, SW, -.3, FL - .001, -.36, .3, OWN, GRANITE, 'k')
+    for i in range(12):
+        for j in range(5): a, b, e, g = -x + 2 * x * i / 12, -x + 2 * x * (i + 1) / 12, BACK + 2.3 * (j + 1) / 5, BACK + 2.3 * j / 5; p.quad((a, FL, e), (b, FL, e), (b, FL, g), (a, FL, g), OWN, tuple(v * (1 if (i + j) % 2 else .45) for v in floor))
+    for s in (-1.25, 1.25):  # lanterns
+        p.rod([(s, c, -1.2), (s, 2.62, -1.2)], .012, METAL, DARK, 4); p.lathe(s, -1.2, [(.02, 2.64), (.1, 2.56), (.1, 2.54)][::-1], METAL, DARK, 6); p.lathe(s, -1.2, [(.05, 2.34), (.09, 2.54)], LIGHT, (1, .84, .58), 6)
+
+
+def teak_door(p, x, z, w=.55, h=2.3, glazed=True):
+    p.box(x - w - .08, x + w + .08, FL, h + .1, z, z + .06, OWN, TEAK, 'k')
+    for s in (-1, 1):
+        a, b = sorted((x + s * .02, x + s * w)); p.box(a, b, FL + .02, h, z + .06, z + .1, OWN, tuple(v * 1.35 for v in TEAK), 'k'); p.box(a + .08, b - .08, FL + .12, .9, z + .1, z + .115, OWN, TEAK, 'k')
+        if glazed: p.pane(a + .08, b - .08, 1.05, h - .12, z + .105)
+        else: p.box(a + .08, b - .08, 1.05, h - .12, z + .1, z + .115, OWN, TEAK, 'k')
+        p.box(x + s * .07 - .015, x + s * .07 + .015, 1.0, 1.3, z + .1, z + .15, METAL, BRASS)
+
+
+p = part('shop_arcade', 61)  # a jeweller's or curio shop under the arches
+arcade(p, rgb(0xeadfc6), rgb(0xd8d2c4)); teak_door(p, 0, BACK)
+for s in (-1, 1):
+    a, b = sorted((s * .85, s * 2.3)); z = BACK
+    p.box(a - .06, b + .06, FL, .62, z, z + .34, OWN, TEAK, 'k'); p.box(a - .06, b + .06, 2.3, 2.42, z, z + .38, OWN, TEAK, 'k')
+    for x in (a - .03, b + .03): p.box(x - .04, x + .04, .62, 2.3, z, z + .34, OWN, TEAK, 'ktb')
+    p.quad((a, .62, z + .02), (b, .62, z + .02), (b, 2.3, z + .02), (a, 2.3, z + .02), OWN, rgb(0x5a1526 if s < 0 else 0x1f3a4a)); p.box(a, b, 2.24, 2.29, z + .1, z + .2, LIGHT, (1, .93, .78), 'k')
+    for j, y in enumerate((.64, 1.18, 1.7)):
+        if j: p.box(a, b, y - .025, y, z + .02, z + .24, OWN, rgb(0xb9c4c4), 'k')
+        for i in range(6):
+            x = a + .13 + i * .238; c = p.R.choice([BRASS, rgb(0xf2bc3e), rgb(0x2a4ab0), rgb(0xb01e3a), rgb(0xe8e4d8), rgb(0x2a8a6a), rgb(0xd8742a)])
+            if (i + j) % 3 == 0: p.lathe(x, z + .16, [(.03, 0), (.075, .1), (.06, .22), (.025, .28), (.04, .32)], OWN, c, 7, y)
+            elif (i + j) % 3 == 1: p.box(x - .075, x + .075, y, y + .05, z + .08, z + .22, OWN, rgb(0xf0ece0), 'kb'); p.blob(x, y + .08, z + .15, .035, c, n=5)
+            else: p.box(x - .07, x + .07, y + .02, y + .3, z + .06, z + .09, OWN, c, 'k'); p.blob(x, y + .18, z + .1, .05, tuple(v * .6 for v in c), n=5)
+
+p = part('shop_arcbank', 62)  # a bank or shipping office: barred windows, a brass plate, a bench
+arcade(p, rgb(0xd9d3c4), rgb(0xc9c4ba)); teak_door(p, 0, BACK, .65, 2.45, False)
+p.box(-.95, .95, 2.58, 2.72, BACK, BACK + .16, OWN, rgb(0xf0ece2), 'k'); p.box(.82, 1.08, 1.35, 1.72, BACK, BACK + .03, METAL, BRASS, 'k')
+for s in (-1, 1):
+    x = s * 1.72; p.box(x - .56, x + .56, .85, 2.5, BACK, BACK + .05, OWN, rgb(0xf0ece2), 'k'); p.quad((x - .46, .97, BACK + .055), (x + .46, .97, BACK + .055), (x + .46, 2.4, BACK + .055), (x - .46, 2.4, BACK + .055), CURTAIN, rgb(0xd8c9a0))
+    for i in range(7): q = x - .42 + i * .14; p.box(q - .012, q + .012, .97, 2.4, BACK + .09, BACK + .115, METAL, DARK, 'tb')
+    for y in (1.2, 1.7, 2.2): p.box(x - .46, x + .46, y - .014, y + .014, BACK + .085, BACK + .12, METAL, DARK, 'k')
+p.box(1.2, 2.3, .5, .55, -2.4, -1.98, OWN, TEAK); [p.box(q - .03, q + .03, FL, .5, -2.38, -2.0, OWN, TEAK, 'tb') for q in (1.28, 2.22)]
+for q in (-2.1, .75): p.lathe(q, -2.2, [(.14, 0), (.19, .34), (.16, .34)], METAL, BRASS, 9, FL); [p.quad((q, .4, -2.2), (q, .4, -2.2), (q + math.cos(a) * .25 + .03, 1.05, -2.2 + math.sin(a) * .2), (q + math.cos(a) * .25 - .03, 1.05, -2.2 + math.sin(a) * .2), OWN, rgb(0x34702f)) for a in np.linspace(0, 6, 9)]
+
+p = part('shop_arcafe', 63)  # tables under the arches, a lit bar behind
+arcade(p, rgb(0x7a4a34), rgb(0xd8cbb0))
+p.box(-1.9, 1.9, FL, 1.05, -2.35, -2.0, OWN, TEAK, 'b'); p.box(-1.96, 1.96, 1.05, 1.1, -2.4, -1.94, OWN, rgb(0xd8cbb8)); p.box(-1.9, 1.9, 2.42, 2.47, BACK + .02, BACK + .2, LIGHT, (1, .82, .52), 'k')
+for y in (1.35, 1.75, 2.12):
+    p.box(-1.9, 1.9, y - .03, y, BACK, BACK + .2, OWN, TEAK, 'k')
+    for i in range(20):
+        if p.R.random() < .85: x = -1.8 + i * .19; c = p.R.choice([rgb(0x2f6a3a), rgb(0x9a4a1a), rgb(0xd8c070), rgb(0xe8e4dc), rgb(0x7a1a22)]); p.lathe(x, BACK + .1, [(.035, 0), (.035, .17), (.013, .22), (.013, .29)], OWN, c, 5, y)
+for x, z in ((-1.55, -1.0), (1.45, -1.05), (0, -1.35)):
+    p.lathe(x, z, [(.2, 0), (.03, .04), (.03, .7), (.36, .72), (.36, .75), (0, .751)], OWN, rgb(0xe8e2d4), 12, FL); p.lathe(x + .08, z, [(.05, 0), (.06, .09), (.05, .09)], OWN, rgb(0xf4f2ea), 7, FL + .75)
+    for s in (-1, 1):
+        q = x + s * .52; [p.box(q + i - .015, q + i + .015, FL, FL + .45, z + j - .015, z + j + .015, OWN, TEAK, 'tb') for i in (-.17, .17) for j in (-.17, .17)]
+        p.box(q - .19, q + .19, FL + .45, FL + .49, z - .19, z + .19, OWN, rgb(0xb98d5a)); e = q + s * .18; p.box(e - .02, e + .02, FL + .49, FL + .9, z - .19, z + .19, OWN, TEAK)
+p.box(1.0, 1.5, 0, .9, .34, .38, OWN, TEAK); p.quad((1.04, .1, .385), (1.46, .1, .385), (1.46, .86, .385), (1.04, .86, .385), OWN, rgb(0x20262a)); [p.box(1.1, 1.36 - (i % 2) * .08, .66 - i * .13, .69 - i * .13, .386, .39, OWN, rgb(0xe8e4dc), 'k') for i in range(4)]
+
+
+def rusticated(p, holes, y0=-.3, y1=3.12):
+    n = 7; hh = (y1 - y0) / n
+    for i in range(n):
+        a, b = y0 + i * hh, y0 + (i + 1) * hh; xs = [-h2]
+        for h in holes:
+            if h[2] < (a + b) / 2 < h[3]: xs += [h[0], h[1]]
+        xs.append(h2)
+        for u, v in zip(xs[::2], xs[1::2]): p.box(u, v, a + .035, b, 0, Z + .06, WALL, WHITE, 'k')
+    for h in holes:
+        for u, v in ((-h2, h[0]), (h[1], h2)): p.quad((u, y0, Z), (v, y0, Z), (v, y1, Z), (u, y1, Z), WALL, (.55, .55, .55))
+    p.box(-h2, h2, 3.12, 3.28, 0, Z + .12, TRIM, WHITE, 'klr'); p.box(-h2, h2, 3.28, 3.42, 0, Z + .26, TRIM, WHITE, 'klr')
+
+
+p = part('base_stone', 64)  # the ground floor of a bank: channelled stone, a barred window under a heavy keystone
+o = (-.6, .6, .67, 2.63); rusticated(p, [o]); p.quad((o[0], o[2], .02), (o[1], o[2], .02), (o[1], o[3], .02), (o[0], o[3], .02), GLASS, PANE); p.frame(*o, .03, .06, .05, OWN, rgb(0xe8e2d2), (0,), (2.0,))
+p.box(-.78, .78, .55, .68, .05, Z + .18, TRIM, WHITE, 'k')
+for i in range(5): a = -.72 + i * .29; p.box(a + .01, a + .27, 2.63, 3.02 if i == 2 else 2.92, .05, Z + (.16 if i == 2 else .1), TRIM, WHITE, 'k')
+for i in range(8): x = -.52 + i * .149; p.box(x - .012, x + .012, .68, 2.63, .16, .185, METAL, DARK, 'tb')
+for y in (1.0, 1.65, 2.3): p.box(-.6, .6, y - .015, y + .015, .15, .2, METAL, DARK, 'klr')
+
+p = part('door_grand', 65)  # the way in, between two columns under a pediment
+o = (-.7, .7, -.3, 2.63); rusticated(p, [o]); p.quad((-.7, 0, .02), (.7, 0, .02), (.7, 2.63, .02), (-.7, 2.63, .02), OWN, TEAK)
+for s in (-1, 1):
+    a, b = sorted((s * .02, s * .64)); p.box(a, b, .16, 2.05, .02, .07, OWN, tuple(v * 1.4 for v in TEAK), 'k')
+    for y0, y1 in ((.28, .8), (.92, 1.4), (1.52, 1.93)): p.box(a + .09, b - .09, y0, y1, .07, .1, OWN, tuple(v * 1.1 for v in TEAK), 'k')
+    p.box(s * .1 - .02, s * .1 + .02, .98, 1.3, .1, .15, METAL, BRASS)
+    x = s * 1.05; p.box(x - .24, x + .24, -.3, .32, .3, .92, TRIM); p.lathe(x, .6, [(.21, .32), (.21, .4), (.17, .44), (.18, 1.2), (.145, 2.36), (.2, 2.42), (.2, 2.48)], TRIM, WHITE, 12); p.box(x - .22, x + .22, 2.48, 2.58, .38, .84, TRIM)
+p.box(-.66, .66, 2.12, 2.6, .03, .06, GLASS, PANE, 'k'); p.box(-1.32, 1.32, 2.58, 2.86, .2, .84, TRIM)
+p.quad((-1.4, 2.86, .92), (1.4, 2.86, .92), (0, 3.36, .92), (0, 3.36, .92), TRIM); p.quad((1.4, 2.86, .92), (1.4, 2.86, .2), (0, 3.36, .2), (0, 3.36, .92), TRIM); p.quad((-1.4, 2.86, .2), (-1.4, 2.86, .92), (0, 3.36, .92), (0, 3.36, .2), TRIM); p.quad((-1.4, 2.86, .2), (1.4, 2.86, .2), (1.4, 2.86, .92), (-1.4, 2.86, .92), TRIM)
+p.box(-.8, .8, -.3, .15, .06, .9, OWN, GRANITE, 'k'); p.box(-.95, .95, -.3, .0, .9, 1.2, OWN, GRANITE, 'k')
+
+BAND = (TRIM, WHITE)
+p = part('bay_brick', 66)  # red brick striped with white plaster, a pair of round-headed windows
+p.box(-h2, h2, -.12, .1, 0, Z + .16, TRIM, WHITE, 'lr'); p.box(-h2, h2, .1, .2, 0, Z + .08, TRIM, WHITE, 'lr')
+p.quad((-h2, .2, Z), (h2, .2, Z), (h2, .72, Z), (-h2, .72, Z), WALL)
+for s in (-1, 1):
+    arch(p, *sorted((0, s * h2)), .72, H - .12, Z, s * .7, .44, 2.1, .2, band=.17, other=(WALL, WHITE), n=9)
+    x = s * .7; p.pane(x - .44, x + .44, .72, 2.1, .05); n = 8
+    for i in range(n): a, b = math.pi * i / n, math.pi * (i + 1) / n; p.quad((x, 2.1, .05), (x + math.cos(a) * .44, 2.1 + math.sin(a) * .44, .05), (x + math.cos(b) * .44, 2.1 + math.sin(b) * .44, .05), (x, 2.1, .05), GLASS, PANE)
+    p.frame(x - .44, x + .44, .72, 2.12, .06, .05, .05, OWN, rgb(0xf0ece2), (x,), (1.4,)); p.box(x - .54, x + .54, .62, .73, .05, Z + .12, TRIM, WHITE, 'k'); p.box(x - .07, x + .07, 2.5, 2.78, Z, Z + .1, TRIM, WHITE, 'k')
+    a, b = sorted((s * (h2 - .15), s * h2)); p.box(a, b, .2, H - .3, Z, Z + .1, TRIM, WHITE, 'ktb')
+for y in (1.02, 1.42, 1.82):
+    for u, v in ((-h2 + .15, -1.14), (-.26, .26), (1.14, h2 - .15)): p.box(u, v, y, y + .12, Z, Z + .022, TRIM, WHITE, 'klr')
+p.box(-h2, h2, H - .34, H - .12, 0, Z + .13, TRIM, WHITE, 'klr')
+p = part('bay_order', 67)  # a pedimented window between half columns
+p.box(-h2, h2, -.12, .14, 0, Z + .24, TRIM, WHITE, 'lr'); p.box(-h2, h2, .14, .24, 0, Z + .14, TRIM, WHITE, 'lr')
+o = (-.52, .52, .72, 2.42); p.holed(-h2, h2, .24, H - .12, Z, [o], .2); p.pane(*o, .05, .2); p.frame(*o, .06, .06, .05, OWN, rgb(0xeae5d8), (0,), (1.9,))
+for s in (-1, 1): x = s * .62; p.box(x - .09, x + .09, .72, 2.45, .1, Z + .07, TRIM, WHITE, 'k'); x = s * .55; p.box(x - .1, x + .1, .3, .6, .1, Z + .1, TRIM, WHITE, 'k')
+p.box(-.8, .8, .6, .72, .05, Z + .18, TRIM, WHITE, 'k'); p.box(-.8, .8, 2.45, 2.57, .05, Z + .2, TRIM, WHITE, 'k')
+p.quad((-.86, 2.57, Z + .22), (.86, 2.57, Z + .22), (0, 2.92, Z + .22), (0, 2.92, Z + .22), TRIM); p.quad((.86, 2.57, Z + .22), (.86, 2.57, Z), (0, 2.92, Z), (0, 2.92, Z + .22), TRIM); p.quad((-.86, 2.57, Z), (-.86, 2.57, Z + .22), (0, 2.92, Z + .22), (0, 2.92, Z), TRIM); p.quad((-.86, 2.57, Z), (.86, 2.57, Z), (.86, 2.57, Z + .22), (-.86, 2.57, Z + .22), TRIM)
+for s in (-1, 1):
+    x = s * (h2 - .22); p.box(x - .2, x + .2, .24, .5, .1, Z + .26, TRIM, WHITE, 'k'); p.lathe(x, Z, [(.18, .5), (.15, .58), (.155, 1.4), (.125, 2.74), (.13, 2.78), (.21, 2.98)], TRIM, WHITE, 10); p.box(x - .21, x + .21, 2.98, 3.06, .1, Z + .23, TRIM, WHITE, 'k')
+p.box(-h2, h2, 3.06, H - .12, 0, Z + .16, TRIM, WHITE, 'klr')
+p = part('bay_loggia', 68)  # an open gallery of two arches, tall doors in its shade
+d = 1.0
+p.box(-h2, h2, -.16, .1, 0, d + .08, TRIM, WHITE, 'k')
+for s in (-1, 1):
+    arch(p, *sorted((0, s * h2)), .1, H - .16, d, s * .75, .58, 2.12, .24); x = s * .75
+    p.quad((*sorted((0, s * h2))[:1], H - .16, d - .24), (sorted((0, s * h2))[1], H - .16, d - .24), (sorted((0, s * h2))[1], H - .16, d), (sorted((0, s * h2))[0], H - .16, d), WALL)
+    p.quad((*sorted((0, s * h2))[1:], 2.7, d - .24), (sorted((0, s * h2))[0], 2.7, d - .24), (sorted((0, s * h2))[0], H - .16, d - .24), (sorted((0, s * h2))[1], H - .16, d - .24), WALL)
+    p.box(x - .58, x + .58, .88, .98, d - .22, d - .02, TRIM); p.box(x - .58, x + .58, .1, .2, d - .2, d - .04, TRIM, WHITE, 'b')
+    for i in range(5): p.lathe(x - .46 + i * .23, d - .12, [(.05, .2), (.03, .3), (.065, .46), (.04, .88)], TRIM, WHITE, 5)
+    a, b = sorted((s * (h2 - .16), s * h2)); p.box(a, b, .1, H - .16, 0, d - .24, WALL, WHITE, 'ktb')
+    p.box(x - .42, x + .42, .1, 2.6, .02, .06, OWN, rgb(0x2f5a4a), 'k'); [p.box(x + k * .21 - .16, x + k * .21 + .16, .22 + j * .8, .9 + j * .8, .06, .085, OWN, rgb(0x3d7260), 'k') for k in (-1, 1) for j in range(3)]
+for x, w in ((0, .17), (-h2 + .085, .085), (h2 - .085, .085)): p.box(x - w - .02, x + w + .02, 2.04, 2.13, d - .25, d + .06, TRIM, WHITE, 'k')
+p.quad((-h2, .1, .012), (h2, .1, .012), (h2, H - .16, .012), (-h2, H - .16, .012), WALL, (.9, .9, .9)); p.box(-h2, h2, H - .16, H, 0, d + .12, TRIM, WHITE, 'klr')
+p = part('top_gable', 69)  # a shaped gable over the roof line, scrolled at the shoulders
+P = [(-1.5, .9), (-1.3, .95), (-1.12, 1.15), (-1.02, 1.5), (-.95, 1.72), (-.7, 1.76), (-.62, 1.95), (-.4, 2.28), (0, 2.45)]; P = P + [(-x, y) for x, y in P[-2::-1]]
+p.box(-h2, h2, -.16, .06, -.05, .5, TRIM, WHITE, 'lr')
+for (a, y0), (b, y1) in zip(P, P[1:]):
+    p.quad((a, .06, .26), (b, .06, .26), (b, y1, .26), (a, y0, .26), WALL); p.quad((b, .06, 0), (a, .06, 0), (a, y0, 0), (b, y1, 0), WALL)
+    p.quad((a, y0 - .1, .32), (b, y1 - .1, .32), (b, y1 + .05, .32), (a, y0 + .05, .32), TRIM); p.quad((a, y0 + .05, .32), (b, y1 + .05, .32), (b, y1 + .05, -.04), (a, y0 + .05, -.04), TRIM)
+for y in (.5, .95, 1.4): p.box(-.9, .9, y, y + .11, .26, .285, TRIM, WHITE, 'klr')
+for k in range(14): a, b = k / 14 * math.tau, (k + 1) / 14 * math.tau; q = lambda t, r, z: (math.cos(t) * r, 1.42 + math.sin(t) * r, z); p.quad((0, 1.42, .3), q(a, .3, .3), q(b, .3, .3), (0, 1.42, .3), GLASS, PANE); p.quad(q(a, .3, .34), q(a, .44, .34), q(b, .44, .34), q(b, .3, .34), TRIM); p.quad(q(a, .44, .26), q(b, .44, .26), q(b, .44, .34), q(a, .44, .34), TRIM)
+p.lathe(0, .14, [(.12, 2.45), (.07, 2.55), (.15, 2.72), (.12, 2.86), (0, 2.95)], TRIM, WHITE, 8)
+for s in (-1, 1): p.lathe(s * 1.32, .14, [(.1, .98), (.06, 1.08), (.13, 1.22), (0, 1.42)], TRIM, WHITE, 8)
+p = part('turret', 70)  # a domed lantern on the corner of the roof
+n = 8
+p.lathe(0, 0, [(1.55, 0), (1.55, .9), (1.65, .92), (1.65, 1.05), (1.35, 1.06)], WALL, WHITE, n)
+for k in range(n):
+    t = (k + .5) / n * math.tau; u, v = Vector((math.cos(t), 0, -math.sin(t))), Vector((math.sin(t), 0, math.cos(t))); r = 1.3 * math.cos(math.pi / n); w = 1.3 * math.sin(math.pi / n)
+    Q = lambda a, y, o=0: v * (r + o) + u * a + Vector((0, y, 0))
+    for a, b in ((-w, -.27), (.27, w)): p.quad(Q(a, 1.06), Q(b, 1.06), Q(b, 3.0), Q(a, 3.0), WALL)
+    p.quad(Q(-.27, 2.6), Q(.27, 2.6), Q(.27, 3.0), Q(-.27, 3.0), WALL); p.quad(Q(-.27, 1.06), Q(.27, 1.06), Q(.27, 1.3), Q(-.27, 1.3), WALL); p.quad(Q(-.27, 1.3, -.06), Q(.27, 1.3, -.06), Q(.27, 2.6, -.06), Q(-.27, 2.6, -.06), GLASS, PANE)
+    for a, b, c, e in ((-.36, -.26, 1.2, 2.7), (.26, .36, 1.2, 2.7), (-.36, .36, 2.6, 2.72), (-.4, .4, 1.16, 1.28)): p.quad(Q(a, c, .05), Q(b, c, .05), Q(b, e, .05), Q(a, e, .05), TRIM)
+    x, z = math.sin(k / n * math.tau) * 1.32, math.cos(k / n * math.tau) * 1.32; p.lathe(x, z, [(.1, 1.06), (.08, 1.2), (.075, 2.85), (.12, 3.0)], TRIM, WHITE, 6)
+LEAD = rgb(0x8fa39a)
+p.lathe(0, 0, [(1.4, 3.0), (1.62, 3.08), (1.62, 3.22), (1.42, 3.24)], TRIM, WHITE, n * 2)
+p.lathe(0, 0, [(1.42, 3.24), (1.4, 3.7), (1.22, 4.2), (.9, 4.62), (.5, 4.9), (.22, 5.02), (.2, 5.3), (.28, 5.34), (.05, 5.6), (.03, 6.5)], OWN, LEAD, n * 2)
 
 # ------------------------------------------------------------- how closed in each point is, and out
 R = random.Random(2)

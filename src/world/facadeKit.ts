@@ -5,6 +5,7 @@ import { wet } from './weather';
 import { PHONE } from '../ui/device';
 import type { CityData } from '../types';
 import { pettahTrade } from './pettah';
+import { FORT, inFort } from './fortStreets';
 
 // Street fronts put together from modelled parts (scripts/blender/facades.py): window bays, balconies,
 // cornices, roof clutter and shops with real rooms. Drawn only near the player; further off the wall
@@ -18,14 +19,16 @@ const REACH = 16;
 const NAMES = ['bay_modern', 'bay_grille', 'bay_fins', 'bay_jali', 'balcony_rail', 'balcony_solid', 'bay_colonial', 'bay_glass', 'bay_side', 'pier',
   'top_modern', 'top_rail', 'top_colonial', 'dish', 'rebar', 'solar', 'tower', 'billboard', 'ac', 'blade', 'washing',
   'shop_grocery', 'shop_clothes', 'shop_pharmacy', 'shop_cafe', 'shop_phones', 'shop_hardware', 'shop_shutter',
-  'shop_sarees', 'shop_electric', 'shop_toys', 'shop_gold', 'shop_paper', 'shop_sacks', 'goods_hawker', 'goods_fruit', 'goods_cart', 'goods_stack', 'bay_shophouse', 'top_shophouse'] as const;
+  'shop_sarees', 'shop_electric', 'shop_toys', 'shop_gold', 'shop_paper', 'shop_sacks', 'goods_hawker', 'goods_fruit', 'goods_cart', 'goods_stack', 'bay_shophouse', 'top_shophouse',
+  'shop_arcade', 'shop_arcbank', 'shop_arcafe', 'base_stone', 'door_grand', 'bay_brick', 'bay_order', 'bay_loggia', 'top_gable', 'turret'] as const;
 export type PartName = (typeof NAMES)[number];
 const INDEX = new Map(NAMES.map((n, i) => [n as string, i]));
-/** the parts from here on are Pettah's, in a file of their own that comes after the game has started; what stands there until then */
+/** the parts from here on are Pettah's and Fort's, in a file of their own that comes after the game has started; what stands there until then */
 const LATE = INDEX.get('shop_sarees')!;
-const MEANWHILE: Record<string, PartName | null> = { shop_sarees: 'shop_clothes', shop_electric: 'shop_phones', shop_toys: 'shop_clothes', shop_gold: 'shop_pharmacy', shop_paper: 'shop_hardware', shop_sacks: 'shop_grocery', bay_shophouse: 'bay_grille', top_shophouse: 'top_modern' };
-/** shops have rooms and are drawn less far; goods stand out on the pavement, as far as those */
-const SHOP = NAMES.map((n) => n.startsWith('shop')), CLOSE = NAMES.map((n) => /^(shop|goods)/.test(n));
+const MEANWHILE: Record<string, PartName | null> = { shop_sarees: 'shop_clothes', shop_electric: 'shop_phones', shop_toys: 'shop_clothes', shop_gold: 'shop_pharmacy', shop_paper: 'shop_hardware', shop_sacks: 'shop_grocery', bay_shophouse: 'bay_grille', top_shophouse: 'top_modern',
+  shop_arcade: 'shop_clothes', shop_arcbank: 'shop_shutter', shop_arcafe: 'shop_cafe', base_stone: 'bay_colonial', bay_brick: 'bay_colonial', bay_order: 'bay_colonial', bay_loggia: 'bay_colonial' };
+/** shops have rooms and are drawn less far; goods stand out on the pavement, as far as those; so are the backs and sides of houses */
+const SHOP = NAMES.map((n) => n.startsWith('shop')), CLOSE = NAMES.map((n) => /^(shop|goods|bay_side)/.test(n));
 
 /** which signs on the sheet (scripts/build-signs.ts) suit which shop */
 export const TRADES: [PartName, number[]][] = [
@@ -36,17 +39,17 @@ export const TRADES: [PartName, number[]][] = [
 /** how close parts are drawn (m): walls and roofs, and shops with their rooms */
 const FAR = { high: [115, 52], low: PHONE ? [62, 30] : [80, 42] };
 /** the parts that throw a shadow worth drawing on Low */
-const DEEP = /^(balcony|bay_fins|bay_shophouse|top|tower|billboard)/;
+const DEEP = /^(balcony|bay_fins|bay_shophouse|bay_loggia|door|turret|top|tower|billboard)/;
 
 /** numbers per placed part: x, y, z, along x, along z, width scale, height scale, part, wall colour, trim colour, lamps */
 const N = 11;
 
-/** marks the buildings that stand along one of the streets: 1, or 2 and up in Pettah, by the trade of the street */
+/** marks the buildings that stand along one of the streets: 1, or 2 and up in Pettah, by the trade of the street, or FORT */
 export function alongStreets(city: CityData): Uint8Array {
   const C = 40, cells = new Map<string, number[]>(), out = new Uint8Array(city.buildings.length);
   for (const r of city.roads) {
     if (!r.n) continue;
-    const kind = STREETS.has(r.n) ? 1 : 2 + pettahTrade(r.n, r.p[0], r.p[1]);
+    const kind = STREETS.has(r.n) ? 1 : inFort(r.n, r.p[0], r.p[1]) ? FORT : 2 + pettahTrade(r.n, r.p[0], r.p[1]);
     if (kind < 2 && !STREETS.has(r.n)) continue;
     const m = r.w / 2 + REACH;
     for (let k = 0; k + 3 < r.p.length; k += 2) {
@@ -93,14 +96,14 @@ export class FacadeKit {
       console.warn('Could not load the street fronts', e);
     }
   }
-  /** Pettah's own parts, once the game is running */
+  /** Pettah's and Fort's own parts, once the game is running */
   async loadLate(base: string) {
     if (!this.meshes.length) return;
     try {
-      this.meshes.push(...(await this.parts(`${base}pettah.glb`, NAMES.slice(LATE))));
+      this.meshes.push(...(await this.parts(`${base}oldtown.glb`, NAMES.slice(LATE))));
       this.setLow(this.low);
     } catch (e) {
-      console.warn('Could not load the shops of Pettah', e);
+      console.warn('Could not load the old streets', e);
     }
   }
   private async parts(url: string, names: readonly PartName[]) {

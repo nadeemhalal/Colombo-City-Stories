@@ -9,6 +9,7 @@ import { MeshBuilder, chunkedInstances } from './geom';
 import { PHONE } from '../ui/device';
 import { isGentle } from './quality';
 import { BAZAAR_PAINT, SHUT_SIGNS, SPILLS, SUNSHADES, UPSTAIRS, pickShop, quietLane } from './pettah';
+import { ARCADE, FORT, OFFICES, fortFront, pick } from './fortStreets';
 import { FacadeKit, KitList, TRADES, alongStreets, type PartName } from './facadeKit';
 
 // Buildings are built in 250 m chunks, in full detail only near the player (streamed in and out as you
@@ -86,7 +87,7 @@ export interface BuildingMeshes {
   setLow(low: boolean): void;
   /** fetch the modelled street fronts (base: folder with facades.glb) */
   loadKit(base: string): Promise<void>;
-  /** and those of Pettah (pettah.glb), once the game is running */
+  /** and those of Pettah and Fort (oldtown.glb), once the game is running */
   loadLate(base: string): Promise<void>;
   /** told of each stall and pile of goods on a pavement, as the street with it is first built (its corners) */
   setGoods(to: (ring: number[]) => void): void;
@@ -172,7 +173,8 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     const pal = pastel ? PALETTES.pastel : PALETTES[style];
     wallCol.setHex(pal[Math.floor(r1 * pal.length)]);
     wallCol.offsetHSL(0, -0.03 * r2, (r2 - 0.5) * 0.07);
-    if (hasKit[i] > 1 && (style === 'plain' || style === 'house')) wallCol.setHex(BAZAAR_PAINT[Math.floor(r1 * BAZAAR_PAINT.length)]).offsetHSL(0, 0, (r2 - 0.5) * 0.06);
+    if (hasKit[i] === FORT) { if (style === 'colonial') wallCol.setHex(fortFront(b, (k) => hash(i * 1.91 + k * 7.17)).paint); }
+    else if (hasKit[i] > 1 && (style === 'plain' || style === 'house')) wallCol.setHex(BAZAAR_PAINT[Math.floor(r1 * BAZAAR_PAINT.length)]).offsetHSL(0, 0, (r2 - 0.5) * 0.06);
     if (b.paint !== undefined) wallCol.setHex(b.paint);
     roofCol.setHex(0x9a958c).offsetHSL(0, 0, (r1 - 0.5) * 0.12);
     ledgeCol.copy(wallCol).lerp(new THREE.Color(0xd8d4cc), 0.35);
@@ -241,9 +243,9 @@ export function buildBuildings(city: CityData): BuildingMeshes {
    * or the roof. bay0 numbers its first bay; returns the number after its last.
    */
   function facade(mb: MeshBuilder, ax: number, az: number, bx: number, bz: number, y0: number, h: number, nx: number, nz: number,
-    c: THREE.Color, seed: number[], bay0: number) {
+    c: THREE.Color, seed: number[], bay0: number, up = 0) {
     const st = seed[1] % 20, bay = BAY[st], fh = FLOOR[st], L = Math.hypot(bx - ax, bz - az);
-    const n = Math.round(L / bay), sx = n ? L / (n * bay) : 0, fl = floors(h, fh);
+    const n = Math.round(L / bay), sx = n ? L / (n * bay) : 0, fl = up ? { n: up, s: (h - fh) / (up * fh) } : floors(h, fh);
     const u0 = bay0 * bay, u1 = u0 + (n ? n * bay : L), split = Math.min(h, fh);
     if (y0 < split) quad(mb, ax, az, bx, bz, y0, split, nx, nz, c, FACADE, seed, u0, y0, sx, u1);
     if (h > fh) quad(mb, ax, az, bx, bz, fh, h, nx, nz, c, FACADE, seed, u0, fh, fl.n ? sx : 0, u1, fl.n ? fh * (1 + fl.n) : h);
@@ -293,20 +295,24 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   /** a whole building along one of the modelled streets */
   function kitBuilding(mb: MeshBuilder, b: Building, bi: number, style: string, seed: number[], hip: boolean, cx: number, cz: number) {
     const ring = b.p, h = b.h, n = ring.length / 2, r = (k: number) => hash(bi * 1.91 + k * 7.17);
-    const colonial = style === 'colonial', glass = style === 'glass', trade = hasKit[bi] - 2, bazaar = trade >= 0, home = style === 'house' && !bazaar, wall = wallCol.getHex();
+    const colonial = style === 'colonial', glass = style === 'glass', fort = hasKit[bi] === FORT, trade = hasKit[bi] - 2, bazaar = trade >= 0 && !fort, home = style === 'house' && !bazaar, wall = wallCol.getHex();
     seed[1] = (hip && !colonial ? 3 : b.s) + 20;
     const trimCol = new THREE.Color([0xf4f2ec, 0xf4f2ec, 0xe6e0d2, 0xd8d3c8, 0x6a6f73, 0x9c6a4c][Math.floor(r(1) * (colonial ? 3 : 6))]);
-    const trimHex = trimCol.getHex(), fl = floors(h), low = fl.n ? 3.4 : h;
+    // Fort's old houses
+    const grand = fort && colonial ? fortFront(b, r) : null;
+    if (grand) trimCol.setHex(grand.trim);
+    // (the taller ones have the high ceilings of their day)
+    const trimHex = trimCol.getHex(), up = grand && h > 13 ? Math.round((h - 3.4) / 4.4) : 0, fl = up ? { n: up, s: (h - 3.4) / (up * 3.4) } : floors(h), low = fl.n ? 3.4 : h;
     // one or two kinds of bay make up a front, with a column of something else here and there
     // (in Pettah old trading houses stand between the newer blocks)
     const p = r(2), old = bazaar && !glass && !b.hotel && h < 13.5 && r(8) < 0.42;
-    const main: PartName = old ? 'bay_shophouse' : colonial ? 'bay_colonial' : glass ? 'bay_glass' : b.hotel ? (p < 0.5 ? 'balcony_rail' : 'bay_modern') : home ? (p < 0.7 ? 'bay_grille' : 'bay_modern')
+    const main: PartName = grand ? grand.bay : old ? 'bay_shophouse' : colonial ? 'bay_colonial' : glass ? 'bay_glass' : b.hotel ? (p < 0.5 ? 'balcony_rail' : 'bay_modern') : home ? (p < 0.7 ? 'bay_grille' : 'bay_modern')
       : h > 13 ? (p < 0.25 ? 'balcony_rail' : p < 0.45 ? 'balcony_solid' : p < 0.6 ? 'bay_fins' : p < 0.75 ? 'bay_glass' : 'bay_modern')
       : p < 0.34 ? 'bay_grille' : p < 0.66 ? 'bay_modern' : p < 0.8 ? 'bay_fins' : p < 0.9 ? 'balcony_solid' : 'bay_glass';
     const other: PartName = old ? main : bazaar && !colonial && !glass ? (r(3) < 0.4 ? 'bay_jali' : 'bay_grille') : colonial || glass || main === 'bay_fins' ? main : r(3) < 0.35 ? 'bay_jali' : r(3) < 0.6 ? 'balcony_rail' : r(3) < 0.8 ? 'balcony_solid' : main;
-    const flat = main === 'balcony_rail' ? 'bay_modern' : main === 'balcony_solid' ? 'bay_grille' : main;
-    const top: PartName | null = hip ? null : old ? 'top_shophouse' : colonial ? 'top_colonial' : r(4) < 0.3 ? 'top_rail' : 'top_modern';
-    const shops = !home && !b.hotel && (bazaar || (!glass && !(colonial && r(5) < 0.4))), plot = new THREE.Color();
+    const flat = main === 'balcony_rail' ? 'bay_modern' : main === 'balcony_solid' ? 'bay_grille' : main === 'bay_loggia' ? 'bay_order' : main;
+    const top: PartName | null = hip ? null : grand ? grand.top : old ? 'top_shophouse' : colonial ? 'top_colonial' : r(4) < 0.3 ? 'top_rail' : 'top_modern';
+    const shops = !home && !b.hotel && !grand && (bazaar || fort || (!glass && !(colonial && r(5) < 0.4))), plot = new THREE.Color();
     let u = 0, bay = 0, board = false, bare = false;
     const upper: number[][] = []; // boards on the floors above: from, to, floor
     // shop rooms already in this building (middle of the front, along, width): two must not share a corner, nor stick out at the back
@@ -337,7 +343,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       u += L;
       const cols = Math.max(1, Math.round(L / 3)), step = L / cols;
       if (!gap) {
-        bay = facade(mb, ax, az, bx, bz, -0.3, h, nx, nz, wallCol, seed, bay);
+        bay = facade(mb, ax, az, bx, bz, -0.3, h, nx, nz, wallCol, seed, bay, up);
         if (L > 2.4) for (let f = 0; f <= fl.n; f++) for (let c = 0; c < cols; c++) {
           if (hash(bi + k * 3.1 + c * 7.7) < 0.3) continue; // some of the wall is blank
           put('bay_side', (c + 0.5) * step, f ? 3.4 + (f - 1) * 3.4 * fl.s : 0, step / 3, f ? fl.s : low / 3.4);
@@ -347,7 +353,30 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       // ---- the ground floor
       upper.length = 0;
       const sh = low / 3.4;
-      if (shops && L > 3) {
+      if (grand) {
+        // arches with a walk behind them where the house is deep enough, channelled stone elsewhere, a grand door in the middle
+        const n5 = grand.base === 'arcade' ? Math.max(1, Math.round(L / 5)) : 0, w = n5 ? L / n5 : L;
+        const stone = (from: number, to: number, door: boolean) => {
+          const m = Math.max(1, Math.round((to - from) / 3)), s = (to - from) / m;
+          quad(mb, ax + tx * from, az + tz * from, ax + tx * to, az + tz * to, -0.3, low, nx, nz, wallCol, FACADE, seed, from, -0.3, 0);
+          for (let c = 0; c < m; c++) {
+            const mid = from + (c + 0.5) * s, way = door && gap > 1.7 && c === m >> 1;
+            put(way ? 'door_grand' : 'base_stone', mid, 0, s / 3, sh);
+            if (way) for (const e of [-1, 1]) { const x = ax + tx * (mid + e * 1.05) + nx * 0.6, z = az + tz * (mid + e * 1.05) + nz * 0.6; goods.push([x - 0.25, z - 0.25, x + 0.25, z - 0.25, x + 0.25, z + 0.25, x - 0.25, z + 0.25]); }
+          }
+        };
+        if (!n5 || L < 4) stone(0, L, L > 7);
+        else for (let q = 0; q < n5; q++) {
+          const s0 = q * w, s1 = s0 + w, h1 = hash(bi * 7.3 + k * 11.1 + q * 1.7), h2 = hash(bi * 3.1 + k * 5.3 + q * 9.1), rx = ax + tx * (s0 + s1) / 2, rz = az + tz * (s0 + s1) / 2;
+          if (!roomFits(rx, rz, tx, tz, w)) { stone(s0, s1, false); continue; }
+          rooms.push([rx, rz, tx, tz, w]);
+          const [name, , signs] = pick(ARCADE, h1), sign = signs[Math.floor(h2 * 13.7) % signs.length];
+          put(name, (s0 + s1) / 2, 0, w / 5, sh);
+          quad(mb, ax + tx * s0, az + tz * s0, ax + tx * s1, az + tz * s1, -0.3, low, nx, nz, wallCol, SHOP, [h1, 20], 0, -0.3, w);
+          if (fl.n && h2 < 0.42 && main !== 'bay_loggia') signBoard(mb, ax + tx * (s0 + 0.7), az + tz * (s0 + 0.7), ax + tx * (s1 - 0.7), az + tz * (s1 - 0.7), nx, nz, h1, sign, 3.4, 0.8, 0.54);
+          else if (h2 > 0.72 && gap > 1.6 && fl.n) put('blade', s0 + 0.1, main === 'bay_loggia' ? 2.6 : 3.7, 1, 1, wall, [0x16243f, 0x5a1420, 0x14402c, 0x2a1c12][Math.floor(h1 * 34) % 4], main === 'bay_loggia' ? 0.32 : 0.4);
+        }
+      } else if (shops && L > 3) {
         const plots = plotsAlong(L, bi, k);
         for (let q = 0; q + 1 < plots.length; q++) {
           const s0 = plots[q], s1 = plots[q + 1], w = s1 - s0, h1 = hash(bi * 7.3 + k * 11.1 + q * 1.7), h2 = hash(bi * 3.1 + k * 5.3 + q * 9.1);
@@ -379,6 +408,11 @@ export function buildBuildings(city: CityData): BuildingMeshes {
               bare = true;
             } else if (SPILLS.has(name)) for (const e of [-1, 1]) solid(mid + e * 1.65 * k5, 0.62 * k5, 0.84);
           }
+          if (fort) {
+            const s = pick(OFFICES, h1);
+            signs = s[2];
+            if (kind !== 6 && (s[0] !== 'shop_paper' || gap > 2.1)) { name = s[0]; if (name === 'shop_shutter') kind = 6; }
+          }
           const under = bare; bare = false; // (a sunshade stands there already)
           plot.copy(wallCol).offsetHSL((h2 - 0.5) * 0.05, 0, (h2 - 0.6) * 0.1);
           const sheet = SHEETS[Math.floor(h2 * 7.99)];
@@ -398,7 +432,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         for (let c = 0; c < cols; c++) put(flat, (c + 0.5) * step, 0, step / 3, sh);
       }
       // ---- the floors above
-      if (fl.n) bay = facade(mb, ax, az, bx, bz, 3.4, h, nx, nz, wallCol, seed, bay);
+      if (fl.n) bay = facade(mb, ax, az, bx, bz, 3.4, h, nx, nz, wallCol, seed, bay, up);
       const odd = cols > 2 ? Math.floor(r(6) * cols) : -1;
       for (let f = 1; f <= fl.n; f++) for (let c = 0; c < cols; c++) {
         let name = c === odd || (cols > 5 && c === cols - 1 - odd) ? other : main;
@@ -412,7 +446,16 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       }
       // ends of the wall, and along the roof
       for (const m of [0, L]) for (let f = 0; f <= fl.n; f++) put('pier', m, f ? 3.4 + (f - 1) * 3.4 * fl.s : 0, 1, f ? fl.s : sh);
-      if (top) for (let c = 0; c < cols; c++) put(top, (c + 0.5) * step, h, step / 3, 1);
+      if (top) for (let c = 0; c < cols; c++) {
+        // (gables at both ends of a long front and in the middle)
+        const gable = grand?.gables && (cols < 4 ? c === cols >> 1 : c === 1 || c === cols - 2 || (cols > 9 && c === cols >> 1));
+        put(gable ? 'top_gable' : top, (c + 0.5) * step, h, step / 3, 1);
+      }
+      if (grand?.turrets && !hip && L > 9) {
+        // a lantern where two street fronts meet
+        const q = (j + 1) % n, ex = ring[q * 2] - bx, ez = ring[q * 2 + 1] - bz, l = Math.hypot(ex, ez), mx = ez / l, mz = -ex / l;
+        if (l > 9 && tx * mx + tz * mz > 0.5 && streetGap((bx + ring[q * 2]) / 2, (bz + ring[q * 2 + 1]) / 2, mx, mz)) parts.put('turret', bx - (nx + mx) * 1.5, h, bz - (nz + mz) * 1.5, tx, tz, 0, 1, 1, wall, trimHex, 0.5);
+      }
       if (!hip && !board && !home && !b.hotel && !colonial && h < 15 && L > 7 && r(7) < 0.16) { board = true; put('billboard', L / 2, h, 1, 1, wall, trimHex, -0.9); }
     }
     if (hip) return;
@@ -871,8 +914,8 @@ export function buildBuildings(city: CityData): BuildingMeshes {
           vec2 q = vec2(0.5 - (vWall.x - vWall.w * 0.5) / sw, (vWall.y - 0.35) / (sw / 8.0) + 0.5);
           q = clamp(q, vec2(0.006, 0.04), vec2(0.994, 0.96));
           float id = vKit > 1.5 ? floor(vSeed.y + 0.5) : floor(h21(vSeed.xx * 7.0 + 0.3) * 31.99);
-          vec2 at = vec2(0.5, 1.0 / 24.0), k = at * vec2(-1.0 / sw, 8.0 / sw);
-          diffuseColor.rgb = textureGrad(uSigns, (q + vec2(mod(id, 2.0), 23.0 - floor(id / 2.0))) * at, wdx * k, wdy * k).rgb;
+          vec2 at = vec2(0.5, 1.0 / 32.0), k = at * vec2(-1.0 / sw, 8.0 / sw);
+          diffuseColor.rgb = textureGrad(uSigns, (q + vec2(mod(id, 2.0), 31.0 - floor(id / 2.0))) * at, wdx * k, wdy * k).rgb;
           float rim = step(vWall.y, 0.03) + step(0.67, vWall.y) + step(vWall.x, 0.03) + step(vWall.w - 0.03, vWall.x);
           diffuseColor.rgb = mix(diffuseColor.rgb * (0.86 + 0.14 * blotch), vec3(0.3), min(rim, 1.0) * 0.7);
           gLit += diffuseColor.rgb * 0.8 * uNight * step(0.25, h21(vSeed.xx * 3.0));

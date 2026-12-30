@@ -1,4 +1,4 @@
-// Draws the shop signs in public/textures/signs.webp: 2 columns x 24 rows, one sign per cell.
+// Draws the shop signs in public/textures/signs.webp: 2 columns x 32 rows, one sign per cell.
 //
 //   npm run signs
 //
@@ -59,6 +59,23 @@ const SIGNS: [string, string, string, string, string, string][] = [
   ['CEYLON SPICE HOUSE', 'කුළුබඩු', 'மசாலா', '#d8a01e', '#5a1a0a', '#5a1a0a'],
   ['HELA HERBAL STORES', 'ආයුර්වේද', 'ஆயுர்வேதம்', '#e8efd0', '#1f5a24', '#7a4a14'],
   ['WONDER PLASTICS', 'ප්ලාස්ටික්', 'பிளாஸ்டிக்', '#18a0c8', '#ffffff', '#ffe14a'],
+  // Fort
+  ['CEYLON SAPPHIRES', 'මැණික්', 'இரத்தினங்கள்', '#0f1f4a', '#e8d9a0', '#e8d9a0'],
+  ['CHATHAM JEWELLERS', 'රන් ආභරණ', 'தங்க நகைகள்', '#1a1410', '#d8b45a', '#d8b45a'],
+  ['MERCHANTS & MARINERS BANK', 'බැංකුව', 'வங்கி', '#0a3a2a', '#ffffff', '#e8c860'],
+  ['STAR MONEY EXCHANGE', 'මුදල් හුවමාරුව', 'நாணய மாற்று', '#f4c818', '#10204a', '#a01818'],
+  ['THE OLD FORT CAFÉ', 'කෝපි', 'காபி', '#2a1a10', '#f0e2c4', '#d8b45a'],
+  ['CLOCK TOWER TEA ROOMS', 'තේ', 'தேநீர்', '#e8e0c8', '#1f4a34', '#7a3a1a'],
+  ['ANCHOR SHIPPING LINES', 'නැව් සමාගම', 'கப்பல் நிறுவனம்', '#10305a', '#ffffff', '#9cc8e8'],
+  ['GOLDEN LANTERN', 'චීන ආහාර', 'சீன உணவு', '#b01818', '#f8d060', '#f8d060'],
+  ['EMPIRE TAILORS', 'ඇඳුම් මැසීම', 'தையல்', '#1a1a1e', '#ffffff', '#c8ccd4'],
+  ['HARBOUR INSURANCE', 'රක්ෂණ', 'காப்புறுதி', '#ffffff', '#0a4a8a', '#c01818'],
+  ['PACIFIC TRAVELS', 'සංචාරක', 'பயண முகவர்', '#0a7a9a', '#ffffff', '#ffe14a'],
+  ['FORT ANTIQUES', 'පුරාභාණ්ඩ', 'தொல்பொருட்கள்', '#4a2c18', '#ecd8a8', '#ecd8a8'],
+  ['PORTSIDE BOOKSHOP', 'පොත්', 'புத்தகங்கள்', '#1f4a34', '#f4ecd8', '#e8c860'],
+  ['YORK STREET GRILL', 'භෝජනාගාරය', 'உணவகம்', '#1c1c1c', '#e87a2a', '#ffffff'],
+  ['MOONSTONE GEMS', 'මැණික්', 'இரத்தினங்கள்', '#e4e8f0', '#2a3a6a', '#2a3a6a'],
+  ['QUEEN CHEMISTS', 'ෆාමසිය', 'மருந்தகம்', '#f4f8f4', '#0a7a3a', '#0a7a3a'],
 ];
 
 const cell = ([en, si, ta, bg, fg, alt]: (typeof SIGNS)[number], i: number) => {
@@ -73,7 +90,7 @@ const cell = ([en, si, ta, bg, fg, alt]: (typeof SIGNS)[number], i: number) => {
     : f(big * 0.9, en, 40, 66 + big * 0.27, fg, font, 'start') + f(34, si, W - 170, 56, alt, local, 'middle') + f(28, ta, W - 170, 100, alt, local, 'middle');
   return `<g transform="translate(${x} ${y})"><rect width="${W}" height="${H}" fill="${bg}"/>${body}</g>`;
 };
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 2}" height="${H * 24}">${SIGNS.map(cell).join('')}</svg>`;
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 2}" height="${H * 32}">${SIGNS.map(cell).join('')}</svg>`;
 const out = 'public/textures/signs.webp';
 await sharp(Buffer.from(svg)).removeAlpha().webp({ quality: 82 }).toFile(out);
 console.log(out, Math.round(statSync(out).size / 1024), 'KB');

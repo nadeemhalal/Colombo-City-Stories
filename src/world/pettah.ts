@@ -1,5 +1,6 @@
 import type { CityData } from '../types';
 import type { PartName } from './facadeKit';
+import { pavedFort } from './fortStreets';
 
 // Pettah, the old bazaar by the harbour: each street has a trade of its own. Cloth along Main Street and Keyzer Street,
 // electrical goods in First Cross Street, toys and bags in Prince Street, paper in Maliban Street, rice, onions and
@@ -23,12 +24,12 @@ export function pettahTrade(name: string | undefined, x: number, z: number): num
   const t = name === undefined ? undefined : STREETS[name];
   return t && x > AREA.minX && x < AREA.maxX && z > AREA.minZ && z < AREA.maxZ ? TRADE_NAMES.indexOf(t) : -1;
 }
-/** spots along the middle of its streets, `step` metres apart */
+/** spots along the middle of its streets and those of Fort, `step` metres apart */
 export function pettahSpots(city: CityData, step: number): number[] {
-  const out: number[] = [];
+  const out: number[] = [78, 103]; // (the square before the Dutch Hospital)
   for (const r of city.roads) for (let k = 0; k + 3 < r.p.length; k += 2) {
     const [ax, az, bx, bz] = [r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3]];
-    if (pettahTrade(r.n, (ax + bx) / 2, (az + bz) / 2) < 0) continue;
+    if (pettahTrade(r.n, (ax + bx) / 2, (az + bz) / 2) < 0 && !pavedFort(r.n, ax, az)) continue;
     const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / step));
     for (let i = 0; i <= n; i++) out.push(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n);
   }

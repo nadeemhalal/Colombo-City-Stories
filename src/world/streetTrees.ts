@@ -4,6 +4,7 @@ import type { Collision } from './collision';
 import type { RoadIndex } from './roads';
 import { approach } from './airportSite';
 import { pettahTrade } from './pettah';
+import { pavedFort } from './fortStreets';
 import { isLand, type LandMask } from './landmask';
 
 // The map only knows some of Colombo's trees. These are the ones that shade its pavements: at the back of the
@@ -43,6 +44,7 @@ export function plantStreets(city: CityData, collision: Collision, tarmac: RoadI
           if (r() > row[1]) continue;
           // (Pettah's streets have hardly any)
           if (pettahTrade(w.n, p[i], p[i + 1]) >= 0 && r() > 0.1) continue;
+          if (pavedFort(w.n, p[i], p[i + 1]) && r() > 0.35) continue;
           const off = (w.w / 2 + 1.55) * side, x = p[i] + (dx / l) * at + (dz / l) * off, z = p[i + 1] + (dz / l) * at - (dx / l) * off;
           if (!isLand(mask, x, z) || approach(x, z) || tarmac.on(x, z, 1) || near(x, z, 8.5) || !room(x, z, 0.8)) continue;
           // the more room, the bigger
