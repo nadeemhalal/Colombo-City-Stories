@@ -4,6 +4,7 @@ import { addLampLight } from './lamplight';
 import { wet } from './weather';
 import { PHONE } from '../ui/device';
 import type { CityData } from '../types';
+import { pettahTrade } from './pettah';
 
 // Street fronts put together from modelled parts (scripts/blender/facades.py): window bays, balconies,
 // cornices, roof clutter and shops with real rooms. Drawn only near the player; further off the wall
@@ -16,10 +17,15 @@ const REACH = 16;
 
 const NAMES = ['bay_modern', 'bay_grille', 'bay_fins', 'bay_jali', 'balcony_rail', 'balcony_solid', 'bay_colonial', 'bay_glass', 'bay_side', 'pier',
   'top_modern', 'top_rail', 'top_colonial', 'dish', 'rebar', 'solar', 'tower', 'billboard', 'ac', 'blade', 'washing',
-  'shop_grocery', 'shop_clothes', 'shop_pharmacy', 'shop_cafe', 'shop_phones', 'shop_hardware', 'shop_shutter'] as const;
+  'shop_grocery', 'shop_clothes', 'shop_pharmacy', 'shop_cafe', 'shop_phones', 'shop_hardware', 'shop_shutter',
+  'shop_sarees', 'shop_electric', 'shop_toys', 'shop_gold', 'shop_paper', 'shop_sacks', 'goods_hawker', 'goods_fruit', 'goods_cart', 'goods_stack', 'bay_shophouse', 'top_shophouse'] as const;
 export type PartName = (typeof NAMES)[number];
 const INDEX = new Map(NAMES.map((n, i) => [n as string, i]));
-const FIRST_SHOP = INDEX.get('shop_grocery')!;
+/** the parts from here on are Pettah's, in a file of their own that comes after the game has started; what stands there until then */
+const LATE = INDEX.get('shop_sarees')!;
+const MEANWHILE: Record<string, PartName | null> = { shop_sarees: 'shop_clothes', shop_electric: 'shop_phones', shop_toys: 'shop_clothes', shop_gold: 'shop_pharmacy', shop_paper: 'shop_hardware', shop_sacks: 'shop_grocery', bay_shophouse: 'bay_grille', top_shophouse: 'top_modern' };
+/** shops have rooms and are drawn less far; goods stand out on the pavement, as far as those */
+const SHOP = NAMES.map((n) => n.startsWith('shop')), CLOSE = NAMES.map((n) => /^(shop|goods)/.test(n));
 
 /** which signs on the sheet (scripts/build-signs.ts) suit which shop */
 export const TRADES: [PartName, number[]][] = [
@@ -30,33 +36,37 @@ export const TRADES: [PartName, number[]][] = [
 /** how close parts are drawn (m): walls and roofs, and shops with their rooms */
 const FAR = { high: [115, 52], low: PHONE ? [62, 30] : [80, 42] };
 /** the parts that throw a shadow worth drawing on Low */
-const DEEP = /^(balcony|bay_fins|top|tower|billboard)/;
+const DEEP = /^(balcony|bay_fins|bay_shophouse|top|tower|billboard)/;
 
 /** numbers per placed part: x, y, z, along x, along z, width scale, height scale, part, wall colour, trim colour, lamps */
 const N = 11;
 
-/** marks the buildings that stand along one of the streets */
+/** marks the buildings that stand along one of the streets: 1, or 2 and up in Pettah, by the trade of the street */
 export function alongStreets(city: CityData): Uint8Array {
   const C = 40, cells = new Map<string, number[]>(), out = new Uint8Array(city.buildings.length);
   for (const r of city.roads) {
-    if (!r.n || !STREETS.has(r.n)) continue;
+    if (!r.n) continue;
+    const kind = STREETS.has(r.n) ? 1 : 2 + pettahTrade(r.n, r.p[0], r.p[1]);
+    if (kind < 2 && !STREETS.has(r.n)) continue;
     const m = r.w / 2 + REACH;
     for (let k = 0; k + 3 < r.p.length; k += 2) {
       const [ax, az, bx, bz] = [r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3]];
       for (let gx = Math.floor((Math.min(ax, bx) - m) / C); gx <= Math.floor((Math.max(ax, bx) + m) / C); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - m) / C); gz <= Math.floor((Math.max(az, bz) + m) / C); gz++) {
           const key = `${gx},${gz}`, c = cells.get(key);
-          if (c) c.push(ax, az, bx, bz, m); else cells.set(key, [ax, az, bx, bz, m]);
+          if (c) c.push(ax, az, bx, bz, m, kind); else cells.set(key, [ax, az, bx, bz, m, kind]);
         }
     }
   }
   city.buildings.forEach((b, i) => {
-    for (let k = 0; k < b.p.length && !out[i]; k += 2) {
+    let best = 1e9; // (the nearest street's trade)
+    for (let k = 0; k < b.p.length; k += 2) {
       const x = b.p[k], z = b.p[k + 1], c = cells.get(`${Math.floor(x / C)},${Math.floor(z / C)}`);
-      if (c) for (let s = 0; s < c.length; s += 5) {
+      if (c) for (let s = 0; s < c.length; s += 6) {
         const dx = c[s + 2] - c[s], dz = c[s + 3] - c[s + 1];
         const t = Math.max(0, Math.min(1, ((x - c[s]) * dx + (z - c[s + 1]) * dz) / (dx * dx + dz * dz || 1)));
-        if (Math.hypot(x - c[s] - dx * t, z - c[s + 1] - dz * t) < c[s + 4]) { out[i] = 1; break; }
+        const d = Math.hypot(x - c[s] - dx * t, z - c[s + 1] - dz * t) - c[s + 4];
+        if (d < 0 && d < best) { best = d; out[i] = c[s + 5]; }
       }
     }
   });
@@ -68,6 +78,7 @@ export class FacadeKit {
   /** where the parts were last laid out from, and how far walls and shops reach; 0 until the parts have loaded. The wall shader reads it. */
   readonly uKit = { value: new THREE.Vector4(1e9, 1e9, 0, 0) };
   private meshes: THREE.InstancedMesh[] = [];
+  private mat: THREE.Material | null = null;
   private low = PHONE;
   private at = new THREE.Vector2(1e9, 1e9);
 
@@ -76,9 +87,26 @@ export class FacadeKit {
   /** If the parts can't be loaded the street keeps its painted windows. */
   async load(base: string) {
     try {
-      const gltf = await new GLTFLoader().loadAsync(`${base}facades.glb`);
-      const mat = this.material();
-      this.meshes = NAMES.map((name) => {
+      this.meshes = await this.parts(`${base}facades.glb`, NAMES.slice(0, LATE));
+      this.setLow(this.low);
+    } catch (e) {
+      console.warn('Could not load the street fronts', e);
+    }
+  }
+  /** Pettah's own parts, once the game is running */
+  async loadLate(base: string) {
+    if (!this.meshes.length) return;
+    try {
+      this.meshes.push(...(await this.parts(`${base}pettah.glb`, NAMES.slice(LATE))));
+      this.setLow(this.low);
+    } catch (e) {
+      console.warn('Could not load the shops of Pettah', e);
+    }
+  }
+  private async parts(url: string, names: readonly PartName[]) {
+      const gltf = await new GLTFLoader().loadAsync(url);
+      const mat = (this.mat ??= this.material());
+      return names.map((name) => {
         const src = (gltf.scene.getObjectByName(name) as THREE.Mesh).geometry, g = new THREE.BufferGeometry();
         g.setIndex(src.index);
         g.setAttribute('position', src.getAttribute('position'));
@@ -95,15 +123,11 @@ export class FacadeKit {
         this.group.add(m);
         return m;
       });
-      this.setLow(this.low);
-    } catch (e) {
-      console.warn('Could not load the street fronts', e);
-    }
   }
   /** Low quality: drawn less far, and only the deepest parts cast shadows */
   setLow(low: boolean) {
     this.low = low;
-    this.meshes.forEach((m, i) => (m.castShadow = i < FIRST_SHOP && !/^(bay_side|bay_glass|pier|washing)$/.test(m.name) && (!low || DEEP.test(m.name))));
+    this.meshes.forEach((m, i) => (m.castShadow = !SHOP[i] && !/^(bay_side|bay_glass|pier|washing)$/.test(m.name) && (!low || DEEP.test(m.name))));
     this.redo();
   }
   /** lay the parts out again at the next fill */
@@ -126,7 +150,9 @@ export class FacadeKit {
     for (const l of lists) {
       const li = all.push(l) - 1;
       for (let i = 0; i < l.length; i += N) {
-        const k = l[i + 7], far = k >= FIRST_SHOP ? SHOP_FAR : WALL_FAR;
+        let k = l[i + 7];
+        if (k >= this.meshes.length) { const n = MEANWHILE[NAMES[k]]; if (!n) continue; k = INDEX.get(n)!; }
+        const far = CLOSE[k] ? SHOP_FAR : WALL_FAR;
         if ((l[i] - x) ** 2 + (l[i + 2] - z) ** 2 < far * far) near[k].push(li, i);
       }
     }
@@ -146,7 +172,7 @@ export class FacadeKit {
         e[o + 12] = l[i]; e[o + 13] = l[i + 1]; e[o + 14] = l[i + 2]; e[o + 15] = 1;
         c.setHex(l[i + 8]); wall.setXYZ(j, c.r, c.g, c.b);
         c.setHex(l[i + 9]); trim.setXYZ(j, c.r, c.g, c.b);
-        more.setXY(j, l[i + 10], k >= FIRST_SHOP ? 1 : 0);
+        more.setXY(j, l[i + 10], SHOP[k] ? 1 : CLOSE[k] ? 0.4 : 0);
       }
       for (const a of [m.instanceMatrix, wall, trim, more]) a.needsUpdate = true;
     });
@@ -163,7 +189,7 @@ export class FacadeKit {
         // parts sink back into the wall towards the edge of the range, so they don't pop in
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           {
-            float far = iMore.y > 0.5 ? uKit.w : uKit.z, d = distance(uKit.xy, instanceMatrix[3].xz);
+            float far = iMore.y > 0.2 ? uKit.w : uKit.z, d = distance(uKit.xy, instanceMatrix[3].xz);
             transformed.z *= 1.0 - 0.96 * smoothstep(far - 14.0, far - 3.0, d);
           }
           vCol = aCol.rgb * aCol.rgb; vSlot = aSlot.x; vMore = iMore; vAt = position;
@@ -173,7 +199,7 @@ export class FacadeKit {
           uniform float uNight, uWet; varying vec3 vCol; varying vec3 vAt; varying float vSlot; varying vec2 vMore; float kGlass; vec3 kLit;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           diffuseColor.rgb = vCol; kLit = vec3(0.0);
-          float slot = floor(vSlot + 0.5), room = vMore.y * step(vAt.z, 0.02);
+          float slot = floor(vSlot + 0.5), room = step(0.5, vMore.y) * step(vAt.z, 0.02);
           kGlass = step(2.5, slot) * step(slot, 3.5);
           float cloth = step(5.5, slot);
           // rooms behind the windows are lit here and there in the evening; shops nearly all are

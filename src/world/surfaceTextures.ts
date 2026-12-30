@@ -80,7 +80,7 @@ export function useTextures(uniforms: Record<string, THREE.IUniform>, names: Sur
   return glsl;
 }
 
-/** the sheet of shop signs (scripts/build-signs.ts): 2 columns x 16 rows */
+/** the sheet of shop signs (scripts/build-signs.ts): 2 columns x 24 rows */
 export const signSheet = () => uniform('signs', true);
 
 /**

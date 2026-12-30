@@ -233,6 +233,7 @@ async function main() {
   const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
   scene.add(water.mesh, ground, surfaces);
   const buildings = buildBuildings(city);
+  buildings.setGoods((ring) => collision.addPolygon(ring, undefined, 1.1));
   scene.add(buildings.group);
   // the shaders of what stands there so far, while the rest is being built
   const saved = loadPlace(), gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
@@ -977,6 +978,7 @@ async function main() {
   await nextFrame();
   while (!lit && !painting.next().done) await nextFrame();
   await wait;
+  void buildings.loadLate(`${import.meta.env.BASE_URL}models/`);
   post.standIns(scene, startPos);
   // (said once the first picture is there: that one takes a few seconds)
   let drawn = false;

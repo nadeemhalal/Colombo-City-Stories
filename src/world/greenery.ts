@@ -4,6 +4,7 @@ import type { Collision } from './collision';
 import { addLampLight } from './lamplight';
 import { isLand, type LandMask } from './landmask';
 import { bakeNoise, noiseTexture } from './noise';
+import { pettahSpots } from './pettah';
 import { RoadIndex } from './roads';
 
 // What grows where. The land between the mapped things is a mix of grass, bare earth and worn paving: green around
@@ -57,6 +58,9 @@ export class Growth {
       put((x1 - x0) * (z1 - z0) > 420 || b.h > 13 ? big : small, (x0 + x1) / 2, (z0 + z1) / 2);
     }
     for (let i = 0; i < city.trees.length; i += 4) put(tree, city.trees[i], city.trees[i + 1]);
+    // nothing grows in Pettah's trodden streets
+    const spots = pettahSpots(city, 9);
+    for (let i = 0; i < spots.length; i += 2) put([5, 0, 0.8], spots[i], spots[i + 1]);
     const d = (this.d = new Uint8Array(w * h));
     for (let i = 0; i < d.length; i++) d[i] = Math.round(px[i]);
     const t = new THREE.DataTexture(d, w, h, THREE.RedFormat);

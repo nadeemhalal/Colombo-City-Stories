@@ -1,6 +1,8 @@
 """Parts for Colombo's street fronts: window bays, balconies, shops with real rooms, roof clutter.
 
-  blender -b -P facades.py -- <out facades.glb>
+  blender -b -P facades.py -- <out facades.glb> <out pettah.glb>
+
+The parts from shop_sarees on are only used in Pettah and go in the second file, which loads after the game has started.
 
 Every part stands on a wall: x along it, y up, z out towards the street, origin at the middle of its foot.
 Bays are 3 m wide and 3.4 m high, shops 5 m by 3.4 m; the game stretches them to fit (src/world/facadeKit.ts).
@@ -12,7 +14,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-OUT = sys.argv[sys.argv.index('--') + 1]
+OUT, OUT2 = sys.argv[sys.argv.index('--') + 1:][:2]
 OWN, WALL, TRIM, GLASS, METAL, LIGHT, CURTAIN = range(7)
 W, H = 3.0, 3.4
 
@@ -517,6 +519,225 @@ for x in (-2.26, 0, 2.2): p.box(x, x + .07, FL, 2.3, .1, .17, METAL, STEEL, 'k')
 for x in (-1.1, 1.1): p.box(x - .1, x + .1, .3, .36, .13, .2, METAL, STEEL)
 for x, y, w, h, c in ((-2.0, 1.2, .45, .62, 0xe9d9a0), (-1.6, 1.0, .4, .55, 0xd86a4a), (1.5, 1.15, .5, .7, 0xcfe0ea)): p.quad((x, y, .14), (x + w, y, .14), (x + w, y + h, .14), (x, y + h, .14), OWN, rgb(c))
 
+# ------------------------------------------------------------- Pettah: its shops stand open to the street and spill over
+def rope(p, x, y0, y1, z): p.rod([(x, y1, z), (x, y0, z)], .006, OWN, rgb(0x8a7a5a), 3)
+
+
+def bolt(p, x, z, h, r, col, lean=0.0):
+    """a roll of cloth on end, its card core showing"""
+    p.rod([(x, .06, z), (x + lean, .06 + h, z - .12)], r, OWN, col, 7); p.rod([(x + lean, .055 + h, z - .12), (x + lean * 1.04, .1 + h, z - .127)], r * .35, OWN, rgb(0xc9b48a), 5)
+
+
+def sari(p, x, z, w, h, col, edge, top=2.44):
+    """hung from the beam in folds, with a woven border"""
+    n = 8; c, e = rgb(col), rgb(edge)
+    for i in range(n):
+        a, b = x - w / 2 + w * i / n, x - w / 2 + w * (i + 1) / n; k = 1.0 if i % 2 else .74; d = .035 if i % 2 else 0
+        for y0, y1, q in ((top - h, top - h + .16, e), (top - h + .16, top, c)):
+            p.quad((a, y0, z + d), (b, y0, z + .035 - d), (b, y1, z + .035 - d), (a, y1, z + d), OWN, tuple(v * k for v in q))
+            p.quad((b, y0, z + .031 - d), (a, y0, z + d - .004), (a, y1, z + d - .004), (b, y1, z + .031 - d), OWN, tuple(v * k * .8 for v in q))
+
+
+def sack(p, x, z, r, h, fill, jute=0xb79a68):
+    """an open sack, its mouth rolled down round a heap of what is in it"""
+    j = rgb(jute)
+    p.lathe(x, z, [(r * .86, 0), (r * 1.04, h * .35), (r * .98, h * .8), (r * 1.08, h * .92), (r * 1.06, h), (r * .88, h)], OWN, j, 9, .02)
+    p.lathe(x, z, [(r * .9, h * .97), (r * .5, h + r * .3), (0, h + r * .42)], OWN, rgb(fill), 9, .02)
+
+
+def lying(p, x, y, z, l, r, col, flat=.62):
+    """a full sack on its side"""
+    n = 7; c = rgb(col)
+    prof = [(-.5, .3), (-.42, .85), (0, 1), (.42, .85), (.5, .3)]
+    P = lambda t, k, a: (x + t * l, y + r * flat + math.sin(a) * r * flat * k, z + math.cos(a) * r * k)
+    for (t0, k0), (t1, k1) in zip(prof, prof[1:]):
+        for i in range(n): a, b = i / n * math.tau, (i + 1) / n * math.tau; p.quad(P(t0, k0, a), P(t1, k1, a), P(t1, k1, b), P(t0, k0, b), OWN, c)
+
+
+def carton(p, x, y, z, w, h, d, col=0xb98d5a, mark=None):
+    p.box(x - w / 2, x + w / 2, y, y + h, z - d / 2, z + d / 2, OWN, rgb(col), 'b')
+    p.quad((x - w / 2, y + h * .44, z + d / 2 + .003), (x + w / 2, y + h * .44, z + d / 2 + .003), (x + w / 2, y + h * .56, z + d / 2 + .003), (x - w / 2, y + h * .56, z + d / 2 + .003), OWN, rgb(0xd9c49a))
+    if mark: p.quad((x - w * .3, y + h * .62, z + d / 2 + .003), (x + w * .1, y + h * .62, z + d / 2 + .003), (x + w * .1, y + h * .9, z + d / 2 + .003), (x - w * .3, y + h * .9, z + d / 2 + .003), OWN, rgb(mark))
+
+
+SARI = [(0xb01e4a, 0xe6b84a), (0x1f6f8a, 0xe8c25a), (0x6a2488, 0xf0c04a), (0xe0762a, 0x8a1f3a), (0x1f7a4a, 0xe8c860), (0xd83a7a, 0xf4d880), (0x25408a, 0xd8dce4), (0xf0c23a, 0xb0203a), (0xe9dcc4, 0xb8862a)]
+RICH = [0xb01e4a, 0x1f6f8a, 0x6a2488, 0xe0762a, 0x1f7a4a, 0xd83a7a, 0x25408a, 0xf0c23a, 0x9a1a2a, 0x2aa0a0, 0xf3ead8]
+
+p = part('shop_sarees', 41)
+shell(p, rgb(0xe8dcc6), rgb(0xa8947a), (1, .95, .84))
+shelf(p, -2.25, 2.25, BACK, 0, (.45, .72, .99, 1.26, 1.53, 1.8, 2.07, 2.34), RICH, .98, (.12, .2), .42, rgb(0xd8cdb8))
+for s in (-1, 1): shelf(p, -2.1, -.5, s * (SW - .2), s, (.45, .75, 1.05, 1.35, 1.65, 1.95), RICH, .97, (.13, .22), .36, rgb(0xd8cdb8))
+p.box(-1.3, 1.3, FL, .82, -1.7, -1.05, OWN, rgb(0x7a5233)); p.box(-1.36, 1.36, .82, .86, -1.75, -1.0, OWN, rgb(0xe8e0d0))  # the long table they unroll cloth on
+for i, c in enumerate((0xd83a7a, 0x1f6f8a, 0xf0c23a)): p.box(-1.1 + i * .75, -.5 + i * .75, .86, .93, -1.6, -1.1, OWN, rgb(c), 'b')
+p.quad((.55, .86, -.98), (1.15, .86, -.98), (1.15, .3, -.95), (.55, .3, -.95), OWN, rgb(0xf0c23a)); p.quad((1.15, .3, -.95), (.55, .3, -.95), (.55, .86, -.98), (1.15, .86, -.98), OWN, rgb(0xf0c23a))
+for i, x in enumerate((-2.0, -1.5, -1.0, 1.0, 1.5, 2.0)): sari(p, x, .46, .44, 1.05 if abs(x) < 1.2 else 1.35, *SARI[i])
+for s in (-1, 1):
+    p.box(min(s * 1.0, s * 2.2), max(s * 1.0, s * 2.2), 0, .3, .32, .82, OWN, WOOD, 'bk')  # rolls standing in a crate
+    for i in range(7):
+        for j in range(2): bolt(p, s * (1.1 + i * .165), .7 - j * .2, p.R.uniform(.85, 1.2), .07, rgb(RICH[(i * 3 + j * 5 + (s > 0) * 4) % len(RICH)]), p.R.uniform(-.05, .05))
+man(p, -.62, -.2, rgb(0xb01e4a), rgb(0xe0a030)); man(p, .66, -.2, rgb(0x1f7a4a), rgb(0x1a5a3a))
+
+p = part('shop_electric', 42)
+shell(p, rgb(0xdfe6ea), rgb(0xb0b2b0), (.94, .98, 1))
+CART = [0xb98d5a, 0xf0f0ec, 0x2a5fa8, 0xd8402a, 0xf0b02a, 0xe8e8e4, 0x3a8a5a]
+shelf(p, -2.25, -.9, BACK, 0, (.5, .95, 1.4, 1.85), CART, .95, (.24, .38), .45); shelf(p, .9, 2.25, BACK, 0, (.5, .95, 1.4, 1.85), CART, .95, (.24, .38), .45)
+for i in range(2):  # screens showing the cricket
+    y = 1.0 + i * .75; p.box(-.75, .75, y, y + .66, BACK, BACK + .07, OWN, DARK); p.quad((-.71, y + .04, BACK + .075), (.71, y + .04, BACK + .075), (.71, y + .62, BACK + .075), (-.71, y + .62, BACK + .075), LIGHT, rgb((0x2f8a3a, 0x2a6ac0)[i]))
+    p.quad((-.12, y + .06, BACK + .08), (.12, y + .06, BACK + .08), (.07, y + .55, BACK + .08), (-.07, y + .55, BACK + .08), LIGHT, rgb(0xd8b878)); p.quad((-.6, y + .5, BACK + .08), (-.25, y + .5, BACK + .08), (-.25, y + .58, BACK + .08), (-.6, y + .58, BACK + .08), LIGHT, rgb(0xf0f0f0))
+for s in (-1, 1): shelf(p, -2.0, -.3, s * (SW - .2), s, (.5, 1.0, 1.5, 2.0), CART, .95, (.26, .4), .4)
+counter(p, -.7, .7, -1.5, -1.05, rgb(0x3a4a5a), 1.0, True)
+for x in (-1.3, 1.3):  # ceiling fans
+    p.rod([(x, CEIL, -.6), (x, 2.4, -.6)], .015, METAL, ALU, 4); p.lathe(x, -.6, [(.02, 2.3), (.11, 2.33), (.11, 2.39), (.02, 2.42)], OWN, rgb(0xf0ece0), 9)
+    for k in range(3): a = k * math.tau / 3 + x; u, v = Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a))); o = Vector((x, 2.35, -.6)); p.quad(o + u * .1 - v * .05, o + u * .6 - v * .065, o + u * .6 + v * .065, o + u * .1 + v * .05, OWN, rgb(0xf0ece0)); p.quad(o + u * .1 + v * .05, o + u * .6 + v * .065, o + u * .6 - v * .065, o + u * .1 - v * .05, OWN, rgb(0xb8b4a8))
+for i in range(12):  # bulbs along the beam
+    x = -2.1 + i * .38; rope(p, x, 2.3, 2.48, .3); p.blob(x, 2.25, .3, .05, (1, .86, .55) if i % 3 else rgb((0xff5a4a, 0x5aff8a, 0x5a9aff, 0xffd84a)[i // 3]), LIGHT, 6)
+for x, c in ((-1.95, 0xe8e6dc), (-1.4, 0x2a5fa8), (1.75, 0xe8e6dc)):  # standing fans out in front
+    p.lathe(x, .6, [(.2, .02), (.19, .05), (.03, .08), (.02, 1.1)], OWN, rgb(0x55585c), 9)
+    for k in range(14):
+        a, b = k / 14 * math.tau, (k + 1) / 14 * math.tau; P = lambda t, r, z: (x + math.cos(t) * r, 1.25 + math.sin(t) * r, z)
+        for r0, r1 in ((.235, .25), (.12, .13)): p.quad(P(a, r0, .72), P(a, r1, .72), P(b, r1, .72), P(b, r0, .72), METAL, ALU)
+        p.quad(P(a, .24, .55), P(b, .24, .55), P(b, .245, .72), P(a, .245, .72), METAL, ALU)
+        if k % 2: p.quad(P(a - .02, .05, .725), P(a + .03, .05, .725), P(a + .03, .24, .725), P(a - .02, .24, .725), METAL, ALU)
+    for k in range(3): a = k * math.tau / 3; p.quad((x, 1.25, .66), (x + math.cos(a) * .2, 1.25 + math.sin(a) * .2, .67), (x + math.cos(a + .7) * .2, 1.25 + math.sin(a + .7) * .2, .63), (x, 1.25, .66), OWN, rgb(c))
+    p.blob(x, 1.25, .62, .055, rgb(c), n=7)
+for x, y, w, h, m in ((.95, .02, .62, .5, 0x2a5fa8), (.97, .52, .58, .44, 0xd8402a), (.94, .96, .5, .36, 0x3a8a5a)): carton(p, x, y, .56, w, h, .5, 0xb98d5a if m != 0xd8402a else 0xe9e4d6, m)
+
+p = part('shop_toys', 43)
+shell(p, rgb(0xf0dfae), rgb(0xa8a098), (1, .97, .9))
+TOY = [0xe83a5a, 0x2aa0d8, 0xf5c52a, 0x4ab84a, 0xf07a1c, 0x8a4ac0, 0xf59ac0, 0xf4f2ea]
+shelf(p, -2.25, 2.25, BACK, 0, (.45, .85, 1.25, 1.65, 2.05), TOY, .95, (.2, .33), .4, rgb(0xe8e2d4))
+for s in (-1, 1): shelf(p, -2.1, -.3, s * (SW - .2), s, (.45, .9, 1.35, 1.8), TOY, .95, (.2, .36), .36, rgb(0xe8e2d4))
+counter(p, -.6, .8, -1.6, -1.2, rgb(0x2a7ab0))
+for i in range(7):  # rucksacks and school bags along the beam
+    x = -2.05 + i * .33 + (.12 if i > 3 else 0) * 6; c = rgb(TOY[(i * 3 + 1) % 7]); rope(p, x, 2.32, 2.5, .42)
+    p.box(x - .14, x + .14, 1.92, 2.3, .36, .5, OWN, c); p.box(x - .11, x + .11, 1.94, 2.1, .5, .55, OWN, tuple(v * .7 for v in c), 'k'); p.box(x - .12, x + .12, 2.12, 2.14, .5, .51, OWN, DARK, 'k')
+for x, y in ((-.62, 2.1), (.2, 2.0)):  # nets of balls
+    rope(p, x, y + .25, 2.5, .45)
+    for k in range(9): a = k * 2.4; r = .13 if k < 8 else 0; p.blob(x + math.cos(a) * r, y + .18 - (k // 3) * .15, .45 + math.sin(a) * r, .095, rgb(TOY[k % 7]), n=7)
+for x, c in ((-2.0, 0xd8322a), (-1.45, 0x2a6fc0)):  # plastic chairs in a stack
+    c = rgb(c)
+    for k in range(5):
+        y = .4 + k * .1; p.box(x - .22, x + .22, y, y + .035, .36, .78, OWN, c)
+    y = .84; p.box(x - .21, x + .21, y, y + .42, .33, .37, OWN, c); [p.box(x + i - .02, x + i + .02, .02, .84, z - .02, z + .02, OWN, c, 'tb') for i in (-.2, .2) for z in (.38, .76)]
+for x, c, n in ((1.35, 0x2aa0d8, 7), (1.75, 0xe83a5a, 5), (2.1, 0x4ab84a, 8)):
+    for k in range(n): p.lathe(x, .62, [(.13, 0), (.18, .24), (.19, .25), (.16, .25)], OWN, rgb(c), 9, .02 + k * .085)
+p.blob(.95, .3, .55, .28, rgb(0xf5c52a), n=10); p.blob(.95, .75, .55, .19, rgb(0xf5c52a), n=9)  # a bear as big as a child
+for s in (-1, 1): p.blob(.95 + s * .15, .92, .53, .07, rgb(0xd8a01c)); p.blob(.95 + s * .26, .42, .62, .1, rgb(0xf5c52a)); p.blob(.95 + s * .15, .1, .74, .1, rgb(0xf5c52a)); p.blob(.95 + s * .07, .8, .72, .025, rgb(0x1a1a1a), n=5)
+p.blob(.95, .7, .73, .07, rgb(0xf4ead0), n=7)
+
+p = part('shop_gold', 44)
+shell(p, rgb(0x7a1426), rgb(0xd8ccb8), (1, .92, .72)); glazing(p, rgb(0xc9a24a), 0)
+GOLD = tuple(v * 1.0 for v in rgb(0xf2bc3e))
+for i in range(3):  # lit cases on red velvet
+    x0 = -2.2 + i * 1.5; p.box(x0, x0 + 1.4, 1.1, 2.5, BACK, BACK + .05, METAL, rgb(0xc9a24a)); p.quad((x0 + .05, 1.15, BACK + .055), (x0 + 1.35, 1.15, BACK + .055), (x0 + 1.35, 2.45, BACK + .055), (x0 + .05, 2.45, BACK + .055), OWN, rgb(0xa81a34))
+    p.box(x0 + .1, x0 + 1.3, 2.38, 2.42, BACK + .06, BACK + .12, LIGHT, (1, .93, .75), 'k')
+    for j in range(3):  # necklaces, each a U of beads with a pendant
+        for r in range(2):
+            cx, cy = x0 + .3 + j * .4, 2.22 - r * .55
+            for k in range(9):
+                t = math.pi * k / 8; w, h = .13, .3 - r * .04; x, y = cx - math.cos(t) * w, cy - math.sin(t) * h; p.box(x - .018, x + .018, y - .018, y + .018, BACK + .06, BACK + .085, LIGHT if k == 4 else OWN, tuple(v * .8 for v in GOLD) if k == 4 else GOLD, 'k')
+            p.box(cx - .035, cx + .035, cy - .38 + r * .04, cy - .3 + r * .04, BACK + .06, BACK + .09, OWN, GOLD, 'k')
+for x0, x1, z0, z1 in ((-2.2, -.65, -.5, -.05), (.65, 2.2, -.5, -.05), (-1.6, 1.6, -1.75, -1.3)):
+    counter(p, x0, x1, z0, z1, rgb(0x6a3a22), 1.0, True); p.quad((x0 + .04, .62, z1 - .03), (x1 - .04, .62, z1 - .03), (x1 - .04, .8, z0 + .04), (x0 + .04, .8, z0 + .04), OWN, rgb(0xa81a34))
+    n = int((x1 - x0) / .13)
+    for i in range(n):
+        for j in range(2): x = x0 + .1 + i * .13; z = z1 - .1 - j * .16; y = .66 + j * .07; p.box(x - .03, x + .03, y, y + .03, z - .03, z + .03, OWN, GOLD, 'kb')
+    p.box(x0 + .05, x1 - .05, .9, .93, z1 - .06, z1 - .03, LIGHT, (1, .93, .75))
+for x in (-.9, 0, .9): p.lathe(x, -.95, [(.16, 0), (.02, .03), (.02, .45), (.17, .47), (.17, .54), (0, .55)], OWN, rgb(0x9a1a2e), 9, FL)
+for x in (-2.15, 2.15): p.lathe(x, .5, [(.13, 0), (.17, .3), (.15, .3)], METAL, rgb(0xb8862a), 9, .02); [p.quad((x, .3, .5), (x, .3, .5), (x + math.cos(a) * .22 + .03, .85, .5 + math.sin(a) * .2), (x + math.cos(a) * .22 - .03, .85, .5 + math.sin(a) * .2), OWN, rgb(0x3a7a34)) for a in np.linspace(0, 6, 10)]
+
+p = part('shop_paper', 45)
+shell(p, rgb(0xe9e6da), rgb(0xa09a90))
+PAP = [0xf4f2ea, 0xf0efe6, 0xe8e4d4, 0x2a6fb0, 0xd8402a, 0xf0c23a, 0x3a9a5a, 0xd86a9a, 0xf6f4ee]
+shelf(p, -2.25, 2.25, BACK, 0, (.45, .75, 1.05, 1.35, 1.65, 1.95, 2.25), PAP, .97, (.1, .24), .36, rgb(0x8a6a4a))
+for s in (-1, 1): shelf(p, -2.1, -.3, s * (SW - .2), s, (.45, .8, 1.15, 1.5, 1.85), PAP, .96, (.12, .28), .32, rgb(0x8a6a4a))
+counter(p, -1.2, .9, -1.5, -1.05, rgb(0x5a3a24)); [p.box(-1.0 + i * .4, -.72 + i * .4, .95, .95 + .05 * (i + 1), -1.42, -1.14, OWN, rgb(PAP[i]), 'b') for i in range(4)]
+for i in range(9):  # paper lanterns and garlands for weddings and Vesak
+    x = -2.05 + i * .51; y = 2.12 - .12 * (i % 3); c = rgb((0xe83a5a, 0xf5c52a, 0x3aa0d0, 0xf4f2ea, 0x8ac83a)[i % 5]); rope(p, x, y + .16, 2.5, .45)
+    p.lathe(x, .45, [(.03, .16), (.03, .16), (.14, .06), (.14, -.06), (.03, -.16)][::-1], OWN, c, 8, y)
+    for k in range(4): p.quad((x - .05 + k * .03, y - .38, .45), (x - .03 + k * .03, y - .38, .45), (x - .03 + k * .03, y - .15, .45), (x - .05 + k * .03, y - .15, .45), OWN, c)
+for s in (-1, 1):  # racks of cards on the pavement
+    a, b = sorted((s * 1.15, s * 2.2)); p.box(a, b, 0, .1, .3, .75, OWN, WOOD, 'b')
+    for r in range(5):
+        y, z = .22 + r * .3, .72 - r * .07; p.box(a, b, y - .03, y, z - .1, z, OWN, WOOD, 'k')
+        for i in range(6): x = a + .1 + i * .168; p.quad((x - .07, y, z - .02), (x + .07, y, z - .02), (x + .07, y + .22, z - .06), (x - .07, y + .22, z - .06), OWN, rgb((0xf0e2c0, 0xd84a6a, 0xe8c04a, 0xf6f4ee, 0x8a2f6a, 0x3a8ab0, 0xb8203a)[(i * 2 + r * 3) % 7]))
+    for x in (a, b - .03): p.box(x, x + .03, 0, 1.6, .32, .36, OWN, WOOD)
+
+p = part('shop_sacks', 46)
+shell(p, rgb(0xb8a688), rgb(0x8c8070), (1, .88, .66))
+for i in range(5):  # full sacks to the ceiling
+    for j in range(7): lying(p, -1.84 + i * .92 + (.12 if j % 2 else -.05), FL + j * .3, -2.25, .9, .27, (0xe6dfca, 0xc2a878, 0xe9e4d8, 0xb99a66)[(i + j * 2) % 4])
+for i in range(5): lying(p, -1.86, FL + i * .3, -1.3 + (.05 if i % 2 else 0), .8, .27, (0xe6dfca, 0xc2a878)[i % 2])
+shelf(p, -2.0, -.4, SW - .2, 1, (.6, 1.0, 1.4, 1.8), [0xb8402a, 0xd8a02a, 0x6a4a2a, 0x8a9a3a, 0xe0d4b0], .95, (.18, .28), .3, rgb(0x7a5a3a))
+counter(p, .2, 1.4, -1.5, -1.1, rgb(0x6a4a2c)); p.lathe(.55, -1.3, [(.16, .95), (.16, 1.0), (.03, 1.02), (.03, 1.2), (.15, 1.22), (.17, 1.25), (0, 1.24)], METAL, STEEL, 9)
+FILL = [0xf2ead6, 0xe06a1c, 0xb01c14, 0xe6b81e, 0x5a3a20, 0xd8c08a, 0x7a8a3a, 0xc88a4a, 0x2f2018, 0xe8d8b0]  # rice, dhal, chillies, turmeric, cloves...
+for i in range(5): sack(p, -1.95 + i * .47 + (1.55 if i > 2 else 0), .62, .22, .44, FILL[i]); sack(p, -1.95 + i * .47 + (1.55 if i > 2 else 0), .16, .22, .68, FILL[i + 5])
+for x in (-2.0, -1.55, 1.5, 1.95):  # nets of onions and garlic from the beam
+    c = rgb(0xa83a4a if x > 0 else 0xe9e2d2); rope(p, x, 2.3, 2.5, .4)
+    for k in range(12): a = k * 2.4; p.blob(x + math.cos(a) * .07, 2.28 - (k // 3) * .1, .4 + math.sin(a) * .07, .055, tuple(v * p.R.uniform(.8, 1.1) for v in c), n=5)
+
+# ------------------------------------------------------------- Pettah: what stands before the walls
+p = part('goods_hawker', 47)  # a trestle of odds and ends under a sunshade
+p.box(-1.0, 1.0, .68, .73, .14, .84, OWN, WOOD); p.box(-1.02, 1.02, .3, .68, .845, .85, TRIM, WHITE, 'lr'); p.box(-1.02, -1.0, .3, .68, .14, .85, TRIM); p.box(1.0, 1.02, .3, .68, .14, .85, TRIM)
+for x in (-.95, .9):
+    for z in (.18, .78): p.box(x, x + .05, 0, .68, z, z + .05, OWN, WOOD, 'tb')
+for i in range(9):
+    for j in range(4):
+        x, z = -.88 + i * .22, .76 - j * .16; c = rgb(TOY[(i * 5 + j * 3) % 8]); h = .05 + .05 * j * p.R.random() + .02; p.box(x - .09, x + .09, .73, .73 + h, z - .065, z + .065, OWN, c, 'b')
+p.rod([(.2, 0, .3), (.2, 2.42, .42)], .022, METAL, ALU, 5)
+for k in range(8):  # its eight panels in two colours
+    a, b = k * math.tau / 8 + .39, (k + 1) * math.tau / 8 + .39; T = Vector((.2, 2.5, .45)); A, B = Vector((.2 + math.cos(a) * 1.2, 2.16, .62 + math.sin(a) * .62)), Vector((.2 + math.cos(b) * 1.2, 2.16, .62 + math.sin(b) * .62)); s = (WALL, WHITE) if k % 2 else (TRIM, WHITE)
+    p.quad(B, A, T, T, *s); p.quad(A, B, T, T, s[0], (.6, .6, .6)); D = Vector((0, .14, 0)); p.quad(A - D, B - D, B, A, *s); p.quad(B - D, A - D, A, B, s[0], (.6, .6, .6))
+p = part('goods_fruit', 48)  # baskets of fruit tipped towards the street
+for i, c in enumerate((0xe8a01e, 0xd8301f, 0x7ab03a, 0xf0c82a)):
+    x = -.9 + i * .6
+    p.box(x - .27, x + .27, 0, .42, .2, .62, OWN, rgb(0x3a6fb0 if i % 2 else 0x2f7a4a), 'b')
+    p.lathe(x, .55, [(.2, .3), (.29, .48), (.3, .5), (.27, .49)], OWN, rgb(0xb08a4a), 10)
+    for k in range(17): r = .062 * math.sqrt(k) * .98; a = k * 2.4; p.blob(x + math.cos(a) * r, .55 + .05 * (1 - r / .27) + (.09 if k < 4 else 0), .55 + math.sin(a) * r, .066, tuple(v * p.R.uniform(.82, 1.1) for v in rgb(c)), n=6)
+p = part('goods_cart', 49)  # a porter's barrow, loaded, its shafts down
+for z in (.2, .82): p.box(-1.0, 1.3, .5, .57, z - .035, z + .035, OWN, WOOD)
+for i in range(8): p.box(-.95 + i * .23, -.77 + i * .23, .57, .6, .16, .86, OWN, tuple(v * (1.1 if i % 2 else .85) for v in WOOD))
+for z in (.1, .92):
+    for k in range(14):
+        a, b = k / 14 * math.tau, (k + 1) / 14 * math.tau; P = lambda t, r, q: (-.15 + math.cos(t) * r, .4 + math.sin(t) * r, q)
+        for r, q, n in ((.4, 1, 0), (.34, -1, 0)): v = [P(a, r, z - .03), P(b, r, z - .03), P(b, r, z + .03), P(a, r, z + .03)]; p.quad(*(v if q < 0 else v[::-1]), OWN, DARK)
+        for s in (-.03, .03): v = [P(a, .34, z + s), P(a, .4, z + s), P(b, .4, z + s), P(b, .34, z + s)]; p.quad(*(v if s > 0 else v[::-1]), OWN, DARK)
+    for k in range(6): a = k * math.pi / 6; p.rod([P(a, .35, z), P(a + math.pi, .35, z)], .014, OWN, rgb(0xb8402a), 4)
+p.rod([(-.15, .4, .06), (-.15, .4, .96)], .03, METAL, STEEL, 6)
+for s in (.26, .76): p.box(1.0, 1.05, 0, .5, s - .025, s + .025, OWN, WOOD, 'tb')
+for x, y, w, h, m in ((-.62, .6, .6, .42, 0x2a5fa8), (0, .6, .56, .5, 0xd8402a), (.55, .6, .5, .36, 0), (-.55, 1.02, .56, .38, 0x3a8a5a), (.06, 1.1, .5, .34, 0)): carton(p, x, y, .5, w, h, .58, 0xb98d5a if m != 0xd8402a else 0xd8cdb0, m)
+p = part('goods_stack', 50)  # bales and cartons waiting for a porter
+for i in range(3): lying(p, -.72, i * .33, .5, .95, .3, (0xe6e2d8, 0x8ab0c8, 0xe6e2d8)[i], .56)
+for x, y, w, h, d, m in ((.1, .0, .58, .46, .56, 0x2a5fa8), (.12, .46, .54, .4, .5, 0), (.74, 0, .56, .6, .56, 0xd8402a), (.72, .6, .5, .42, .5, 0x3a8a5a), (.1, .86, .46, .3, .44, 0xf0b02a)): carton(p, x, y, .14 + d / 2, w, h, d, 0xb98d5a, m)
+
+p = part('bay_shophouse', 51)  # an old trading house: double doors of slats on to a narrow iron balcony, under a carved vent
+p.box(-h2, h2, -.12, .12, 0, Z + .14, TRIM, WHITE, 'lr'); p.box(-h2, h2, H - .3, H - .2, 0, Z + .08, TRIM, WHITE, 'lr')
+o = (-.7, .7, .14, 2.85); p.holed(-h2, h2, .12, H - .12, Z, [o], .2)
+p.box(-.7, .7, 2.2, 2.28, .04, Z - .02, TRIM); p.quad((-.7, 2.28, .05), (.7, 2.28, .05), (.7, 2.85, .05), (-.7, 2.85, .05), OWN, rgb(0x1c1712))
+for i in range(9): x = -.62 + i * .155; p.box(x - .02, x + .02, 2.28, 2.85, .06, .11, TRIM, WHITE, 'ktb')
+for i in range(3): p.box(-.7, .7, 2.38 + i * .16, 2.41 + i * .16, .08, .12, TRIM, WHITE, 'klr')
+SL = rgb(0x3f7a6a)
+for s in (-1, 1):
+    a, b = sorted((s * .02, s * .69)); p.box(a, b, .14, 2.2, .05, .09, OWN, SL, 'ktb')
+    for y0, y1 in ((.24, 1.05), (1.18, 2.1)):
+        for i in range(11): y = y0 + (y1 - y0) * i / 11; p.quad((a + .07, y, .13), (b - .07, y, .13), (b - .07, y + .07, .092), (a + .07, y + .07, .092), OWN, tuple(v * 1.15 for v in SL))
+    x0, x1 = sorted((s * (h2 - .26), s * h2)); p.box(x0, x1, .12, H - .3, 0, Z + .07, TRIM, WHITE, 'kb')
+p.box(-.95, .95, 2.9, 2.98, Z - .02, Z + .16, TRIM, WHITE, 'k')
+p.box(-1.05, 1.05, .1, .16, Z, .82, TRIM, WHITE, 'k')
+for z0, z1, X in ((.78, .8, None),):
+    p.box(-1.05, 1.05, .98, 1.02, .77, .81, METAL, DARK)
+    for i in range(15): x = -1.02 + i * .1457; p.box(x - .008, x + .008, .16, .98, .78, .8, METAL, DARK, 'tb')
+for s in (-1, 1): p.box(s * 1.03 - .02, s * 1.03 + .02, .98, 1.02, Z, .8, METAL, DARK); [p.box(s * 1.03 - .008, s * 1.03 + .008, .16, .98, z, z + .016, METAL, DARK, 'tb') for z in (.4, .53, .66)]
+p = part('top_shophouse', 52)  # a parapet with a rounded crest in the middle of each bay
+p.box(-h2, h2, -.14, .02, -.05, .4, TRIM, WHITE, 'lr'); p.box(-h2, h2, .02, .75, .04, .24, WALL, WHITE, 'lr')
+n = 10
+for i in range(n):
+    a, b = -1.0 + 2.0 * i / n, -1.0 + 2.0 * (i + 1) / n; f = lambda x: .75 + .5 * math.sqrt(max(0, 1 - x * x))
+    p.quad((a, .75, .24), (b, .75, .24), (b, f(b), .24), (a, f(a), .24), WALL); p.quad((b, .75, .04), (a, .75, .04), (a, f(a), .04), (b, f(b), .04), WALL)
+    p.quad((a, f(a), .3), (b, f(b), .3), (b, f(b) + .07, .3), (a, f(a) + .07, .3), TRIM); p.quad((a, f(a) + .07, .3), (b, f(b) + .07, .3), (b, f(b) + .07, 0), (a, f(a) + .07, 0), TRIM)
+for s in (-1, 1): a, b = sorted((s * 1.0, s * h2)); p.box(a, b, .75, .84, 0, .3, TRIM, WHITE)
+for k in range(12): a, b = k / 12 * math.tau, (k + 1) / 12 * math.tau; m = (0, .72, .25); p.quad(m, (math.cos(a) * .2, .72 + math.sin(a) * .2, .25), (math.cos(b) * .2, .72 + math.sin(b) * .2, .25), m, TRIM)
+
 # ------------------------------------------------------------- how closed in each point is, and out
 R = random.Random(2)
 dirs = [Vector((R.gauss(0, 1), R.gauss(0, 1), R.gauss(0, 1))).normalized() for _ in range(48)]
@@ -535,13 +756,22 @@ def put(a, kind, target, norm=False, stride=0):
     return len(accs) - 1
 
 
+def write(path):
+    while len(blob) % 4: blob.append(0)
+    js = json.dumps({'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}]}, separators=(',', ':')).encode()
+    js += b' ' * (-len(js) % 4)
+    open(path, 'wb').write(struct.pack('<III', 0x46546c67, 2, 28 + len(js) + len(blob)) + struct.pack('<II', len(js), 0x4e4f534a) + js + struct.pack('<II', len(blob), 0x4e4942) + blob)
+    for l in (blob, views, accs, meshes, nodes): l.clear()
+
+
 for p in parts:
+    if p.name == 'shop_sarees': write(OUT)
     P, F = [], []
     for v, _, _ in p.q:
         f = [len(P) + i for i in range(4)]; P += v; F.append(f)
     b = len(P)
     # the wall behind, so things standing against it darken; bays also have neighbours above and beside
-    solid = not p.name.startswith('shop') and p.name not in ('dish', 'rebar', 'solar', 'tower', 'billboard')
+    solid = not p.name.startswith(('shop', 'goods')) and p.name not in ('dish', 'rebar', 'solar', 'tower', 'billboard')
     if solid: P += [Vector(q) for q in ((-9, -9, -.001), (9, -9, -.001), (9, 9, -.001), (-9, 9, -.001))]
     else: P += [Vector(q) for q in ((-9, 0, 9), (9, 0, 9), (9, 0, -9), (-9, 0, -9))]
     F.append([b, b + 1, b + 2, b + 3])
@@ -576,7 +806,4 @@ for p in parts:
     meshes.append({'name': p.name, 'primitives': [{'attributes': {'POSITION': put(pos, 'VEC3', 34962), 'NORMAL': put(nor, 'VEC3', 34962, True, 4), 'COLOR_0': put(c, 'VEC4', 34962, True), 'TEXCOORD_0': put(uv, 'VEC2', 34962, stride=4)}, 'indices': put(ix, 'SCALAR', 34963)}]})
     nodes.append({'name': p.name, 'mesh': len(meshes) - 1})
     print('TRIS', p.name, len(idx) // 3, 'points', len(vs))
-while len(blob) % 4: blob.append(0)
-js = json.dumps({'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}], 'nodes': nodes, 'meshes': meshes, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': len(blob)}]}, separators=(',', ':')).encode()
-js += b' ' * (-len(js) % 4)
-open(OUT, 'wb').write(struct.pack('<III', 0x46546c67, 2, 28 + len(js) + len(blob)) + struct.pack('<II', len(js), 0x4e4f534a) + js + struct.pack('<II', len(blob), 0x4e4942) + blob)
+write(OUT2)

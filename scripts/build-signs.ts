@@ -1,4 +1,4 @@
-// Draws the shop signs in public/textures/signs.webp: 2 columns x 16 rows, one sign per cell.
+// Draws the shop signs in public/textures/signs.webp: 2 columns x 24 rows, one sign per cell.
 //
 //   npm run signs
 //
@@ -42,6 +42,23 @@ const SIGNS: [string, string, string, string, string, string][] = [
   ['QUICK WASH', 'රෙදි සේදීම', 'சலவையகம்', '#2ab0b8', '#ffffff', '#103a5a'],
   ['HERITAGE CRAFTS', 'හස්ත කර්මාන්ත', 'கைவினைப்பொருட்கள்', '#d8b070', '#4a1a10', '#4a1a10'],
   ['SHANTHI GROCERY', 'එළවළු', 'காய்கறிகள்', '#2a8a3a', '#ffffff', '#ffe14a'],
+  // Pettah
+  ['SITHARA SAREES', 'සාරි', 'சேலைகள்', '#b01e4a', '#ffffff', '#ffe08a'],
+  ['RAJAH SILKS', 'සේද රෙදි', 'பட்டு', '#4a1470', '#f8d060', '#ffffff'],
+  ['CITY FABRICS', 'රෙදිපිළි', 'துணிகள்', '#0f6a8a', '#ffffff', '#ffe14a'],
+  ['NEW FASHION PALACE', 'ඇඳුම්', 'ஆடைகள்', '#f8f4ea', '#c01a4a', '#1a2a6a'],
+  ['SUVARNA GOLD HOUSE', 'රන් ආභරණ', 'தங்க நகைகள்', '#7a0f20', '#f8d060', '#f8d060'],
+  ['THANGAM JEWELLERS', 'රන් ආභරණ', 'தங்க நகைகள்', '#123a2a', '#f4c95a', '#ffffff'],
+  ['MANEL GEMS & GOLD', 'රන් ආභරණ', 'நகைக்கடை', '#f4d27a', '#6a1020', '#6a1020'],
+  ['BRIGHT STAR ELECTRICALS', 'විදුලි භාණ්ඩ', 'மின் பொருட்கள்', '#ffd800', '#c01818', '#12308a'],
+  ['VOLT CITY', 'විදුලි භාණ්ඩ', 'மின் பொருட்கள்', '#10182a', '#38d0ff', '#ffe14a'],
+  ['THE BAG CENTRE', 'බෑග්', 'பைகள்', '#f07a1c', '#ffffff', '#3a1a08'],
+  ['LOTUS PAPER STORES', 'කඩදාසි', 'காகிதம்', '#ffffff', '#1a4a9a', '#c01a4a'],
+  ['WEDDING CARD HOUSE', 'මංගල පත්‍ර', 'திருமண அட்டைகள்', '#f2c4cc', '#8a1a3a', '#8a1a3a'],
+  ['NEW MOON RICE TRADERS', 'සහල්', 'அரிசி', '#1f7a3a', '#ffffff', '#ffe14a'],
+  ['CEYLON SPICE HOUSE', 'කුළුබඩු', 'மசாலா', '#d8a01e', '#5a1a0a', '#5a1a0a'],
+  ['HELA HERBAL STORES', 'ආයුර්වේද', 'ஆயுர்வேதம்', '#e8efd0', '#1f5a24', '#7a4a14'],
+  ['WONDER PLASTICS', 'ප්ලාස්ටික්', 'பிளாஸ்டிக்', '#18a0c8', '#ffffff', '#ffe14a'],
 ];
 
 const cell = ([en, si, ta, bg, fg, alt]: (typeof SIGNS)[number], i: number) => {
@@ -49,14 +66,14 @@ const cell = ([en, si, ta, bg, fg, alt]: (typeof SIGNS)[number], i: number) => {
   // rough letter width of each font, so long names shrink to fit
   const big = Math.min(80, (mid ? 900 : 610) / (en.length * [0.82, 0.56, 0.74, 0.84][k])), font = ['Arial Black', 'Impact', 'Arial', 'Georgia'][k];
   const f = (s: number, t: string, tx: number, ty: number, fill: string, fam: string, a: string) =>
-    `<text x="${tx}" y="${ty}" font-family="${fam}" font-size="${s}" font-weight="700" fill="${fill}" text-anchor="${a}">${t}</text>`;
+    `<text x="${tx}" y="${ty}" font-family="${fam}" font-size="${s}" font-weight="700" fill="${fill}" text-anchor="${a}">${t.replace(/&/g, '&amp;')}</text>`;
   const local = 'Nirmala UI, Noto Sans Sinhala, Noto Sans Tamil, sans-serif';
   const body = mid
     ? f(big * 0.82, en, W / 2, 60, fg, font, 'middle') + f(30, si, W * 0.3, 106, alt, local, 'middle') + f(28, ta, W * 0.7, 106, alt, local, 'middle')
     : f(big * 0.9, en, 40, 66 + big * 0.27, fg, font, 'start') + f(34, si, W - 170, 56, alt, local, 'middle') + f(28, ta, W - 170, 100, alt, local, 'middle');
   return `<g transform="translate(${x} ${y})"><rect width="${W}" height="${H}" fill="${bg}"/>${body}</g>`;
 };
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 2}" height="${H * 16}">${SIGNS.map(cell).join('')}</svg>`;
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * 2}" height="${H * 24}">${SIGNS.map(cell).join('')}</svg>`;
 const out = 'public/textures/signs.webp';
 await sharp(Buffer.from(svg)).removeAlpha().webp({ quality: 82 }).toFile(out);
 console.log(out, Math.round(statSync(out).size / 1024), 'KB');
