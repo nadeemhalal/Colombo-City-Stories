@@ -6,6 +6,7 @@ import { MeshBuilder, ribbon, flatPolygon } from './geom';
 import { layStreets } from './carriageways';
 import type { Decks } from './decks';
 import type { LandMask } from './landmask';
+import { NORTH } from './airportSite';
 import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
@@ -18,14 +19,15 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   // A grid, not one big sheet: across a triangle kilometres wide the graphics chip places the texture and
   // shadows inexactly, and they shake as the camera moves. The outermost ring of cells is the margin.
   const CELL = 200;
-  const nx = Math.ceil(W / CELL), nz = Math.ceil(H / CELL);
-  const geo = new THREE.PlaneGeometry(1, 1, nx + 2, nz + 2);
+  // (more of them to the north, under the airport)
+  const nx = Math.ceil(W / CELL), nz = Math.ceil(H / CELL), N = Math.ceil((minZ - NORTH.minZ) / CELL) + 2;
+  const geo = new THREE.PlaneGeometry(1, 1, nx + 2, nz + 2 + N);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.getAttribute('position');
   const line = (i: number, n: number, min: number, size: number) =>
     i === 0 ? min - margin : i === n + 2 ? min + size + margin : min + ((i - 1) / n) * size;
   for (let i = 0; i < pos.count; i++) {
-    pos.setXYZ(i, line(i % (nx + 3), nx, minX, W), 0, line(Math.floor(i / (nx + 3)), nz, minZ, H));
+    pos.setXYZ(i, line(i % (nx + 3), nx, minX, W), 0, ((r) => (r === 0 ? minZ - margin : r <= N ? minZ - (N + 1 - r) * CELL : line(r - N, nz, minZ, H)))(Math.floor(i / (nx + 3))));
   }
   geo.computeBoundingSphere();
   // uv maps the mask rectangle to [0,1]; outside it the texture clamps to its edge

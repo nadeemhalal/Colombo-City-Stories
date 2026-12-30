@@ -21,6 +21,10 @@ export function prepareAirfield(city: CityData) {
   city.landmarks.push({ id: 'airfield', n: 'Port City Airstrip', info: 'Made up for this game: planes, jets and a helicopter, free to fly.', x: AIRFIELD.x, z: AIRFIELD.z, osm: false } as CityData['landmarks'][number]);
 }
 
+const padsDown: Pad[] = [];
+/** on the paving of the airstrip or a helipad, where no grass grows */
+export const onStrip = (x: number, z: number) => (x > X0 && x < X1 && Math.abs(z - Z) < HALF) || (x > -1140 && x < -1004 && z >= Z + HALF && z < Z + 112 && (z > Z + 34 || Math.abs(x + 1130) < 8 || Math.abs(x + 1050) < 8)) || padsDown.some((p) => Math.hypot(p.x - x, p.z - z) < 6.6);
+
 export interface Pad { name: string; x: number; y: number; z: number; heading: number }
 
 function padTexture() {
@@ -77,6 +81,7 @@ export class Airfield {
     if (has('Cinnamon Life at City of Dreams')) roof('Cinnamon Life', 571.9, 140, 1051.2, -1.4);
     if (find('altair') && city.buildings.some((b) => b.model && /^sapphire/i.test(b.n ?? ''))) roof('ITC Ratnadipa', 272.8, 135.6, 1028.9, -1.8);
     roof('Port City Airstrip', -1112, 0, 494, Math.PI);
+    padsDown.push(...this.pads.filter((p) => p.y === 0));
 
     const tex = padTexture(), lay = (m: THREE.Material) => { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -3; return m; };
     const padMat = lay(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 })), circle = new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2);

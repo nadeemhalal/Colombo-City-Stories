@@ -7,6 +7,7 @@ import type { RoadIndex } from './roads';
 import type { Collision } from './collision';
 import { chunkedInstances } from './geom';
 import { isLand, type LandMask } from './landmask';
+import { kept, LAMP_NORTH } from './airportSite';
 import { addLampLight, buildLampMap, lampUniforms } from './lamplight';
 
 // Colombo's main roads are lit by tall concrete-grey poles with orange sodium lamps. Each lamp is
@@ -101,7 +102,7 @@ export class StreetLights {
           // the arm reaches out over the road
           const lamp = { x, z, hx: x - dz * ARM * sd, hz: z + dx * ARM * sd }, was = last[sd > 0 ? 1 : 0];
           add(lamp);
-          if (was) string(was, lamp);
+          if (was && !kept(x, z)) string(was, lamp);
           last[sd > 0 ? 1 : 0] = lamp;
           collision.addCircle(x, z, 0.14, POLE_H);
         }
@@ -134,7 +135,7 @@ export class StreetLights {
     }
     this.wires.name = 'wires';
 
-    buildLampMap(city.bounds, [...this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })), ...low]);
+    buildLampMap({ ...city.bounds, minZ: LAMP_NORTH }, [...this.lamps.map((l) => ({ x: l.hx, z: l.hz, y: l.y })), ...low]);
   }
 
   /** night: 0 day .. 1 night */

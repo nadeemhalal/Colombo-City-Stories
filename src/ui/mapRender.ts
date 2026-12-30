@@ -3,6 +3,8 @@ import { PHONE } from './device';
 import type { CityData, Flat } from '../types';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 import type { LandMask } from '../world/landmask';
+import { mapBounds } from '../world/airportSite';
+import { airportShapes } from '../world/airports';
 
 /** metres per pixel of the pre-rendered map: 2, or coarser for a big map so the canvas stays under ~13 Mpx */
 export let MAP_MPP = 2;
@@ -11,7 +13,7 @@ export interface RoadLabel { x: number; z: number; a: number; n: string; major: 
 
 /** The whole city on one canvas, used by both the minimap and the full map. It is empty until `paint` has been run through. */
 export function renderCityMap(city: CityData, mask: LandMask) {
-  const { minX, minZ, maxX, maxZ } = city.bounds;
+  const { minX, minZ, maxX, maxZ } = mapBounds(city.bounds);
   MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (PHONE ? 6e6 : 13e6)));
   const W = Math.ceil((maxX - minX) / MAP_MPP), H = Math.ceil((maxZ - minZ) / MAP_MPP);
   const canvas = document.createElement('canvas');
@@ -31,6 +33,9 @@ export function renderCityMap(city: CityData, mask: LandMask) {
     const dots = new Uint32Array(img.data.buffer), [LAND, WATER] = new Uint32Array(new Uint8Array([226, 222, 212, 255, 128, 176, 200, 255]).buffer);
     for (let r = 0, i = 0; r < mh; r++) for (let c = 0, at = r * S * mask.w; c < mw; c++, at += S) dots[i++] = mask.data[at] > 127 ? LAND : WATER;
     mctx.putImageData(img, 0, 0);
+    // past the northern border the land goes on, with the coast where it is there
+    ctx.fillStyle = '#80b0c8'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e2ded4'; ctx.fillRect((2880 - minX) / MAP_MPP, 0, W, (mask.minZ - minZ) / MAP_MPP + 2);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(mc, (mask.minX - minX) / MAP_MPP, (mask.minZ - minZ) / MAP_MPP, (mw * S * mask.res) / MAP_MPP, (mh * S * mask.res) / MAP_MPP);
     mc.width = mc.height = 0; // gives its memory back at once
@@ -55,6 +60,8 @@ export function renderCityMap(city: CityData, mask: LandMask) {
       ctx.fill('evenodd');
     }
     yield;
+
+    for (const { p, c } of airportShapes()) { ctx.beginPath(); path(p, true); ctx.fillStyle = c; ctx.fill(); }
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';

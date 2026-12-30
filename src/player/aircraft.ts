@@ -3,17 +3,32 @@ import type { Input } from './input';
 import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
 import { helicopter, jet, lightPlane, type Airframe } from './aircraftModels';
+import { AIRLINES, airliner, commuter, doorOf, dusk, noseOf, type AirlineId, type LinerKind } from './airliners';
 
 // Easy-going flight: Space goes up, C goes down, W and S set the speed, A and D turn. Everything levels
 // itself out when you let go. Fly into something hard and it is wrecked.
 
-export type AircraftKind = 'heli' | 'plane' | 'jet';
+export type AircraftKind = 'heli' | 'plane' | 'jet' | LinerKind;
+/** steered like one of the first three: for the keys, the buttons and the sound */
+export const flownLike = (k: AircraftKind) => (k === 'wide' || k === 'narrow' ? 'jet' : k === 'prop' || k === 'commuter' ? 'plane' : k);
+const isLiner = (k: AircraftKind): k is LinerKind => k === 'wide' || k === 'narrow' || k === 'prop' || k === 'commuter';
 const SPEC = {
   heli: { label: 'helicopter', max: 58, reach: 4.6, foot: 1.1, out: 1.9 },
   plane: { label: 'light plane', max: 66, reach: 4.4, foot: 1.2, out: 1.9, lift: 25, stall: 19, accel: 7, turn: 0.62, climb: 0.42 },
   jet: { label: 'fighter jet', max: 210, reach: 6, foot: 1.4, out: 2.6, lift: 58, stall: 46, accel: 17, turn: 0.5, climb: 0.75 },
+  wide: { label: 'long-haul airliner', max: 165, reach: 9, foot: 2.6, out: 9.2, lift: 68, stall: 56, accel: 6, turn: 0.2, climb: 0.26 },
+  narrow: { label: 'airliner', max: 160, reach: 8, foot: 2, out: 7.2, lift: 62, stall: 50, accel: 6.6, turn: 0.26, climb: 0.3 },
+  prop: { label: 'turboprop', max: 120, reach: 6, foot: 1.6, out: 3.4, lift: 42, stall: 33, accel: 6.6, turn: 0.36, climb: 0.32 },
+  commuter: { label: 'ten-seater', max: 86, reach: 5, foot: 1.3, out: 2.4, lift: 30, stall: 23, accel: 6.8, turn: 0.5, climb: 0.38 },
 } as const;
-const CEILING = { heli: 900, plane: 1500, jet: 3000 };
+const CEILING = { heli: 900, plane: 1500, jet: 3000, wide: 3000, narrow: 3000, prop: 2200, commuter: 1800 };
+/** the wheels an airliner stands on, and its engines: [x, z, radius] */
+export const SOLID: Record<LinerKind, [number, number, number][]> = {
+  wide: [[5.34, 0.9, 0.9], [5.34, -0.9, 0.9], [-5.34, 0.9, 0.9], [-5.34, -0.9, 0.9], [0, 25.3, 0.7], ...[9.6, 8, 6.4].flatMap((z): [number, number, number][] => [[9.37, z, 1.5], [-9.37, z, 1.5]])],
+  narrow: [[3.8, 0, 0.85], [-3.8, 0, 0.85], [0, 12.6, 0.5], ...[5.6, 4.2].flatMap((z): [number, number, number][] => [[5.75, z, 1.1], [-5.75, z, 1.1]])],
+  prop: [[2.05, 0, 0.5], [-2.05, 0, 0.5], [0, 10.7, 0.4], ...[9, 6, 3, 0, -3, -6].map((z): [number, number, number] => [0, z, 1.35])],
+  commuter: [...[4.4, 3, 1.6, 0.2, -1.2, -2.8].map((z): [number, number, number] => [0, z, 0.8]), [1.76, -0.1, 0.35], [-1.76, -0.1, 0.35]],
+};
 
 export class Aircraft {
   readonly frame: Airframe;
@@ -39,13 +54,14 @@ export class Aircraft {
   private sink = 0;
 
   constructor(readonly kind: AircraftKind, x: number, y: number, z: number, heading: number, main: number, second: number) {
-    this.frame = (kind === 'heli' ? helicopter : kind === 'plane' ? lightPlane : jet)(main, second);
+    this.frame = kind === 'commuter' ? commuter(main, second) : isLiner(kind) ? airliner(kind, (Object.keys(AIRLINES) as AirlineId[])[main]) : (kind === 'heli' ? helicopter : kind === 'plane' ? lightPlane : jet)(main, second);
     this.group = this.frame.group;
     this.group.rotation.order = 'YXZ';
     this.home = [x, y, z, heading];
     this.reset();
   }
   get label() { return SPEC[this.kind].label; }
+  get blast() { return { heli: 6.5, plane: 6.5, jet: 9, wide: 26, narrow: 18, prop: 13, commuter: 8 }[this.kind]; }
   get size() { return this.frame.size; }
   get altitude() { return this.pos.y; }
   get groundSpeed() { return this.kind === 'heli' ? Math.hypot(this.vx, this.vz) : Math.abs(this.speed); }
@@ -69,18 +85,28 @@ export class Aircraft {
   distanceTo(p: THREE.Vector3) {
     if (Math.abs(p.y - this.pos.y) > 1.6) return Infinity;
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading), dx = p.x - this.pos.x, dz = p.z - this.pos.z;
+    if (isLiner(this.kind)) {
+      // at the foot of the stairs, or by the nose wheel
+      const [ox, , oz] = doorOf(this.kind), sx = ox + (this.kind === 'wide' ? 6.2 : this.kind === 'narrow' ? 5 : 1), d = Math.hypot(dx - hx * oz - hz * sx, dz - hz * oz + hx * sx) - 2.6, n = noseOf(this.kind);
+      return Math.max(0, Math.min(d, Math.hypot(dx - hx * n * 0.78, dz - hz * n * 0.78) - 2.2));
+    }
     const L = this.kind === 'jet' ? 5.5 : 2.2, along = THREE.MathUtils.clamp(dx * hx + dz * hz, -L, L);
     return Math.max(0, Math.hypot(dx - hx * along, dz - hz * along) - 1);
   }
   /** keeps people on foot from walking through the body */
   circles(out: { x: number; z: number; r: number }[], feet: number) {
     if (Math.abs(feet - this.pos.y) > 2) return;
+    if (isLiner(this.kind)) {
+      const s = Math.sin(this.heading), c = Math.cos(this.heading);
+      for (const [x, z, r] of SOLID[this.kind]) out.push({ x: this.pos.x + s * z + c * x, z: this.pos.z + c * z - s * x, r });
+      return;
+    }
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading), [a, b, r] = this.kind === 'jet' ? [6, -5, 0.95] : this.kind === 'plane' ? [2.1, -0.9, 0.62] : [1.6, -0.9, 0.85];
     for (let i = 0; i <= 5; i++) { const t = a + ((b - a) * i) / 5; out.push({ x: this.pos.x + hx * t, z: this.pos.z + hz * t, r }); }
   }
   /** where to step out: the left side, or the right */
   exits(): [number, number][] {
-    const o = SPEC[this.kind].out, lx = Math.cos(this.heading), lz = -Math.sin(this.heading), hx = Math.sin(this.heading), hz = Math.cos(this.heading), f = this.kind === 'jet' ? 3.6 : 0.6;
+    const o = SPEC[this.kind].out, lx = Math.cos(this.heading), lz = -Math.sin(this.heading), hx = Math.sin(this.heading), hz = Math.cos(this.heading), f = isLiner(this.kind) ? doorOf(this.kind)[2] : this.kind === 'jet' ? 3.6 : 0.6;
     return [1, -1].map((s) => [this.pos.x + lx * o * s + hx * f, this.pos.z + lz * o * s + hz * f]);
   }
 
@@ -121,7 +147,7 @@ export class Aircraft {
       this.roll += ((this.onGround ? 0 : -this.yawRate * (0.12 + Math.abs(this.speed) / 90)) - this.roll) * (1 - Math.exp(-3 * dt));
       this.pos.x += this.vx * dt; this.pos.z += this.vz * dt; this.pos.y += this.vy * dt;
     } else {
-      const S = SPEC[this.kind];
+      const S = SPEC[this.kind], was0 = isLiner(this.kind) ? collision.groundAt(this.pos.x, this.pos.z, this.pos.y) : 0;
       this.boost = this.kind === 'jet' && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) && this.throttle > 0.2;
       this.throttle = THREE.MathUtils.clamp(this.throttle + (f > 0 ? 0.7 : f < 0 ? -0.8 : 0) * dt, 0, 1);
       this.spin += ((this.throttle > 0 || !this.onGround ? 0.35 + 0.65 * this.throttle : 0) - this.spin) * (1 - Math.exp(-1.5 * dt));
@@ -135,13 +161,17 @@ export class Aircraft {
       let nose = 0;
       if (this.onGround) nose = up > 0.25 && flying ? 0.24 : 0;
       else nose = up * S.climb - down * S.climb * 0.9;
+      // a long hull would scrape its tail along the runway
+      if (isLiner(this.kind)) nose = Math.min(nose, (this.kind === 'wide' ? 0.12 : 0.15) + Math.max(0, this.pos.y - was0) * 0.012);
       if (this.pos.y > CEILING[this.kind]) nose = Math.min(nose, 0);
       const slow = Math.max(0, S.stall - this.speed);
       if (!this.onGround && slow > 0) nose = -0.35;
+      // close to the ground an airliner's descent is eased off, for a landing its passengers would survive
+      if (isLiner(this.kind) && slow < 14) nose = Math.max(nose, -(0.045 + Math.max(0, this.pos.y - was0) * 0.003));
       this.pitch += (-nose - this.pitch) * (1 - Math.exp(-(this.kind === 'jet' ? 2.2 : 1.8) * dt));
-      const bank = this.onGround ? 0 : turn * (this.kind === 'jet' ? 1.15 : 0.8);
-      this.roll += (-bank - this.roll) * (1 - Math.exp(-3 * dt));
-      this.yawRate = this.onGround ? turn * Math.min(0.9, v * 0.12) / (1 + v * 0.05) * Math.sign(this.speed || 1) : (-this.roll / (this.kind === 'jet' ? 1.15 : 0.8)) * S.turn;
+      const lean = this.kind === 'jet' ? 1.15 : isLiner(this.kind) && this.kind !== 'commuter' ? 0.55 : 0.8, bank = this.onGround ? 0 : turn * lean * Math.min(1, isLiner(this.kind) ? 0.12 + (this.pos.y - was0) / 40 : 1);
+      this.roll += (-bank - this.roll) * (1 - Math.exp(-(isLiner(this.kind) ? 1.5 : 3) * dt));
+      this.yawRate = this.onGround ? turn * Math.min(0.9, v * 0.12) / (1 + v * 0.05) * Math.sign(this.speed || 1) : (-this.roll / lean) * S.turn;
       this.heading += this.yawRate * dt;
       this.sink += ((this.onGround ? 0 : slow * 0.7) - this.sink) * (1 - Math.exp(-1.5 * dt));
       const c = Math.cos(this.pitch);
@@ -204,6 +234,9 @@ export class Aircraft {
     for (const s of f.spinners) s.o.rotation[s.axis] += this.spin * s.k * 24 * dt;
     const blur = this.spin > 0.55;
     f.discs.forEach((d) => { d.visible = blur; });
+    if (f.glare) f.glare.visible = this.spin > 0.25 && dusk > 0.25;
+    if (f.gear) f.gear.visible = this.onGround || this.pos.y < 70;
+    if (f.strobes) { const t = (performance.now() / 1000) % 1.2; f.strobes.forEach((s, i) => { s.visible = this.spin > 0.05 && (i < 2 ? t < 0.07 || (t > 0.16 && t < 0.22) : t > 0.6 && t < 0.72); }); }
     if (f.flame) {
       const k = this.boost ? 1 : this.throttle > 0.75 ? 0.25 : 0.001, t = f.flame.scale.z + (k - f.flame.scale.z) * Math.min(1, dt * 8);
       f.flame.scale.set(Math.max(0.001, Math.min(1, t * 1.4)), Math.max(0.001, Math.min(1, t * 1.4)), Math.max(0.001, t * (0.9 + 0.2 * Math.random())));

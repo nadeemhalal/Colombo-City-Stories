@@ -26,7 +26,8 @@ export class PlayerController {
   /** how high the water stands at a place (set by main) */
   water: (x: number, z: number) => number = () => -0.4;
   /** the edge of the sea */
-  limit = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
+  /** keeps him on the map */
+  keepIn: (p: { x: number; z: number }) => void = () => {};
   /** hit the water at this speed (m/s), until someone reads it and sets it back to 0 */
   splash = 0;
   /** metres under the surface, 0 afloat on it */
@@ -116,8 +117,8 @@ export class PlayerController {
       const ox = this.pos.x, oz = this.pos.z;
       const nx = this.pos.x + (this.vel.x * dt) / steps;
       const nz = this.pos.z + (this.vel.y * dt) / steps;
-      this.pos.x = Math.min(this.limit.maxX, Math.max(this.limit.minX, nx));
-      this.pos.z = Math.min(this.limit.maxZ, Math.max(this.limit.minZ, nz));
+      this.pos.x = nx; this.pos.z = nz;
+      this.keepIn(this.pos);
       // on foot, kerbs and stairs are stepped up without a jump
       const res = this.collision.resolve(this.pos, RADIUS, this.pos.y + (this.onGround && !this.swimming ? STEP : 0));
       blockedBy = Math.min(blockedBy, res.blockedBy);

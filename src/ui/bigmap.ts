@@ -1,6 +1,7 @@
 import type { CityData } from '../types';
 import { PHONE } from './device';
 import { MAP_MPP } from './mapRender';
+import { mapBounds } from '../world/airportSite';
 import { drawPin, kindName, mapPlaces, sprite, type MapKind, type MapPlace } from './mapIcons';
 
 const R = PHONE ? 13 : 11;
@@ -17,6 +18,7 @@ export class BigMap {
   private scale = 0.5; // screen px per map px
   private cx = 0; // map px at screen centre
   private cz = 0;
+  private bounds: CityData['bounds'];
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private player = { x: 0, z: 0, facing: 0 };
   onTravel: (x: number, z: number) => void = () => {};
@@ -26,6 +28,7 @@ export class BigMap {
 
   constructor(private el: HTMLCanvasElement, private map: HTMLCanvasElement, private city: CityData, private visited: Set<string>) {
     this.ctx = el.getContext('2d')!;
+    this.bounds = mapBounds(city.bounds);
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.scale = Math.min(4, Math.max(0.15, this.scale * (e.deltaY > 0 ? 0.85 : 1.18)));
@@ -102,7 +105,7 @@ export class BigMap {
   }
   /** an ordinary spot on the map, or the marker if that is what was touched */
   private spot(sx: number, sy: number): MapPlace {
-    const w = this.el.clientWidth, h = this.el.clientHeight, b = this.city.bounds;
+    const w = this.el.clientWidth, h = this.el.clientHeight, b = this.bounds;
     const x = (this.cx + (sx - w / 2) / this.scale) * MAP_MPP + b.minX, z = (this.cz + (sy - h / 2) / this.scale) * MAP_MPP + b.minZ, q = this.pin;
     // (the pin's head stands above the place it marks)
     if (q && Math.abs(((q.x - x) / MAP_MPP) * this.scale) < 14 && Math.abs(((q.z - z) / MAP_MPP) * this.scale - 14) < 22) return { x: q.x, z: q.z, name: q.name, kind: 'spot' as MapKind, rank: 0 };
@@ -164,8 +167,8 @@ export class BigMap {
   /** the map has been dragged away from the player, and stays where it was left */
   private moved = false;
   private centre() {
-    this.cx = (this.player.x - this.city.bounds.minX) / MAP_MPP;
-    this.cz = (this.player.z - this.city.bounds.minZ) / MAP_MPP;
+    this.cx = (this.player.x - this.bounds.minX) / MAP_MPP;
+    this.cz = (this.player.z - this.bounds.minZ) / MAP_MPP;
   }
   private drawn = 0;
   /** called all the time while the map is open: the arrow goes and turns as he does, and the map with it */
@@ -191,8 +194,8 @@ export class BigMap {
     ctx.fillStyle = '#80b0c8';
     ctx.fillRect(0, 0, w, h);
     const toScreen = (x: number, z: number) => [
-      w / 2 + ((x - this.city.bounds.minX) / MAP_MPP - this.cx) * this.scale,
-      h / 2 + ((z - this.city.bounds.minZ) / MAP_MPP - this.cz) * this.scale,
+      w / 2 + ((x - this.bounds.minX) / MAP_MPP - this.cx) * this.scale,
+      h / 2 + ((z - this.bounds.minZ) / MAP_MPP - this.cz) * this.scale,
     ];
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.map, w / 2 - this.cx * this.scale, h / 2 - this.cz * this.scale, this.map.width * this.scale, this.map.height * this.scale);

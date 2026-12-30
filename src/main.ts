@@ -34,7 +34,7 @@ import { buildFort, prepareFort } from './world/fort';
 import { buildGalleFaceHotel, prepareGalleFaceHotel } from './world/galleFaceHotel';
 import { buildMalls, prepareMalls } from './world/malls';
 import { Interiors, prepareHotels } from './world/interiors';
-import { Airfield, Blast, prepareAirfield } from './world/airfield';
+import { Airfield, Blast, onStrip, prepareAirfield } from './world/airfield';
 import { buildTownHall, prepareTownHall } from './world/townHall';
 import { buildRedMosque, prepareRedMosque } from './world/redMosque';
 import { buildFortStation, prepareFortStation } from './world/fortStation';
@@ -42,7 +42,10 @@ import { buildTemples, prepareTemples } from './world/temples';
 import { buildIndependenceHall, prepareIndependenceHall } from './world/independenceHall';
 import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
-import { Planes } from './world/planes';
+import { Flights } from './world/flights';
+import { Airports } from './world/airports';
+import { showFlights } from './world/airportInside';
+import { apronLamps, closeBorder, keepOnMap, kept, NORTH, prepareAirports } from './world/airportSite';
 import { Post } from './world/post';
 import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle, cutOff } from './world/quality';
 import { setVehicleNight, VEHICLE_TYPES, loadDetailedVehicles, loadVehicleModels } from './traffic/models';
@@ -85,7 +88,8 @@ import { RoadGraph } from './traffic/roadGraph';
 import { Traffic, HARD_HIT, STOREY, type Agent, type Circle } from './traffic/traffic';
 import { TukTuk, Vehicle, isElectric } from './player/vehicle';
 import { Boat, Fleet, prepareHarbour, SEA } from './player/boat';
-import { Aircraft } from './player/aircraft';
+import { Aircraft, flownLike, type AircraftKind } from './player/aircraft';
+import { setCabinLight } from './player/airliners';
 import { Tumble } from './player/tumble';
 import { Pedestrians, streetDensity, type Ped } from './people/pedestrians';
 import { Aid } from './game/aid';
@@ -183,6 +187,7 @@ async function main() {
   prepareItcSite(city);
   prepareTowerSites(city);
   prepareAirfield(city);
+  prepareAirports(city);
   prepareCircuit(city);
   prepareHotels(city);
   prepareFort(city);
@@ -205,6 +210,7 @@ async function main() {
   setLoading('Filling Beira Lake…', 0.15);
   await nextFrame();
   const mask = buildWalkMask(city, 2.5);
+  closeBorder(mask);
 
   setLoading('Raising the skyline…', 0.25);
   await nextFrame();
@@ -247,14 +253,12 @@ async function main() {
   const circuit = buildCircuit(collision);
   scene.add(circuit.group);
   scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
-  const lamps = new StreetLights(city, mask, collision, decks, tarmac, [...portCity.lights, ...circuit.lights]);
+  const lamps = new StreetLights(city, mask, collision, decks, tarmac, [...portCity.lights, ...circuit.lights, ...apronLamps()]);
   scene.add(lamps.group, lamps.wires);
   const contact = new ContactShadows();
   let footLift = 0;
   const beams = new Beams(), weather = new Weather(scene);
   scene.add(contact.mesh, beams.mesh);
-  const planes = new Planes();
-  scene.add(planes.group);
   void post.warmUp(scene, 0, startPos);
 
   setLoading('Drawing your map…', 0.65);
@@ -279,7 +283,7 @@ async function main() {
   const seaBed = new SeaBed(city.bounds, mask), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
   scene.add(under.group);
   player.bed = (x, z) => seaBed.depth(x, z);
-  player.limit = { minX: city.bounds.minX - 400, maxX: city.bounds.maxX - 4, minZ: city.bounds.minZ + 4, maxZ: city.bounds.maxZ - 4 };
+  player.keepIn = (p) => keepOnMap(p, city.bounds);
   const follow = new FollowCamera(camera, collision);
 
   /** Midan lives at his mother's: every game starts at her door */
@@ -322,7 +326,7 @@ async function main() {
   const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
   scene.add(halts.group, limits.group);
   await nextFrame();
-  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || inPits(x, z));
+  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z));
   scene.add(grass.mesh);
   void post.warmUp(scene, 0, startPos);
   peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
@@ -550,6 +554,8 @@ async function main() {
 
   // helipads, the airstrip and what stands on them
   const airfield = new Airfield(city, collision, mask);
+  const airports = new Airports(city, collision), flights = new Flights(airports);
+  scene.add(airports.group, flights.group);
   const blast = new Blast();
   scene.add(airfield.group, blast.group);
   bigmap.pads = airfield.pads;
@@ -560,11 +566,14 @@ async function main() {
     ['plane', -1050, 0, 482, Math.PI, 0xf4f4f1, 0xb3261e], ['plane', -1032, 0, 482, Math.PI, 0xf4f1e6, 0x1d5fa8],
     ['jet', -1078, 0, 494, Math.PI, 0x8f999e, 0x5c676d], ['jet', -1093, 0, 494, Math.PI, 0xb3a98d, 0x7a6a4c],
   ];
+  for (const [kind, x, z, h, a, b] of airports.empty) hangar.push([kind, x, 0, z, h, a, b]);
   const rollOut = (k: number) => { const a = new Aircraft(...hangar.splice(k, 1)[0]); fleet.push(a); scene.add(a.group); };
   /** those standing within sight of a place that are not there yet: the rest follow one by one once the game is running */
   const rollOutNear = (x: number, z: number) => { for (let k = hangar.length - 1; k >= 0; k--) if (Math.hypot(hangar[k][1] - x, hangar[k][3] - z) < 950) rollOut(k); };
   rollOutNear(startPos.x, startPos.z);
   let flying: Aircraft | null = null;
+  let boardT = 0;
+  const skies = { ...city.bounds, minZ: NORTH.minZ };
   Boat.lift = water.lift;
   const harbour = new Fleet(mask, collision);
   scene.add(harbour.group);
@@ -899,7 +908,7 @@ async function main() {
     character.root.visible = true;
   };
   const crash = (a: Aircraft, sea: boolean) => {
-    blast.fire(a.pos, a.kind === 'jet' ? 9 : 6.5);
+    blast.fire(a.pos, a.blast);
     if (sea) a.pos.y = -30;
     a.wreck();
     sound.boom();
@@ -1291,7 +1300,7 @@ async function main() {
   let unseen: Vehicle | null = null;
   let steered: unknown = null, eyesX = 0, eyesZ = 0;
   /** the pilot's eyes in each aircraft */
-  const PILOT = { heli: [-0.3, 1.74, 0.75], plane: [0.24, 1.96, 0.1], jet: [0, 2.84, 3.15] };
+  const PILOT: Record<AircraftKind, [number, number, number]> = { heli: [-0.3, 1.74, 0.75], plane: [0.24, 1.96, 0.1], jet: [0, 2.84, 3.15], wide: [0.55, 5.5, 28.8], narrow: [0.5, 4.3, 15.9], prop: [0.45, 2.75, 10.9], commuter: [0.35, 2.3, 1.9] };
   const seatV = new THREE.Vector3(), cabV = new THREE.Vector3(), handV = new THREE.Vector3();
   /** at a stop of one of the bus lines (looked up now and then) */
   let atStop = false, stopT = 0;
@@ -1482,7 +1491,7 @@ async function main() {
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
     $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active);
     touch.update({
-      mode: flying ? flying.kind : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
+      mode: flying ? flownLike(flying.kind) : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, race: !!raceText, taxi: driving?.type.name === 'tuktuk' || !!busy,
       tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt && tilt.heard : null, first: ownEyes,
     }, started && !paused && !bigmap.open);
@@ -1516,6 +1525,7 @@ async function main() {
         // slow or near a place of worship: people and cars are solid as before
         const solid = level(knocks && !calm ? others : others.concat(people));
         for (const a of fleet) a.circles(solid, driving.pos.y);
+        flights.circles(solid, driving.pos.x, driving.pos.y, driving.pos.z);
         // in short steps at speed, so that nothing thin is jumped over
         const steps = driving.steps = Math.min(9, Math.max(1, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y);
         let impact = 0, sideways = 0, along = 0;
@@ -1555,7 +1565,7 @@ async function main() {
           else if (knock > HARD_HIT) throwOff(hx * sp, hz * sp, knock);
         }
       } else if (flying) {
-        const hit = flying.fly(dt, input, collision, mask, city.bounds);
+        const hit = flying.fly(dt, input, collision, mask, skies) || (flights.hits(flying.pos, Math.min(9, flying.size * 0.4)) ? 40 : 0);
         player.pos.copy(flying.pos);
         if (hit > 0) crash(flying, hit === 100);
       } else if (sailing) {
@@ -1588,6 +1598,7 @@ async function main() {
       } else if (!riding && !rides.on) {
         const solid: Circle[] = (player.pos.y < 1.6 || onDeck) && !interiors.inside ? traffic.circles(level(others.concat(people)), player.pos.y) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
         for (const a of fleet) a.circles(solid, player.pos.y);
+        flights.circles(solid, player.pos.x, player.pos.y, player.pos.z);
         if (player.pos.y < 1.5) for (const b of harbour.boats) if (Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z) < b.spec.half + 12) b.circles(solid);
         player.update(dt, input, follow.yaw, solid);
         if (player.splash) { sound.splash(player.splash); player.splash = 0; }
@@ -1620,7 +1631,7 @@ async function main() {
       harbour.update(dt, sailing, camera.position, env.night, !!warm);
       airfield.update(dt, env.night);
       if (hangar.length) rollOutNear(camera.position.x, camera.position.z);
-      if (!warm) for (const a of fleet) a.group.visible = a === flying || a.pos.distanceToSquared(camera.position) < 900 * 900;
+      if (!warm) for (const a of fleet) a.group.visible = a === flying || a.pos.distanceToSquared(camera.position) < (a.size > 10 ? 3500 * 3500 : 900 * 900);
     }
     if (riding) {
       trains.doorPos(riding, doorV);
@@ -1658,7 +1669,8 @@ async function main() {
     else sound.engine(!!driving && driving.h.engine && !driving.dead, driving?.speed ?? 0, driving && input.axis().f > 0 ? 1 : 0, driving?.electric ? 1.9 : TONE[driving?.type.name ?? ''] ?? 1, driving?.electric || driving?.type.name === 'rolls' ? 0.35 : 1, driving && !driving.electric && driving.type.name !== 'tuktuk' ? driving.revs : -1);
     sound.squeal(driving && !paused ? driving.slip : 0);
 
-    sound.aircraft(fly?.kind ?? (boat ? 'sea' : null), fly ? fly.spin * (0.55 + 0.45 * fly.throttle) : boat ? 0.15 + Math.min(1, Math.abs(boat.speed) / 14) * 0.85 : 0);
+    const over = fly || boat ? null : flights.noise();
+    sound.aircraft(fly ? flownLike(fly.kind) : boat ? 'sea' : over ? over.kind : null, over ? over.level : fly ? fly.spin * (0.55 + 0.45 * fly.throttle) : boat ? 0.15 + Math.min(1, Math.abs(boat.speed) / 14) * 0.85 : 0);
     character.swim = player.swimming && free ? Math.min(1, player.vel.length() / 2.9) : null;
     character.dive = player.swimming && free && player.depth > 0.35 ? Math.atan2(player.rise, Math.max(0.8, player.vel.length())) : null;
     character.rod = fishing.pose;
@@ -1826,7 +1838,15 @@ async function main() {
     cullByDistance(lamps.group, focus.x, focus.z, 700);
     cullByDistance(lamps.wires, focus.x, focus.z, PHONE ? 90 : 170);
     lamps.update(dt, env.night, player.pos);
-    planes.update(dt, player.pos, env.night);
+    flights.update(dt, player.pos, camera.position, env.night, fleet);
+    if ((boardT -= dt) < 0) {
+      // the screens in the terminals, for whoever is near enough to read them
+      boardT = 1;
+      const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.floor(minutes % 60 / 5) * 5).padStart(2, '0')}`;
+      for (const big of [true, false]) if (Math.hypot(player.pos.x - (big ? 4504 : 4364), player.pos.z - (big ? -6388 : 3450)) < (big ? 420 : 120)) showFlights(big, flights.board(big), clock);
+    }
+    airports.update(focus.x, focus.z, camera.position, env.night, windT);
+    setCabinLight(THREE.MathUtils.smoothstep(env.night, 0.3, 0.8));
     setVehicleNight(THREE.MathUtils.smoothstep(env.night, 0.3, 0.8));
     post.update(env.night, env.sunDir, env.glow);
     {
@@ -1995,7 +2015,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, planes, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

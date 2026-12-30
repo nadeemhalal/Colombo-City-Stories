@@ -6,6 +6,7 @@ import { beyond, type RoadGraph } from '../traffic/roadGraph';
 import type { CityData } from '../types';
 import { isLand, type LandMask } from './landmask';
 import type { Collision } from './collision';
+import { NORTH, inNorth, uv, BIA } from './airportSite';
 
 // Where the roads leave the map: a barrier right across, and a board that says so.
 
@@ -20,9 +21,13 @@ export function plantLimits(city: CityData, mask: LandMask) {
     const L = Math.hypot(x1 - x0, z1 - z0);
     for (const [out, gap] of [[7, 9], [20, 8], [38, 9]]) for (let s = 0; s < L; s += gap * (0.6 + 0.8 * r())) {
       const o = out + r() * 9, x = x0 + ((x1 - x0) * s) / L + ox * o, z = z0 + ((z1 - z0) * s) / L + oz * o;
+      // open towards the airport, and under the way in to its runway
+      const [u, v] = uv(BIA, x, z);
+      if (inNorth(x, z) || (u < 0 && u > -700 && Math.abs(v) < 90) || Math.hypot(x - 3470, z + 5960) < 22) continue;
       if (isLand(mask, cx(x, B.minX, B.maxX), cx(z, B.minZ, B.maxZ))) city.trees.push(x, z, r() < 0.3 ? 0 : 1, 0.9 + 0.5 * r());
     }
   };
+  belt(NORTH.minX, B.minZ, NORTH.minX, -5960, -1, 0); belt(3560, -5960, 3560, NORTH.minZ, -1, 0); belt(3560, NORTH.minZ, NORTH.maxX, NORTH.minZ, 0, -1); belt(NORTH.maxX, NORTH.minZ, NORTH.maxX, B.minZ, 1, 0);
   belt(B.maxX, B.minZ, B.maxX, B.maxZ, 1, 0); belt(B.minX, B.minZ, B.maxX, B.minZ, 0, -1); belt(B.minX, B.maxZ, B.maxX, B.maxZ, 0, 1);
 }
 

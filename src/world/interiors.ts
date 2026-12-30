@@ -9,6 +9,7 @@ import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, ty
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
 import { dress, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
+import { airportPlans } from './airportInside';
 import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
@@ -482,6 +483,7 @@ export class Interiors {
       add('Lotus Tower', face(lt.x + Math.cos(a) * 34.4, lt.z + Math.sin(a) * 34.4, -Math.cos(a), -Math.sin(a)), lotus);
     }
 
+    out.push(...airportPlans());
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
     if (city.home) add(HOME_NAME, HOME, homeRooms);
 
@@ -638,6 +640,7 @@ export class Interiors {
       if (!it.near) continue;
       const u = b.space.u(p.x, p.z), d = b.space.d(p.x, p.z);
       for (const e of b.belts) { const f = (((this.t * e.t) % 1) + 1) % 1; e.mesh.position.copy(e.dir).multiplyScalar(f); }
+      for (const m of b.movers) m(this.t);
       for (const o of b.doors) {
         const x = o.kit.P(o.u, o.y, o.d), dist = Math.hypot(p.x - b.f.ox - x[0], p.z - b.f.oz - x[2]);
         const want = dist < 4.5 && Math.abs(p.y + 1 - o.y) < 4 ? 1 : 0;

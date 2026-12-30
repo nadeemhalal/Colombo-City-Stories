@@ -2,6 +2,7 @@ import type { CityData } from '../types';
 import { ROAD_TYPES } from '../types';
 import type { Collision } from './collision';
 import type { RoadIndex } from './roads';
+import { approach } from './airportSite';
 import { isLand, type LandMask } from './landmask';
 
 // The map only knows some of Colombo's trees. These are the ones that shade its pavements: at the back of the
@@ -40,7 +41,7 @@ export function plantStreets(city: CityData, collision: Collision, tarmac: RoadI
         for (; at < l; at += row[0] * (0.85 + 0.3 * r())) {
           if (r() > row[1]) continue;
           const off = (w.w / 2 + 1.55) * side, x = p[i] + (dx / l) * at + (dz / l) * off, z = p[i + 1] + (dz / l) * at - (dx / l) * off;
-          if (!isLand(mask, x, z) || tarmac.on(x, z, 1) || near(x, z, 8.5) || !room(x, z, 0.8)) continue;
+          if (!isLand(mask, x, z) || approach(x, z) || tarmac.on(x, z, 1) || near(x, z, 8.5) || !room(x, z, 0.8)) continue;
           // the more room, the bigger
           const size = room(x, z, 3.4) ? 0.85 + 0.25 * r() : room(x, z, 2.2) ? 0.62 + 0.12 * r() : palms || r() < 0.4 ? 0.7 : 0.46;
           t.push(x, z, palms || (size === 0.7) ? 0 : 1, size);

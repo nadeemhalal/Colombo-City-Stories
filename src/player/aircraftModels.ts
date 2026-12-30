@@ -142,6 +142,12 @@ export interface Airframe {
   /** points that must stay clear of buildings, in the aircraft's own space */
   probes: [number, number, number][];
   size: number;
+  /** wheels that are drawn up in the air */
+  gear?: THREE.Object3D;
+  /** white flashes at the wing tips, and the red one on the back */
+  strobes?: THREE.Object3D[];
+  /** the glare of its landing lights, seen at night */
+  glare?: THREE.Sprite;
 }
 
 const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f1a20, roughness: 0.07, metalness: 0.55 });
@@ -159,7 +165,7 @@ export function assemble(b: Body, lights: [number, number, number][]): Airframe 
   return { group, spinners: [], discs: [], blades: [], flame: null, paint, probes: [], size: 4 };
 }
 /** blades on a hub, plus the disc they blur into */
-function rotor(f: Airframe, at: [number, number, number], axis: 'x' | 'y' | 'z', n: number, r: number, chord: number, k: number, hex: number) {
+export function rotor(f: Airframe, at: [number, number, number], axis: 'x' | 'y' | 'z', n: number, r: number, chord: number, k: number, hex: number) {
   const hold = new THREE.Group(), blades = new THREE.Group(), body = new Body();
   for (let i = 0; i < n; i++) {
     const g = new THREE.BoxGeometry(r * 0.94, chord * 0.12, chord, 6, 1, 1).translate(r * 0.53, 0, 0), p = g.getAttribute('position') as THREE.BufferAttribute;
@@ -180,6 +186,39 @@ function rotor(f: Airframe, at: [number, number, number], axis: 'x' | 'y' | 'z',
   f.group.add(hold);
   f.spinners.push({ o: blades, axis: 'y', k });
   f.discs.push(disc); f.blades.push(blades);
+}
+
+let flare: THREE.SpriteMaterial | null = null;
+/** the glare of landing lights */
+export function glareOf(x: number, y: number, z: number, size: number) {
+  if (!flare) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.18, 'rgba(255,250,230,0.7)'); r.addColorStop(0.5, 'rgba(255,240,210,0.14)'); r.addColorStop(1, 'rgba(255,240,210,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    flare = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: new THREE.Color(2.2, 2.1, 1.8) });
+  }
+  const s = new THREE.Sprite(flare); s.position.set(x, y, z); s.scale.setScalar(size); s.visible = false;
+  return s;
+}
+const flash = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 3.2) }), beacon = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.2, 0.15) });
+/** flashing lights, landing lights, and the registration on both sides: from [half width, z] in front to [half width, z] behind, height, letter size */
+export function fitOut(f: Airframe, tips: [number, number, number][], back: [number, number, number], nose: [number, number, number], reg?: { text: string; a: [number, number]; b: [number, number]; y: number; h: number; ink: string }) {
+  const dot = new THREE.SphereGeometry(0.07, 8, 6), put = (at: [number, number, number], m: THREE.Material) => { const l = new THREE.Mesh(dot, m); l.position.set(...at); l.visible = false; f.group.add(l); return l; };
+  while (tips.length < 2) tips.push(tips[0]);
+  f.strobes = [put(tips[0], flash), put(tips[1], flash), put(back, beacon)];
+  f.glare = glareOf(...nose, f.size * 0.55); f.group.add(f.glare);
+  if (!reg) return;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d')!; g.font = '700 58px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = reg.ink; g.fillText(reg.text, 128, 35, 250);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  for (const s of [1, -1]) {
+    const dx = s * (reg.b[0] - reg.a[0]), dz = reg.b[1] - reg.a[1], o = new THREE.Mesh(new THREE.PlaneGeometry(reg.h * 4, reg.h), m);
+    o.position.set(s * (reg.a[0] + reg.b[0]) / 2, reg.y, (reg.a[1] + reg.b[1]) / 2);
+    // it faces outwards, square to the side
+    o.rotation.y = Math.atan2(s * Math.abs(dz), s * dx);
+    f.group.add(o);
+  }
 }
 
 /** a five-seat turbine helicopter on skids */
@@ -207,6 +246,13 @@ export function helicopter(main: number, stripe: number): Airframe {
     b.wing([s * 0.12, 1.92, -4.75, 0.5, 0.06], [s * 1.1, 1.92, -4.85, 0.38, 0.045], main, stripe);
   }
   b.tube([[0, 2.55, -0.15], [0, 3.0, -0.15]], 0.07, 0x7a7e82, false);
+  // swash plate and links, wire cutters, aerials, a lamp under the nose, wipers and a tail skid
+  b.add(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 18).translate(0, 2.74, -0.15), 0x55595d);
+  for (let i = 0; i < 3; i++) { const q = (i / 3) * 6.283; b.tube([[Math.sin(q) * 0.18, 2.74, -0.15 + Math.cos(q) * 0.18], [Math.sin(q + 0.3) * 0.2, 3.0, -0.15 + Math.cos(q + 0.3) * 0.2]], 0.014, 0x9aa0a5, false); }
+  b.tube([[0, 2.2, 0.92], [0, 2.46, 1.12]], 0.018, 0x2a2c2e, false); b.tube([[0, 0.56, 1.7], [0, 0.32, 1.9]], 0.018, 0x2a2c2e, false);
+  b.box(0.02, 0.2, 0.12, 0, 1.52, -3.0, 0xe8eaec); b.box(0.02, 0.14, 0.1, 0, 0.44, -0.9, 0xe8eaec); b.tube([[0.12, 2.06, -3.4], [0.12, 2.5, -3.62]], 0.008, 0x2a2c2e, false);
+  b.add(new THREE.CylinderGeometry(0.11, 0.09, 0.1, 16).translate(0, 0.52, 1.32), 0x3a3c3e); b.add(new THREE.SphereGeometry(0.09, 14, 8).translate(0, 0.47, 1.34), 0xf4f6f8);
+  for (const s of [1, -1]) { b.tube([[s * 0.12, 1.36, 2.07], [s * 0.3, 1.76, 1.72]], 0.011, 0x17181a, false); b.tube([[s * 0.79, 2.0, 0.66], [s * 0.815, 1.3, 0.68], [s * 0.76, 0.78, 0.68]], 0.007, 0x4a4e52, false); b.tube([[s * 0.8, 1.98, -0.17], [s * 0.82, 1.3, -0.17], [s * 0.77, 0.74, -0.17]], 0.007, 0x4a4e52, false); }
   b.wing([0, 2.0, -6.1, 0.75, 0.09], [0, 3.05, -6.75, 0.5, 0.06], stripe, main);
   b.wing([0, 1.95, -6.1, 0.65, 0.08], [0, 1.2, -6.55, 0.4, 0.06], stripe, main);
   b.tube([[0, 1.95, -6.5], [0, 1.12, -6.85]], 0.025, 0x3b3f43, false);
@@ -215,6 +261,7 @@ export function helicopter(main: number, stripe: number): Airframe {
   rotor(f, [-0.2, 2.02, -6.45], 'x', 2, 0.85, 0.14, 3.4, 0x2f3235);
   f.probes = [[0, 1.3, 2.4], [0, 2, -6.8], [5.2, 3, -0.1], [-5.2, 3, -0.1], [0, 3, 5], [0, 3.2, -5], [0, 0.4, 0]];
   f.size = 4.2;
+  fitOut(f, [[1.14, 1.95, -5.1], [-1.14, 1.95, -5.1]], [0, 3.1, -6.85], [0, 0.44, 1.5], { text: '4R-CCH', a: [0.262, -3.3], b: [0.215, -4.5], y: 1.83, h: 0.24, ink: '#16202c' });
   return f;
 }
 
@@ -241,10 +288,21 @@ export function lightPlane(main: number, stripe: number): Airframe {
   b.add(new THREE.SphereGeometry(0.17, 16, 10).scale(1, 1, 1.5).translate(0, 1.32, 2.62), stripe);
   for (const s of [1, -1]) b.box(0.2, 0.12, 0.05, s * 0.2, 1.42, 2.47, 0x1c1d1e);
   b.tube([[0.18, 0.86, 1.6], [0.18, 0.72, 1.35]], 0.04, 0x4a4c4e, false);
+  // the gaps of flaps, ailerons, elevator and rudder, wheel fairings, aerials, steps and the airspeed probe
+  for (const s of [1, -1]) {
+    b.tube([[s * 0.7, 2.362, -0.41], [s * 3.15, 2.388, -0.41]], 0.012, 0x565c62, false); b.tube([[s * 3.25, 2.39, -0.41], [s * 5.3, 2.446, -0.2]], 0.012, 0x565c62, false); b.tube([[s * 3.2, 2.39, -0.41], [s * 3.2, 2.36, -0.76]], 0.01, 0x565c62, false);
+    b.tube([[s * 0.15, 1.704, -4.82], [s * 1.6, 1.7, -4.86]], 0.009, 0x565c62, false);
+    b.add(new THREE.SphereGeometry(0.17, 16, 10).scale(0.75, 0.9, 2.1).translate(s * 1.24, 0.34, -0.16), main); b.box(0.16, 0.02, 0.2, s * 0.72, 0.62, 0.42, 0x2a2c2e);
+    b.tube([[s * 0.565, 1.72, 0.38], [s * 0.6, 1.3, 0.4], [s * 0.52, 0.94, 0.4]], 0.007, 0x4a4e52, false); b.box(0.02, 0.03, 0.13, s * 0.605, 1.5, -0.42, 0xd0d3d6);
+  }
+  b.add(new THREE.SphereGeometry(0.145, 16, 10).scale(0.75, 0.9, 2.1).translate(0, 0.29, 1.86), main);
+  b.tube([[0, 2.36, -0.2], [0, 2.66, -0.34]], 0.01, 0x2a2c2e, false); b.box(0.02, 0.16, 0.12, 0, 2.36, -0.9, 0xe8eaec);
+  b.tube([[3.4, 2.22, 0.5], [3.4, 2.14, 0.5], [3.4, 2.14, 0.85]], 0.012, 0x9aa0a5, false);
   const f = assemble(b, [[5.5, 2.43, 0.3], [-5.5, 2.43, 0.3]]);
   rotor(f, [0, 1.32, 2.72], 'z', 2, 0.95, 0.16, 2.4, 0x2a2c2e);
   f.probes = [[0, 1.3, 2.8], [5.5, 2.4, 0], [-5.5, 2.4, 0], [0, 2.8, -5], [0, 0.5, 0]];
   f.size = 4.4;
+  fitOut(f, [[5.52, 2.45, 0.1], [-5.52, 2.45, 0.1]], [0, 3.12, -5.1], [0, 1.12, 2.75], { text: '4R-CCS', a: [0.475, -1.75], b: [0.335, -2.85], y: 1.68, h: 0.3, ink: '#1a2430' });
   return f;
 }
 
@@ -271,6 +329,16 @@ export function jet(main: number, dark: number): Airframe {
   b.wing([0, 2.45, -2.2, 3.6, 0.2], [0, 4.4, -5.3, 1.15, 0.06], main, dark);
   b.tube([[0, 1.55, 4.0], [0, 0.4, 4.1]], 0.05, 0xc8ccd0, false); b.wheel(0, 4.1, 0.28, 0.17);
   b.tube([[0, 1.92, 8.0], [0, 1.92, 8.9]], 0.018, 0x55595d, false);
+  // panel gaps of the elevons and rudder, wing-tip rails with missiles, static wicks, a fuel tank, blade aerials
+  for (const s of [1, -1]) {
+    b.tube([[s * 1.0, 1.87, -3.25], [s * 3.9, 1.785, -3.55]], 0.014, 0x3a4046, false); b.tube([[s * 2.4, 1.83, -3.4], [s * 2.4, 1.82, -4.15]], 0.012, 0x3a4046, false);
+    b.tube([[s * 4.14, 1.76, -2.3], [s * 4.14, 1.76, -4.3]], 0.05, 0x8a9096, false); b.tube([[s * 4.26, 1.76, -1.5], [s * 4.26, 1.76, -4.1]], 0.062, 0xe4e6e2, false); b.add(new THREE.ConeGeometry(0.062, 0.24, 12).rotateX(Math.PI / 2).translate(s * 4.26, 1.76, -1.38), 0x2b2f33);
+    for (const z of [-1.95, -3.95]) { b.box(0.02, 0.42, 0.22, s * 4.26, 1.76, z, 0xc9ccc8); b.box(0.42, 0.02, 0.22, s * 4.26, 1.76, z, 0xc9ccc8); }
+    b.tube([[s * 3.4, 1.78, -3.95], [s * 3.4, 1.78, -4.25]], 0.006, 0x202326, false);
+    b.box(0.012, 0.3, 0.5, s * 0.97, 2.02, 0.9, 0x767d84);
+  }
+  b.loft([[2.4, 1.12, 0.02, 0.02], [1.7, 1.12, 0.2, 0.2], [-0.6, 1.12, 0.23, 0.23], [-2.2, 1.12, 0.12, 0.12], [-2.7, 1.12, 0.02, 0.02]], () => main, 18, 16); b.box(0.06, 0.3, 1.2, 0, 1.38, -0.2, dark);
+  b.box(0.02, 0.2, 0.2, 0, 2.86, 0.4, 0x2b2f33); b.tube([[0.09, 2.62, -4.25], [0.09, 4.2, -5.95]], 0.01, 0x3a4046, false); b.tube([[-0.09, 2.62, -4.25], [-0.09, 4.2, -5.95]], 0.01, 0x3a4046, false);
   b.add(new THREE.CylinderGeometry(0.5, 0.42, 0.75, 24, 1, true).rotateX(-Math.PI / 2).translate(0, 2, -6.6), 0x2e3032);
   b.add(new THREE.CylinderGeometry(0.47, 0.4, 0.74, 24, 1, true).rotateX(-Math.PI / 2).scale(-1, 1, 1).translate(0, 2, -6.6), 0x17181a);
   b.add(new THREE.CircleGeometry(0.46, 24).rotateY(Math.PI).translate(0, 2, -6.45), 0x0c0d0e);
@@ -282,5 +350,6 @@ export function jet(main: number, dark: number): Airframe {
   f.flame = flame;
   f.probes = [[0, 1.9, 8.2], [4.1, 1.8, -3], [-4.1, 1.8, -3], [0, 4.2, -5.8], [0, 1.2, 0]];
   f.size = 6.5;
+  fitOut(f, [[4.1, 1.8, -3.9], [-4.1, 1.8, -3.9]], [0, 2.86, -1.2], [0, 0.95, 4.3], { text: 'CCS 701', a: [0.475, 4.6], b: [0.61, 3.4], y: 2.02, h: 0.24, ink: '#23292f' });
   return f;
 }

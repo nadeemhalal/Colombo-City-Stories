@@ -193,6 +193,8 @@ export class Interior {
   readonly lifts: Lift[] = [];
   readonly people: Person[] = [];
   readonly doors: { l: THREE.Mesh; r: THREE.Mesh; u: number; d: number; y: number; w: number; open: number; kit: Kit }[] = [];
+  /** whatever else moves: called with the time in seconds while somebody is near */
+  readonly movers: ((t: number) => void)[] = [];
   readonly belts: { mesh: THREE.Object3D; dir: THREE.Vector3; t: number }[] = [];
   lights: Light[] = [];
   /** baked indoor surfaces, clear glass, and parts that stand outdoors in the daylight */

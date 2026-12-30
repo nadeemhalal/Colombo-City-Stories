@@ -1,4 +1,5 @@
 import type { CityData } from '../types';
+import { mapBounds } from '../world/airportSite';
 import { MAP_MPP, type RoadLabel } from './mapRender';
 import { drawPin, landmarkKind, sprite, type MapKind } from './mapIcons';
 
@@ -17,9 +18,11 @@ export class Minimap {
   shops: { x: number; z: number; kind: string }[] = [];
 
   /** the label up for each street: one at a time, and the same one for as long as it is in view */
+  private bounds: CityData['bounds'];
   private shown = new Map<string, RoadLabel>();
 
   constructor(el: HTMLCanvasElement, private map: HTMLCanvasElement, private labels: RoadLabel[], private city: CityData, private visited: Set<string>) {
+    this.bounds = mapBounds(city.bounds);
     el.width = this.size * this.dpr;
     el.height = this.size * this.dpr;
     el.style.width = el.style.height = `${this.size}px`;
@@ -28,7 +31,7 @@ export class Minimap {
 
   draw(px: number, pz: number, camYaw: number, facing: number) {
     const ctx = this.ctx, S = this.size, R = S / 2;
-    const { minX, minZ } = this.city.bounds;
+    const { minX, minZ } = this.bounds;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, S, S);
     ctx.save();

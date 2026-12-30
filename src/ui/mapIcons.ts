@@ -25,7 +25,7 @@ const KINDS = {
   fish: ['Fish markets', '#0d86a3', 'M3 7.500l4.300 3C9 8.300 11.400 7 14 7c3.200 0 5.900 1.900 7.500 5-1.600 3.100-4.300 5-7.500 5-2.600 0-5-1.300-6.700-3.500l-4.300 3 1.300-4.500zM16.800 9.900a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z'],
   fuel: ['Fuel', '#d1481f', 'M5 4.500h9v7h1.200a1.800 1.800 0 0 1 1.800 1.800v3a.7.7 0 0 0 1.400 0v-5.500L16 8.500l1.300-1.300 2.900 2.900v6.200a2.500 2.500 0 0 1-5 0v-3H14V19.500H5zM7 6.500v3.500h5V6.500z'],
   charge: ['Charging points', '#12966f', 'M13.500 3L6 13.300h4.700L9.500 21 18 10.200h-5.200z'],
-  plane: ['Airstrip', '#1d6fb8', 'M12 3c.9 0 1.400 1 1.400 2.300V9.400l7 4.300v2l-7-2.200v3.700l2 1.500V20L12 19l-3.400 1v-1.300l2-1.500v-3.700l-7 2.200v-2l7-4.300V5.300C10.600 4 11.100 3 12 3z'],
+  plane: ['Airports', '#1d6fb8', 'M12 3c.9 0 1.400 1 1.400 2.300V9.400l7 4.300v2l-7-2.200v3.700l2 1.500V20L12 19l-3.400 1v-1.300l2-1.500v-3.700l-7 2.200v-2l7-4.300V5.300C10.600 4 11.100 3 12 3z'],
   heli: ['Helipads', '#6b7683', 'M7 5h2.800v5.600h4.400V5H17v14h-2.800v-5.600H9.800V19H7z'],
   showroom: ['Car showrooms', '#1f1f24', 'M7.600 6h8.800a2 2 0 0 1 1.900 1.400l1.200 3.700a2 2 0 0 1 1 1.700V18h-2.600v-1.800H6.100V18H3.500v-5.200a2 2 0 0 1 1-1.700l1.200-3.700A2 2 0 0 1 7.600 6zM7.800 7.900l-.9 2.900h10.200l-.9-2.900zM6.900 12.600a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zM17.100 12.600a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z'],
   race: ['Race track', '#c1121f', 'M5 3.500h1.800V21H5zM7.600 4.500h11.900v9.500H7.600zM9.600 6.400v1.900h2V6.400zM13.600 6.400v1.900h2V6.400zM11.600 8.300v1.900h2V8.300zM15.600 8.300v1.900h2V8.300zM9.600 10.200v1.900h2v-1.900zM13.600 10.200v1.900h2v-1.900z'],
@@ -82,12 +82,12 @@ const LANDMARKS: Partial<Record<MapKind, string>> = {
   study: 'unicolombo',
   bridge: 'kelanibridge kalyani portbridge',
   train: 'fortstation',
-  plane: 'airfield',
+  plane: 'airfield airport domestic',
   race: 'circuit',
 };
 const kindOf = new Map(Object.entries(LANDMARKS).flatMap(([k, ids]) => ids.split(' ').map((id) => [id, k as MapKind] as const)));
 /** on the map however far out it is zoomed */
-const FIRST = new Set(['lotus', 'redmosque', 'gallefacegreen', 'independencehall', 'airfield', 'kalyani', 'circuit']);
+const FIRST = new Set(['lotus', 'redmosque', 'gallefacegreen', 'independencehall', 'airport', 'domestic', 'airfield', 'kalyani', 'circuit']);
 export const landmarkKind = (id: string): MapKind => kindOf.get(id) ?? 'sight';
 
 // other places the map data knows by name

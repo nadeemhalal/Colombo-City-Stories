@@ -1,5 +1,6 @@
 import type { CityData } from '../types';
 import { ROAD_TYPES } from '../types';
+import { inNorth } from '../world/airportSite';
 
 export interface GNode { x: number; z: number; out: number[] }
 export interface GEdge {
@@ -28,7 +29,7 @@ export interface GraphOptions {
 }
 
 /** past the city limits, a little inside the edge of the map */
-export const beyond = (B: CityData['bounds'], x: number, z: number) => x < B.minX + LIMIT || x > B.maxX - LIMIT || z < B.minZ + LIMIT || z > B.maxZ - LIMIT;
+export const beyond = (B: CityData['bounds'], x: number, z: number) => !inNorth(x, z) && (x < B.minX + LIMIT || x > B.maxX - LIMIT || z < B.minZ + LIMIT || z > B.maxZ - LIMIT);
 export const LIMIT = 14;
 
 /** Directed road graph built from the road polylines. Ways connect where they share a vertex. */
