@@ -13,6 +13,8 @@ export interface LandMask {
   minZ: number;
   /** 255 = land, 0 = water */
   data: Uint8Array;
+  /** the country around it, coarsely */
+  far?: LandMask;
 }
 
 type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -201,10 +203,21 @@ export function buildWalkMask(city: CityData, res: number): LandMask {
   return m;
 }
 
-/** Nearest-cell lookup. Outside the mask, the nearest edge cell is used. */
+/** how far past the map the land is drawn */
+export const AROUND = 12000;
+/** The country round the map, with its real coast and the Kelani, from what the map data has beyond its edges. */
+export function buildFarMask(city: CityData, res: number): LandMask {
+  const B = city.bounds;
+  // (narrow canals would only be blots)
+  const wide = city.water.filter((p) => p.length > 2000);
+  return buildLandMask({ minX: B.minX - 1500, maxX: B.maxX + AROUND, minZ: B.minZ - AROUND - 3000, maxZ: B.maxZ + AROUND }, res, city.coast, wide);
+}
+
+/** Nearest-cell lookup. Outside the mask, the country around it is looked at, or else the nearest edge cell. */
 export function isLand(m: LandMask, x: number, z: number): boolean {
   let c = Math.floor((x - m.minX) / m.res);
   let r = Math.floor((z - m.minZ) / m.res);
+  if (m.far && (c < 0 || r < 0 || c >= m.w || r >= m.h)) return isLand(m.far, x, z);
   if (c < 0) c = 0; else if (c >= m.w) c = m.w - 1;
   if (r < 0) r = 0; else if (r >= m.h) r = m.h - 1;
   return m.data[r * m.w + c] > 127;

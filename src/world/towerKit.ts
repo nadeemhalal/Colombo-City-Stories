@@ -49,7 +49,7 @@ export function box(mb: MeshBuilder, f: Frame, u0: number, u1: number, y0: numbe
  * Four facade walls around a box, with roof and underside in the solid mesh. flare pushes the top edge
  * outwards by that many metres on every side.
  */
-export function wallBox(walls: MeshBuilder, solid: MeshBuilder, f: Frame, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, roof: THREE.Color, under = roof, flare = 0) {
+export function wallBox(walls: MeshBuilder, solid: MeshBuilder, f: Frame, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, roof: THREE.Color, under = roof, flare = 0, open?: { side: number; u0: number; u1: number; y1: number }) {
   const corners = (y: number, e: number): [number, number, number][] => ([[u0 - e, d0 - e], [u1 + e, d0 - e], [u1 + e, d1 + e], [u0 - e, d1 + e]] as const).map(([u, d]) => [px(f, u, d), y, pz(f, u, d)]);
   const lo = corners(y0, 0), hi = corners(y1, flare);
   const n: [number, number][] = [[-f.dx, -f.dz], [f.ux, f.uz], [f.dx, f.dz], [-f.ux, -f.uz]];
@@ -58,7 +58,13 @@ export function wallBox(walls: MeshBuilder, solid: MeshBuilder, f: Frame, u0: nu
   let u = 0;
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
-    face(walls, [lo[i], lo[j], hi[j], hi[i]], [n[i][0] / nl, tilt / nl, n[i][1] / nl], undefined, [u, u + len[i], u + len[i], u]);
+    const N: [number, number, number] = [n[i][0] / nl, tilt / nl, n[i][1] / nl];
+    if (open?.side === i) {
+      // round an opening that starts at the ground, u0 to u1 along the frame's u
+      const s = i === 0 ? 1 : -1, at = (e: number) => (s > 0 ? e - u0 : u1 - e), a = Math.min(at(open.u0), at(open.u1)), b = Math.max(at(open.u0), at(open.u1)), L = len[i];
+      const P = (e: number, y: number): [number, number, number] => [lo[i][0] + ((lo[j][0] - lo[i][0]) * e) / L, y, lo[i][2] + ((lo[j][2] - lo[i][2]) * e) / L];
+      for (const [p, q, y] of [[0, a, y0], [a, b, open.y1], [b, L, y0]]) if (q - p > 0.01 && y1 - y > 0.01) face(walls, [P(p, y), P(q, y), P(q, y1), P(p, y1)], N, undefined, [u + p, u + q, u + q, u + p]);
+    } else face(walls, [lo[i], lo[j], hi[j], hi[i]], N, undefined, [u, u + len[i], u + len[i], u]);
     u += len[i];
   }
   face(solid, hi, [0, 1, 0], roof);

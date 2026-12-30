@@ -1,3 +1,4 @@
+import { SEA_BLUE, around, paintAround } from './mapLand';
 import type { CityData } from '../types';
 import { mapBounds } from '../world/airportSite';
 import { MAP_MPP, type RoadLabel } from './mapRender';
@@ -38,7 +39,7 @@ export class Minimap {
     ctx.beginPath();
     ctx.arc(R, R, R - 2, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#80b0c8';
+    ctx.fillStyle = SEA_BLUE;
     ctx.fillRect(0, 0, S, S);
 
     // keep the same metres-per-pixel on screen whatever resolution the map was drawn at
@@ -47,6 +48,9 @@ export class Minimap {
     ctx.translate(R, R);
     ctx.rotate(camYaw);
     ctx.scale(zm, zm);
+    // (the country round the city, only when some of it is in view)
+    const reach = R / zm;
+    if (mx < reach || mz < reach || mx > this.map.width - reach || mz > this.map.height - reach) { ctx.save(); ctx.scale(1 / MAP_MPP, 1 / MAP_MPP); ctx.translate(-px, -pz); paintAround(ctx, around(this.city)); ctx.restore(); }
     ctx.drawImage(this.map, -mx, -mz);
 
     if (this.route) {

@@ -63,7 +63,7 @@ export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, stren
   const prevSrc = prev.toString();
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    Object.assign(sh.uniforms, lampUniforms);
+    Object.assign(sh.uniforms, lampUniforms, { uLampK: { value: 4.3 * strength } }); // (not written into the shader: materials that differ only in this share one)
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec3 vLampW;`)
@@ -80,7 +80,7 @@ export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, stren
         varying vec3 vLampW;
         uniform sampler2D uLampMap;
         uniform vec4 uLampBounds;
-        uniform float uLampOn;
+        uniform float uLampOn, uLampK;
         uniform vec3 uLampColor;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if (uLampOn > 0.0) {
@@ -97,7 +97,7 @@ export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, stren
           lamp *= 0.55 + 0.45 * max(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0);
           // dark asphalt needs the full boost to read; pale walls and white vehicles get less so they don't glare
           float albedo = dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722));
-          reflectedLight.directDiffuse += material.diffuseColor * lampCol * lamp * uLampOn * ${(4.3 * strength).toFixed(2)} * (1.0 - 0.65 * smoothstep(0.08, 0.7, albedo));
+          reflectedLight.directDiffuse += material.diffuseColor * lampCol * lamp * uLampOn * uLampK * (1.0 - 0.65 * smoothstep(0.08, 0.7, albedo));
         }`);
   };
   mat.customProgramCacheKey = () => (prevKey ? prevKey() : prevSrc) + '|lamp';

@@ -3,7 +3,7 @@ import './style.css';
 import { earlySamples } from './world/earlyShaders';
 import { unpackCity } from './world/cityFile';
 import { fetchTextures } from './world/surfaceTextures';
-import { buildWalkMask, isLand } from './world/landmask';
+import { buildFarMask, buildWalkMask, isLand } from './world/landmask';
 import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
@@ -212,6 +212,7 @@ async function main() {
   await nextFrame();
   const mask = buildWalkMask(city, 2.5);
   closeBorder(mask);
+  mask.far = buildFarMask(city, PHONE ? 40 : 28);
 
   setLoading('Raising the skyline…', 0.25);
   await nextFrame();
@@ -936,8 +937,10 @@ async function main() {
   buildings.update(player.pos.x, player.pos.z, 99);
   if (saved) collision.resolve(player.pos, 0.4, 0);
 
+  /** on land, and not past the edges of what can be walked on */
+  const reachable = (x: number, z: number) => { const q = { x, z }; keepOnMap(q, city.bounds); return q.x === x && q.z === z && isLand(mask, x, z); };
   const travel = (x: number, z: number) => {
-    if (!isLand(mask, x, z)) return;
+    if (!reachable(x, z)) return;
     getOut();
     rides.abandon(); character.seated = false;
     leaveTrain();
@@ -953,7 +956,7 @@ async function main() {
     input.lock();
   };
   bigmap.onTravel = travel;
-  bigmap.land = (x, z) => isLand(mask, x, z);
+  bigmap.land = reachable;
 
   // time of day: start late afternoon; a whole game day lasts 20 real minutes (T for 10x faster)
   const today = new Date();

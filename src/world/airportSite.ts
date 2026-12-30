@@ -55,8 +55,8 @@ export function keepOnMap(p: { x: number; z: number }, B: CityData['bounds']) {
   p.z = Math.min(B.maxZ - 4, Math.max(NORTH.minZ, p.z));
 }
 
-/** the part of the world the maps show */
-export const mapBounds = (B: CityData['bounds']) => ({ ...B, minZ: NORTH.minZ - 60 });
+/** the part of the world the maps show in detail: a little past the edges, where the roads go on */
+export const mapBounds = (B: CityData['bounds']) => ({ ...B, maxX: B.maxX + 750, minZ: NORTH.minZ - 60, maxZ: B.maxZ + 500 });
 
 const within = (q: [number, number], u0: number, u1: number, v0: number, v1: number) => q[0] > u0 && q[0] < u1 && q[1] > v0 && q[1] < v1;
 /** on the paved part of the domestic airport, or close beside it */

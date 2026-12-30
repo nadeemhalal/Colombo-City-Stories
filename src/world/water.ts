@@ -154,7 +154,11 @@ const SURF = /* glsl */ `
   /** x: metres out from the shore (negative on land), y: open to the ocean, z: a pier or bridge */
   vec3 shoreAt(vec2 p) {
     vec3 s = textureLod(uShore, (p - uBox.xy) / uBox.zw, 0.0).xyz;
-    return vec3(s.x * ${REACH}.0 - ${INLAND}.0, s.y, s.z);
+    float sd = s.x * ${REACH}.0 - ${INLAND}.0;
+    // past the edges of the map there is no picture of the shore: the sea and the rivers just go on
+    vec2 o = max(uBox.xy - p, p - uBox.xy - uBox.zw);
+    float out1 = max(o.x, o.y);
+    return vec3(out1 > 0.0 ? max(sd, 1.0) + out1 : sd, s.y, s.z);
   }
   /** place in the train of waves: whole part = which wave, fraction = 0 at its foot, front face first */
   float train(vec2 p, float sd) {

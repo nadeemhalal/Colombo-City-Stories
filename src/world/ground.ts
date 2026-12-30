@@ -5,7 +5,7 @@ import type { CityData } from '../types';
 import { MeshBuilder, ribbon, flatPolygon } from './geom';
 import { layStreets } from './carriageways';
 import type { Decks } from './decks';
-import type { LandMask } from './landmask';
+import { AROUND, type LandMask } from './landmask';
 import { NORTH } from './airportSite';
 import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
@@ -15,7 +15,7 @@ import { ROAD_TYPES, AREA_KINDS } from '../types';
 export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   const { minX, minZ } = mask;
   const W = mask.w * mask.res, H = mask.h * mask.res;
-  const margin = 6000;
+  const margin = AROUND;
   // A grid, not one big sheet: across a triangle kilometres wide the graphics chip places the texture and
   // shadows inexactly, and they shake as the camera moves. The outermost ring of cells is the margin.
   const CELL = 200;
@@ -42,13 +42,24 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
 
-  const mat = surfaceMaterial('dirt', { color: 0x8f8574, roughness: 1, alphaMap: tex, alphaTest: 0.5 });
+  const mat = surfaceMaterial('dirt', { color: 0x8f8574, roughness: 1, alphaMap: tex, alphaTest: 0.5 }), far = mask.far;
+  if (far) {
+    // past the edges of the map, the country around it
+    const t = new THREE.DataTexture(far.data, far.w, far.h, THREE.RedFormat);
+    t.unpackAlignment = 1;
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    aroundUniforms.uFar.value = t;
+    aroundUniforms.uFarBox.value.set(far.minX, far.minZ, far.w * far.res, far.h * far.res);
+  }
   const mesh = new THREE.Mesh(geo, addLampLight(mat, 0.8));
   mesh.receiveShadow = true;
   mesh.name = 'ground';
   void city;
   return mesh;
 }
+
+const aroundUniforms = { uFar: { value: null as THREE.Texture | null }, uFarBox: { value: new THREE.Vector4(0, 0, 1, 1) } };
 
 // Photo textures laid out in world space, plus broad stains and patches in the shader.
 type Surface = 'asphalt' | 'pavement' | 'grass' | 'dirt' | 'footway' | 'paint';
@@ -59,7 +70,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
   const lay = (t: SurfaceTexture, chroma: number) => `surf(tex_${t}, nor_${t}, vRel.xz * vec2(1.0, -1.0), cameraPosition.xz * vec2(1.0, -1.0), gdx, gdy, ${TILE[t].toFixed(1)}, ${chroma.toFixed(2)});`;
   m.onBeforeCompile = (sh) => {
     const samplers = useTextures(sh.uniforms, kind === 'grass' ? ['grass', 'sand'] : kind === 'dirt' ? ['grass', 'sand', 'pavement'] : [main]);
-    if (kind === 'dirt') Object.assign(sh.uniforms, greenUniforms);
+    if (kind === 'dirt') Object.assign(sh.uniforms, greenUniforms, aroundUniforms);
     Object.assign(sh.uniforms, wet);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -69,10 +80,11 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
         vRel = vWorldP - cameraPosition;`);
     sh.fragmentShader = sh.fragmentShader
       // (the land picture has only a red channel; three.js looks at the green one)
-      .replace('#include <alphamap_fragment>', kind === 'dirt' ? 'diffuseColor.a *= texture2D(alphaMap, vAlphaMapUv).r;' : '#include <alphamap_fragment>')
+      .replace('#include <alphamap_fragment>', kind === 'dirt' ? 'vec2 mapUv = abs(vAlphaMapUv - 0.5); diffuseColor.a *= max(mapUv.x, mapUv.y) < 0.5 ? texture2D(alphaMap, vAlphaMapUv).r : texture2D(uFar, (vWorldP.xz - uFarBox.xy) / uFarBox.zw).r;' : '#include <alphamap_fragment>')
       .replace('#include <common>', `#include <common>
         varying vec3 vWorldP; varying vec3 vRel;
         uniform float uWet, uRain, uRainT;
+        ${kind === 'dirt' ? 'uniform sampler2D uFar; uniform vec4 uFarBox;' : ''}
         float gShine = 0.0; vec2 gRing = vec2(0.0); // how mirror-like the water on it is, and the rings of drops falling in
         ${samplers}
         ${SURFACE_GLSL}

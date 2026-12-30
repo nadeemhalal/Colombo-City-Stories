@@ -3,10 +3,11 @@ import { PHONE } from './device';
 import type { CityData, Flat } from '../types';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 import type { LandMask } from '../world/landmask';
+import { SEA_BLUE, around, paintAround } from './mapLand';
 import { mapBounds } from '../world/airportSite';
 import { airportShapes } from '../world/airports';
 
-/** metres per pixel of the pre-rendered map: 2, or coarser for a big map so the canvas stays under ~13 Mpx */
+/** metres per pixel of the pre-rendered map: 2, or coarser for a big map so the canvas stays under ~14 Mpx */
 export let MAP_MPP = 2;
 
 export interface RoadLabel { x: number; z: number; a: number; n: string; major: boolean }
@@ -14,7 +15,7 @@ export interface RoadLabel { x: number; z: number; a: number; n: string; major: 
 /** The whole city on one canvas, used by both the minimap and the full map. It is empty until `paint` has been run through. */
 export function renderCityMap(city: CityData, mask: LandMask) {
   const { minX, minZ, maxX, maxZ } = mapBounds(city.bounds);
-  MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (PHONE ? 6e6 : 13e6)));
+  MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (PHONE ? 6e6 : 14.5e6)));
   const W = Math.ceil((maxX - minX) / MAP_MPP), H = Math.ceil((maxZ - minZ) / MAP_MPP);
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -33,9 +34,9 @@ export function renderCityMap(city: CityData, mask: LandMask) {
     const dots = new Uint32Array(img.data.buffer), [LAND, WATER] = new Uint32Array(new Uint8Array([226, 222, 212, 255, 128, 176, 200, 255]).buffer);
     for (let r = 0, i = 0; r < mh; r++) for (let c = 0, at = r * S * mask.w; c < mw; c++, at += S) dots[i++] = mask.data[at] > 127 ? LAND : WATER;
     mctx.putImageData(img, 0, 0);
-    // past the northern border the land goes on, with the coast where it is there
-    ctx.fillStyle = '#80b0c8'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#e2ded4'; ctx.fillRect((2880 - minX) / MAP_MPP, 0, W, (mask.minZ - minZ) / MAP_MPP + 2);
+    // past the borders the land goes on, with the real coast
+    ctx.fillStyle = SEA_BLUE; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.scale(1 / MAP_MPP, 1 / MAP_MPP); ctx.translate(-minX, -minZ); paintAround(ctx, around(city)); ctx.restore();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(mc, (mask.minX - minX) / MAP_MPP, (mask.minZ - minZ) / MAP_MPP, (mw * S * mask.res) / MAP_MPP, (mh * S * mask.res) / MAP_MPP);
     mc.width = mc.height = 0; // gives its memory back at once
@@ -68,13 +69,19 @@ export function renderCityMap(city: CityData, mask: LandMask) {
     ctx.strokeStyle = '#8fb6c9';
     for (const w of city.waterways) { ctx.lineWidth = w.w / MAP_MPP; ctx.beginPath(); path(w.p, false); ctx.stroke(); }
 
+    const edge = (s: number) => 190 + 90 * Math.sin(s / 310) + 70 * Math.sin(s / 127 + 1.7) + 40 * Math.sin(s / 53);
     ctx.fillStyle = '#c9c1b3';
     ctx.strokeStyle = '#b3aa9a';
     ctx.lineWidth = 0.6;
     // in batches: one path with tens of thousands of outlines is extremely slow to fill and stroke
     for (let i = 0; i < city.buildings.length; i += 400) {
       ctx.beginPath();
-      for (let k = i; k < Math.min(i + 400, city.buildings.length); k++) path(city.buildings[k].p, true);
+      for (let k = i; k < Math.min(i + 400, city.buildings.length); k++) {
+        const p = city.buildings[k].p;
+        // towards the edges they thin out in an uneven line: the real city doesn't stop at a ruler
+        if (p.length && Math.min(city.bounds.maxX - p[0], city.bounds.maxZ - p[1], p[0] > 2900 ? p[1] - city.bounds.minZ : 1e9) < edge(p[0] + p[1] * 1.3) * (0.55 + 0.45 * ((k * 0.618) % 1))) continue;
+        path(p, true);
+      }
       ctx.fill();
       ctx.stroke();
       if (i % 3200 === 0) yield;

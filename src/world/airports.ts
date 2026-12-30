@@ -158,10 +158,10 @@ export class Airports {
         for (const u of [SMALL.in, SMALL.out]) for (const v of [30, 30.8]) grid(yellow, u - 5, u + 5, v - 0.15, v + 0.15, y + 0.003, W);
         grid(slab, SMALL.hall[0] - 6, SMALL.hall[1] + 6, SMALL.hall[3] - 1, SMALL.road - 3, 0.05, C(0xb9b2a4)); grid(slab, SMALL.hall[0] - 4, SMALL.hall[1] + 4, 110, SMALL.hall[2] + 1, 0.05, con);
       }
-      const paint = (c: number, k: number) => lay(surfaceMaterial('paint', { color: c, vertexColors: true, roughness: 0.75 }), k);
+      const paint = (c: number, k: number) => lay(addLampLight(surfaceMaterial('paint', { color: c, vertexColors: true, roughness: 0.75 }), 0.35), k);
       this.put(to, green, surfaceMaterial('grass', { vertexColors: true, roughness: 1 }), false);
       this.put(to, tar, lay(addLampLight(surfaceMaterial('asphalt', { vertexColors: true, roughness: 0.92 })), 1), false);
-      this.put(to, slab, lay(addLampLight(surfaceMaterial('asphalt', { vertexColors: true, roughness: 0.92 })), 2), false);
+      this.put(to, slab, lay(addLampLight(surfaceMaterial('asphalt', { vertexColors: true, roughness: 0.92 }), 0.3), 2), false);
       this.put(to, rubber, lay(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.42, roughness: 1, depthWrite: false }), 3), false);
       this.put(to, white, paint(0xe9e8e2, 4), false); this.put(to, yellow, paint(0xe0a81f, 4), false);
     }
@@ -207,12 +207,13 @@ export class Airports {
     const white = C(0xe9e9e5), grey = C(0xb7b8b4), blue = C(0x2456a6), dark = C(0x33383d), roof = C(0x9fa3a4), con = C(0xaaa89f), glassBlue = C(0x3f7fb0);
     const { back, front, tip, pier } = PLAN, TOP = 10.9;
     // the main block: glass below, a white slab, and the ribbed brown storey; the shell faces outwards only, so that from inside one looks out
-    wallBox(main, S, f, -75.6, 75.6, 0, TOP, back + 0.05, front, roof);
+    // (it is open where the pier joins it, and so is the pier)
+    wallBox(main, S, f, -75.6, 75.6, 0, TOP, back + 0.05, front, roof, roof, 0, { side: 0, u0: -12.95, u1: 12.95, y1: 8.75 });
     for (const [u0, u1, d0, d1] of [[-77, 77, front, front + 1.5], [-77, 77, back - 1.2, back - 0.1], [-77, -75.7, back, front], [75.7, 77, back, front]]) {
       if (d0 === back - 1.2) { box(S, f, -77, -pier - 0.4, 4.7, 5.3, d0, d1, white); box(S, f, pier + 0.4, 77, 4.7, 5.3, d0, d1, white); box(S, f, -77, 77, TOP - 0.5, TOP + 0.5, d0, d1, white); continue; }
       box(S, f, u0, u1, 4.7, 5.3, d0, d1, white); box(S, f, u0, u1, TOP - 0.5, TOP + 0.5, d0, d1, white);
     }
-    for (const q of [1, -1]) { box(S, f, q * 72 - 5.6, q * 72 + 5.6, 0, 12.6, front - 7, front + 2.6, blue); box(S, f, q * 72 - 5.9, q * 72 + 5.9, 12.6, 13.1, front - 7.4, front + 3, white); for (let k = -2; k <= 2; k++) box(S, f, q * 72 + k * 2.2 - 0.06, q * 72 + k * 2.2 + 0.06, 0.4, 12.4, front + 2.6, front + 2.68, C(0x1a417f)); this.solid(f, q * 72 - 5.6, q * 72 + 5.6, front - 0.5, front + 2.6, 12.6); }
+    for (const q of [1, -1]) { /* (outside the hall: before its glass, round its corner and over its roof) */ box(S, f, q * 72 - 5.6, q * 72 + 5.6, 0, 12.6, front + 0.05, front + 2.6, blue); box(S, f, q * 72 - 5.6, q * 72 + 5.6, TOP, 12.6, front - 7, front + 0.05, blue); box(S, f, q > 0 ? 75.65 : -77.6, q > 0 ? 77.6 : -75.65, 0, TOP, front - 7, front + 0.05, blue); box(S, f, q * 72 - 5.9, q * 72 + 5.9, 12.6, 13.1, front - 7.4, front + 3, white); for (let k = -2; k <= 2; k++) box(S, f, q * 72 + k * 2.2 - 0.06, q * 72 + k * 2.2 + 0.06, 0.4, 12.4, front + 2.6, front + 2.68, C(0x1a417f)); this.solid(f, q * 72 - 5.6, q * 72 + 5.6, front - 0.5, front + 2.6, 12.6); }
     // plant on the roof
     for (const [u, d, w, l, h] of [[-50, 445, 12, 6, 2.2], [-22, 462, 9, 9, 1.8], [24, 448, 14, 6, 2.4], [52, 466, 9, 8, 2]]) { box(S, f, u - w / 2, u + w / 2, TOP, TOP + h, d - l / 2, d + l / 2, grey); for (let k = 0; k < 3; k++) box(S, f, u - w / 2 + 1 + k * (w / 3), u - w / 2 + 2.6 + k * (w / 3), TOP + h, TOP + h + 0.35, d - 1, d + 1, dark); }
     this.solid(f, -75.6, 75.6, back, front, TOP);
@@ -229,7 +230,7 @@ export class Airports {
 
     // the pier: a plain ground storey, a glazed one above, and a pitched roof with the blue skylight along its ridge
     const EAVE = 8.7, RIDGE = 11.4;
-    wallBox(side, S, f, -pier, pier, 0, EAVE, tip, back, roof);
+    wallBox(side, S, f, -pier, pier, 0, EAVE, tip, back, roof, roof, 0, { side: 2, u0: -pier, u1: pier, y1: EAVE });
     for (const q of [1, -1]) box(S, f, q > 0 ? pier : -pier - 0.7, q > 0 ? pier + 0.7 : -pier, EAVE - 0.35, EAVE + 0.15, tip - 0.7, back - 0.1, white);
     box(S, f, -pier - 0.7, pier + 0.7, EAVE - 0.35, EAVE + 0.15, tip - 0.7, tip, white);
     const V = (u: number, y: number, d: number): [number, number, number] => [px(f, u, d), y, pz(f, u, d)];
@@ -356,7 +357,7 @@ export class Airports {
       for (let k = 0; k < carts; k++) { const o = -3.4 - k * 3.4; box(S, f, o - 1.3, o + 1.3, 0.5, 0.68, -0.8, 0.8, C(0x7b8388)); box(S, f, o + 1.2, o + 1.9, 0.52, 0.6, -0.05, 0.05, C(0x3a3e41)); wheels(f, [[o + 0.9, 0.7], [o + 0.9, -0.7], [o - 0.9, 0.7], [o - 0.9, -0.7]], 0.25); for (let i = 0; i < 7; i++) { const a = o - 1.1 + (i % 4) * 0.58, b = i > 3 ? 0.42 : -0.42; box(S, f, a, a + 0.5, 0.68, 0.98 + ((i * 7) % 5) * 0.08, b - 0.33, b + 0.33, C([0x2b3f63, 0x7a2430, 0x33383d, 0x4d6b4a, 0x8a6a3a, 0x1f1f22][(i + k * 2) % 6])); } }
       this.solid(f, -1.6 - carts * 3.4, 1.5, -0.9, 0.9, 1.6);
     };
-    tug(M + 34, 306, 0.4 + head(BIA, 0, 1), 3); tug(M - 36, 372, head(BIA, 0, -1), 2); tug(M - 60, 440, head(BIA, 1, 0), 3); tug(452, 300, head(BIA, 1, 0.2), 2);
+    tug(M + 34, 306, 0.4 + head(BIA, 0, 1), 3); tug(M - 36, 372, head(BIA, 0, -1), 2); tug(M - 60, 424.5, head(BIA, 1, 0), 3); tug(452, 300, head(BIA, 1, 0.2), 2);
     const lorry = (u: number, v: number, h: number, col: number, round: boolean) => {
       const f = at4(u, v, h); box(S, f, -4.4, 4.2, 0.6, 0.95, -1.1, 1.1, C(0x3b4044)); box(S, f, 2.5, 4.3, 0.7, 2.6, -1.15, 1.15, C(0xf1f1ee)); box(S, f, 3.4, 4.34, 1.6, 2.4, -1.05, 1.05, C(0x1d262c)); wheels(f, [[3.3, 1.05], [3.3, -1.05], [-1.6, 1.05], [-1.6, -1.05], [-3, 1.05], [-3, -1.05]], 0.48);
       if (round) { const t = new THREE.CapsuleGeometry(1.1, 4.4, 6, 18).rotateZ(Math.PI / 2).rotateY(Math.atan2(-f.uz, f.ux)).translate(px(f, -1.2, 0), 2.1, pz(f, -1.2, 0)); bits.push(dye(t, col)); } else box(S, f, -4.4, 2.2, 1, 3.5, -1.2, 1.2, C(col));

@@ -1,3 +1,4 @@
+import { SEA_BLUE, around, paintAround } from './mapLand';
 import type { CityData } from '../types';
 import { PHONE } from './device';
 import { MAP_MPP } from './mapRender';
@@ -191,8 +192,11 @@ export class BigMap {
     this.el.width = w * dpr; this.el.height = h * dpr;
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#80b0c8';
+    ctx.fillStyle = SEA_BLUE;
     ctx.fillRect(0, 0, w, h);
+    // the country round the city
+    const k = this.scale / MAP_MPP;
+    ctx.save(); ctx.translate(w / 2 - this.cx * this.scale, h / 2 - this.cz * this.scale); ctx.scale(k, k); ctx.translate(-this.bounds.minX, -this.bounds.minZ); paintAround(ctx, around(this.city)); ctx.restore();
     const toScreen = (x: number, z: number) => [
       w / 2 + ((x - this.bounds.minX) / MAP_MPP - this.cx) * this.scale,
       h / 2 + ((z - this.bounds.minZ) / MAP_MPP - this.cz) * this.scale,

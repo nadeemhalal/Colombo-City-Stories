@@ -48,11 +48,13 @@ export function showFlights(big: boolean, b: { out: BoardRow[]; in: BoardRow[] }
       g.font = '400 19px "Segoe UI", Arial, sans-serif'; g.fillText(r.airline, 385, y, 145);
       g.fillStyle = TONE[r.status] ?? '#cfe0f5'; g.fillText(r.status, 610, y, 145);
     });
+    if (!rows.length) { g.fillStyle = '#8fa9cc'; g.font = '400 23px "Segoe UI", Arial, sans-serif'; g.fillText('No flights just now', 60, 116); }
     s.t.needsUpdate = true;
   }
 }
 /** a screen facing -d, twice as wide as it is high */
-function board(k: Kit, key: string, u: number, y: number, d: number, w: number) {
+function board(k: Kit, key: string, u: number, y: number, d: number, w: number, both = false) {
+  if (both) board(k.sub(u, d + 0.16, 2), key, 0, y, 0, w); // (a second screen on its back)
   const h = w / 2, m = screen(key).m, p = [k.P(u + w / 2, y, d), k.P(u - w / 2, y, d), k.P(u - w / 2, y + h, d), k.P(u + w / 2, y + h, d)].flat(), g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
   const q = new THREE.Mesh(g, m);
@@ -85,7 +87,7 @@ function island(k: Kit, u: number, d: number, n: number, letter: string, left: s
   const L = n * 2.3, s = k.sub(u, d);
   s.box(-0.5, 0.5, Y, Y + 0.42, 0, L, hex(0x6f7579)); s.deco(-0.42, 0.42, Y + 0.42, Y + 0.45, 0.1, L - 0.1, PALETTE.BLACK);
   for (let i = 0, c = 0; i < L / 1.5; i++, c++) if (c % 3 !== 1) s.deco(-0.3, 0.26, Y + 0.45, Y + 0.95 + (i % 3) * 0.08, 0.5 + i * 1.45, 1.2 + i * 1.45, hex([0x2b3f63, 0x7a2430, 0x33383d, 0x4d6b4a, 0x8a6a3a][i % 5]));
-  s.box(-0.09, 0.09, Y, Y + 4.4, -0.7, -0.5, GREY); s.box(-0.9, 0.9, Y + 3.4, Y + 4.9, -0.75, -0.45, hex(0xf2c230)); s.text(letter, -0.8, 0.8, Y + 3.5, Y + 4.8, -0.77, INK, YELLOW); s.textFlip(letter, -0.8, 0.8, Y + 3.5, Y + 4.8, -0.43, INK, YELLOW);
+  s.box(-0.09, 0.09, Y, Y + 4.4, -0.7, -0.5, GREY); s.box(-0.9, 0.9, Y + 3.4, Y + 4.9, -0.75, -0.45, hex(0xf2c230)); s.text(letter, -0.8, 0.8, Y + 3.5, Y + 4.8, -0.77, INK); s.textFlip(letter, -0.8, 0.8, Y + 3.5, Y + 4.8, -0.43, INK);
   for (const q of [1, -1]) {
     const name = q > 0 ? left : right;
     for (let i = 0; i < n; i++) {
@@ -166,7 +168,7 @@ function hall(k: Kit) {
   for (const u of doors) k.sub(u, 0).entrance('', 5, 3.2, 1.0, Y, { canopy: false, frame: hex(0xe6e7e5), apron: 1.6 });
   for (const [u, t] of [[37, 'DEPARTURES'], [-37, 'ARRIVALS']] as const) k.text(t, u - 8, u + 8, Y + 4.75, Y + 5.4, 1.5 - 1.75, '#ffffff', NAVY);
   k.sub(-W, D / 2, 1).box(-D / 2, D / 2, Y, H, -0.02, 0.2, WALL); k.sub(W, D / 2, 3).box(-D / 2, D / 2, Y, H, -0.02, 0.2, WALL);
-  for (const [a, b] of [[-W, -13], [13, W]]) k.box(a, b, Y, H, D - 0.05, D + 0.15, WALL, { sub: 4 });
+  for (const [a, b] of [[-W, -13], [13, W]]) k.box(a, b, Y, H, D - 0.2, D, WALL, { sub: 4 });
   // between the halls: a wall with a wide opening near the doors
   k.box(-0.15, 0.15, Y, H, 0.4, 5, WALL); k.box(-0.15, 0.15, Y, H, 13, 44.1, WALL); k.box(-0.15, 0.15, Y + 3.4, H, 5, 13, WALL);
   // the two sides of the inner wall, open for security and for the customs channel
@@ -184,8 +186,10 @@ function hall(k: Kit) {
   advert(k.sub(0.15, 33, 1), 0, 9, 1.6, 4.4, 'LOTUS TOWER', 'see Colombo from above', 0x5a2f7a, 0xc04a8a); advert(k.sub(-0.15, 33, 3), 0, 9, 1.6, 4.4, 'AYUBOWAN', 'may you live long', 0xb4532f, 0xe0a81f);
 
   // ----- departures
-  k.text('CHECK-IN', 27, 45, 4.35, 5.5, S - 0.17, '#ffffff', NAVY); k.text('SECURITY · GATES 6 – 12', 29, 43, 3.72, 4.25, S - 0.17, INK, YELLOW);
-  board(k, 'big-out', 19, 3.1, S - 0.2, 9.4); board(k, 'big-out', 54, 3.1, S - 0.2, 9.4);
+  // (the signs hang on the front of the columns, where nothing stands before them)
+  const F = 23.2;
+  k.deco(28.5, 42.5, 4.4, 5.7, F + 0.02, F + 0.16, hex(0x14284a)); k.text('CHECK-IN', 29, 42, 4.5, 5.6, F, '#ffffff'); k.deco(28.5, 42.5, 3.7, 4.38, F + 0.02, F + 0.16, hex(0xf2c230)); k.text('SECURITY · GATES 6 – 12', 29, 42, 3.76, 4.32, F, INK);
+  board(k, 'big-out', 21, 3.2, F, 9.4); board(k, 'big-out', 50, 3.2, F, 9.4);
   island(k, 14, 9.5, 5, 'A', 'SriLankan', 'SriLankan'); island(k, 28, 9.5, 5, 'B', 'Taprobane', 'SriLankan'); island(k, 43.5, 9.5, 5, 'C', 'Merlion', 'Gulf Pearl'); island(k, 58, 9.5, 5, 'D', 'Kokis Air', 'Everpeak');
   for (const [u, n] of [[8, 5], [68, 5], [71.5, 5]]) bench(k, u, Y, 6, 1, n);
   for (const u of [18, 32, 43, 56, 66]) k.plant(u, Y, 1.4, 2.3);
@@ -204,25 +208,30 @@ function hall(k: Kit) {
   const duty = ['Ceylon Duty Free', 'Gem & Tide', 'Leaf & Lotus Tea', 'Cinnamon & Co', 'Paper Boat Books'];
   duty.forEach((n, i) => k.sub(20 + i * 11.6, 46).shop(11, 9.6, Y, 4.1, n.toUpperCase(), [1, 0, 1, 2, 1][i], [BLUE, hex(0x6b2f5a), hex(0x2f6a4a), hex(0x8a4a2c), hex(0x2f5a66)][i]));
   for (const u of [22, 32, 44, 56]) { bench(k, u, Y, 39.4, 0, 5); bench(k, u, Y, 40, 2, 5); }
-  board(k, 'big-out', 68, 1.9, S + 0.2 + 18.6, 4); k.box(65.8, 70.2, Y, 1.75, 44.86, 45.0, WALL);
+  board(k, 'big-out', 68, 1.9, S + 0.2 + 18.6, 4, true); k.box(65.8, 70.2, Y, 1.75, 44.86, 45.0, WALL);
   for (const [u, d, a, b] of [[16, 34, 60, 34.6], [24, 43.4, 50, 43], [66, 36, 40, 36.4]]) k.person(u, Y, d, 0, 1, [a, b]);
-  shrine(k, 9.7, 44); k.text('↑  GATES 6 – 12', 2.2, 7.4, 6.2, 6.9, 43.98, INK, YELLOW); k.box(2, 7.6, 6.1, 7, 44, 44.12, hex(0xf2c230)); for (const u of [2.1, 7.4]) k.deco(u, u + 0.1, 7, H, 44, 44.1, PALETTE.METAL);
+  shrine(k, 9.7, 44); // (over the heads of those stepping off the escalator)
+  for (const [q, there, back] of [[1, '↑  GATES 6 – 12', '↓  CHECK-IN'], [-1, '↑  GATES 6 – 12', '↓  BAGGAGE CLAIM · EXIT']] as const) {
+    const s = k.sub(q * 5, 44);
+    s.deco(-2.7, 2.7, 7.66, 8.38, 0, 0.1, hex(0xf2c230)); s.text(there, -2.5, 2.5, 7.74, 8.3, -0.02, INK); s.textFlip(back, -2.5, 2.5, 7.74, 8.3, 0.12, INK);
+    for (const u of [-2.4, 2.3]) s.deco(u, u + 0.08, 8.38, H, 0.01, 0.09, PALETTE.METAL);
+  }
 
   // ----- up and down
   for (const u of [5, -5]) moving(k, u, 35.8, 0, Y, UP);
   k.floor(-13, 13, 44, D, UP, STONE, { tile: 1.2 });
   for (const [a, b] of [[-12.9, -6.85], [-3.15, 3.15], [6.85, 12.9]]) k.rail(a, 44.05, b, 44.05, UP);
-  k.plant(0, UP, 45, 2.2); board(k, 'big-out', 0, UP + 1.9, D - 0.06 - 5, 4.4); for (const u of [-1.6, 1.5]) k.deco(u, u + 0.1, UP + 4.1, H, D - 5, D - 4.9, PALETTE.METAL);
+  k.plant(0, UP, 45, 2.2); board(k, 'big-out', 0, UP + 1.9, D - 0.06 - 5, 3.8, true); for (const u of [-1.6, 1.5]) k.deco(u, u + 0.1, UP + 3.8, H, D - 5, D - 4.9, PALETTE.METAL);
 
   // ----- arrivals
   carousel(k, -24, 41, 12, '1', 'SriLankan'); carousel(k, -40, 41, 12, '2', 'Gulf Pearl'); carousel(k, -56, 41, 12, '3', 'Kokis Air');
-  k.sub(-70, 55.7).text('BAGGAGE CLAIM', -4, 4, 2.6, 3.4, -0.1, '#ffffff', NAVY); k.text('←  BAGGAGE CLAIM', -12, -0.4, 3.3, 3.9, 43.9, INK, YELLOW);
-  for (const u of [-68, -70.4, -72.8]) for (let i = 0; i < 5; i++) { k.deco(u - 0.3, u + 0.3, Y + 0.3, Y + 0.36, 30 + i * 0.5, 30.4 + i * 0.5, PALETTE.METAL); k.deco(u - 0.3, u + 0.3, Y + 0.95, Y + 1, 30.4 + i * 0.5, 30.44 + i * 0.5, BLUE); }
+  k.sub(-70, 55.7).text('BAGGAGE CLAIM', -4, 4, 2.6, 3.4, -0.1, '#ffffff', NAVY); k.text('←  BAGGAGE CLAIM', -12.7, -7.1, 2.5, 3.0, 43.96, INK, YELLOW);
+  for (const u of [-68, -70.4, -72.8]) for (let i = 0; i < 5; i++) { k.deco(u - 0.3, u + 0.3, Y + 0.3, Y + 0.36, 30 + i * 0.5, 30.4 + i * 0.5, PALETTE.METAL); k.deco(u - 0.3, u + 0.3, Y + 0.95, Y + 1, 30.4 + i * 0.5, 30.44 + i * 0.5, BLUE); for (const e of [-0.28, 0.24]) { k.deco(u + e, u + e + 0.04, Y + 0.12, Y + 0.96, 30.4 + i * 0.5, 30.44 + i * 0.5, PALETTE.METAL); k.deco(u + e, u + e + 0.05, Y, Y + 0.14, 30.32 + i * 0.5, 30.46 + i * 0.5, PALETTE.BLACK); } }
   k.col(-73.2, -67.6, Y, Y + 1, 29.9, 32.6);
   k.sub(-40, S + 0.12, 2).text('EXIT · NOTHING TO DECLARE', -6, 6, 3.62, 4.2, -0.02, '#ffffff', '#1f7a45');
   for (const u of [-46.4, -34.6]) { k.box(u - 0.4, u + 0.4, Y, Y + 0.95, S + 1.6, S + 4, hex(0x4c6f5a)); k.person(u + (u < -40 ? -0.9 : 0.9), Y, S + 2.8, u < -40 ? 1 : -1, 0); }
-  board(k, 'big-in', -20, 3.1, S - 0.2, 9.4); board(k, 'big-in', -60, 3.1, S - 0.2, 9.4);
-  k.text('AYUBOWAN · WELCOME TO SRI LANKA', -50, -30, 4.2, 5.3, S - 0.17, '#f7e6b0', '#7a2430');
+  board(k, 'big-in', -21, 3.4, F, 9.4); board(k, 'big-in', -64.5, 3.4, F, 9.4);
+  k.deco(-51, -30, 4.2, 5.5, F + 0.02, F + 0.16, hex(0x7a2430)); k.text('AYUBOWAN · WELCOME TO SRI LANKA', -50.5, -30.5, 4.35, 5.35, F, '#f7e6b0');
   // the rail where people wait, with names on boards
   k.rail(-47, 17.5, -33, 17.5, Y); k.rail(-47, 17.5, -47, 24.5, Y); k.rail(-33, 17.5, -33, 24.5, Y);
   ['MR SILVA', 'ISLAND TOURS', 'FAMILY PERERA', 'GRAND HOTEL', 'DR KHAN'].forEach((n, i) => { const u = -45.6 + i * 2.8; k.person(u, Y, 16.7, 0, 1); const s = k.sub(u, 17.1, 2); s.deco(-0.42, 0.42, Y + 1.0, Y + 1.42, -0.02, 0.02, PALETTE.WHITE); s.text(n, -0.4, 0.4, Y + 1.06, Y + 1.36, -0.04, '#1c1c1c'); });
@@ -255,8 +264,9 @@ function pier(k: Kit) {
   }
   // both ends
   const end = k.sub(0, D, 0);
-  end.window(-W, W, UP + 0.1, TOP, 0, 3.2); end.deco(-W, W, TOP, RIDGE + 0.2, 0, 0.1, PALETTE.WHITE);
-  k.deco(-W, W, 8.6, RIDGE + 0.3, -0.15, -0.05, PALETTE.WHITE);
+  end.window(-W, W, UP + 0.1, TOP, 0, 3.2); // (the gable in slices under the slope of the roof)
+  for (const q of [1, -1]) for (let i = 0; i < 10; i++) { const a = (W * i) / 10, b = (W * (i + 1)) / 10, top = RIDGE + 0.05 - Math.max(0, a - 2) * 0.173; end.deco(q > 0 ? a : -b, q > 0 ? b : -a, TOP, top, 0, 0.1, PALETTE.WHITE); }
+  k.deco(-W, W, 8.6, RIDGE + 0.3, -0.15, 0, PALETTE.WHITE);
   // the gates
   for (const g of PLAN.gates) {
     const kind = g.wide ? 'wide' : 'narrow', p = gateSpot(g.n, kind), o = doorOf(kind), [, dv] = uv(BIA, p.x + Math.sin(p.h) * o[2] + Math.cos(p.h) * (o[0] + 1.5), p.z + Math.cos(p.h) * o[2] - Math.sin(p.h) * (o[0] + 1.5));
@@ -265,7 +275,7 @@ function pier(k: Kit) {
     s.text(`GATE ${g.n}`, -1.8, 1.8, UP + 2.45, UP + 3.0, -0.24, INK, YELLOW);
     // the number again on a board across the walkway
     s.deco(-0.75, 0.75, UP + 2.55, UP + 3.35, -6.1, -6, hex(0xf2c230)); for (const e of [-0.7, 0.66]) s.deco(e, e + 0.04, UP + 3.35, UP + 5, -6.07, -6.03, PALETTE.METAL);
-    s.text(String(g.n), -0.7, 0.7, UP + 2.6, UP + 3.3, -6.12, INK, YELLOW); s.textFlip(String(g.n), -0.7, 0.7, UP + 2.6, UP + 3.3, -5.98, INK, YELLOW);
+    s.text(String(g.n), -0.7, 0.7, UP + 2.6, UP + 3.3, -6.12, INK); s.textFlip(String(g.n), -0.7, 0.7, UP + 2.6, UP + 3.3, -5.98, INK);
     s.box(2.6, 4.6, UP, UP + 1.05, -2.1, -1.5, BLUE); s.deco(2.55, 4.65, UP + 1.05, UP + 1.1, -2.16, -1.44, PALETTE.WHITE); s.deco(3.2, 3.7, UP + 1.1, UP + 1.45, -1.8, -1.76, PALETTE.BLACK); s.person(3.6, UP, -0.9, 0, -1);
     s.deco(-3.9, -2.2, UP + 1.5, UP + 2.4, -0.2, -0.14, hex(0x14284a)); s.text('BOARDING CLOSED', -3.85, -2.25, UP + 1.72, UP + 2.16, -0.22, '#ff9a80');
     s.box(-1.7, -1.6, UP, UP + 0.95, -1.7, -1.6, PALETTE.METAL, { sub: 6 }); s.box(1.6, 1.7, UP, UP + 0.95, -1.7, -1.6, PALETTE.METAL, { sub: 6 }); s.deco(-1.6, 1.6, UP + 0.84, UP + 0.9, -1.67, -1.63, RED); s.col(-1.6, 1.6, UP, UP + 1, -1.7, -1.6);
@@ -280,7 +290,7 @@ function pier(k: Kit) {
     s.deco(-1.8, 1.8, UP + 2.7, UP + 3.3, -2.3, 2.3, hex(col)); for (const a of [-1.6, 1.5]) for (const b of [-2.1, 2]) s.deco(a, a + 0.1, UP + 1.1, UP + 2.7, b, b + 0.1, PALETTE.METAL);
     for (const f of [s, s.sub(0, 0, 2)]) f.text(name, -1.7, 1.7, UP + 2.76, UP + 3.24, -2.32, '#ffe9b8');
     s.person(0, UP, 2.9, 0, 1); s.person(-2.4, UP, -1, 1, 0);
-    board(k, 'big-out', 0, UP + 1.9, d - 14, 3.2); k.deco(-1.6, -1.5, UP, UP + 1.9, d - 13.95, d - 13.85, PALETTE.METAL); k.deco(1.5, 1.6, UP, UP + 1.9, d - 13.95, d - 13.85, PALETTE.METAL); k.col(-1.7, 1.7, UP, UP + 3.6, d - 14.02, d - 13.8);
+    board(k, 'big-out', 0, UP + 1.9, d - 14, 3.2, true); k.deco(-1.6, -1.5, UP, UP + 1.9, d - 13.95, d - 13.85, PALETTE.METAL); k.deco(1.5, 1.6, UP, UP + 1.9, d - 13.95, d - 13.85, PALETTE.METAL); k.col(-1.7, 1.7, UP, UP + 3.6, d - 14.02, d - 13.8);
   }
   for (const [u, d, a, b] of [[-3.2, 6, -3.4, 92], [3.4, 120, 3.2, 20], [-3, 178, -3.4, 110], [2.8, 60, 3.6, 170]]) k.person(u, UP, d, 0, 1, [a, b]);
   for (const d of [30, 100, 172]) for (const u of [-4.6, 4.6]) k.plant(u, UP, d, 2);
@@ -288,7 +298,7 @@ function pier(k: Kit) {
   // down to the apron
   moving(k, 0, 192.45, 2, Y, UP);
   k.rail(-1.8, 184.3, -1.8, 192.4, UP); k.rail(1.8, 184.3, 1.8, 192.4, UP); k.rail(-1.8, 192.5, 1.8, 192.5, UP);
-  k.sub(0, 183.9).text('APRON  ↓', -1.6, 1.6, UP + 2.3, UP + 2.85, 0, INK, YELLOW); for (const u of [-1.65, 1.6]) k.deco(u, u + 0.06, UP, UP + 2.9, 183.92, 183.98, PALETTE.METAL);
+  k.deco(-1.65, 1.65, UP + 2.4, UP + 3.05, 183.9, 184, hex(0xf2c230)); k.text('APRON  ↓', -1.5, 1.5, UP + 2.46, UP + 2.99, 183.88, INK); k.textFlip('↑  HALL', -1.5, 1.5, UP + 2.46, UP + 2.99, 184.02, INK); for (const u of [-1.71, 1.65]) k.deco(u, u + 0.06, UP, UP + 3.05, 183.92, 183.98, PALETTE.METAL);
   k.floor(-6.5, 6.5, 180.2, D, Y, hex(0xb9b6ae), { tile: 0.6 }); k.ceilingLights(-5.5, -2.5, 182, D - 1, UP - 0.5, Y, 5, 0.8); k.ceilingLights(2.5, 5.5, 182, D - 1, UP - 0.5, Y, 5, 0.8);
   for (const q of [1, -1]) k.sub(q * 6.5, 190, q > 0 ? 3 : 1).box(-10, 10, Y, UP - 0.4, -0.02, 0.2, WALL);
   k.box(-6.5, 6.5, Y, UP - 0.4, 180, 180.2, WALL); k.box(-6.5, -2.12, Y, UP - 0.4, D - 0.2, D + 0.02, WALL); k.box(2.12, 6.5, Y, UP - 0.4, D - 0.2, D + 0.02, WALL); k.box(-2.12, 2.12, Y + 3, UP - 0.4, D - 0.2, D + 0.02, WALL);
