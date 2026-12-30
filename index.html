@@ -44,15 +44,15 @@
         <img class="logo" src="%BASE_URL%loading/logo.webp" width="1200" height="517" alt="" />
         <div class="title" id="start-title">Colombo City Stories</div>
         <div class="sub" id="start-sub">You are Midan Dias. You start at your mother’s house in Maradana. <span class="k">Press any key to play.</span><span class="t">Tap to play.</span></div>
+        <div id="start-next"></div>
+        <button id="skip-guide" type="button" hidden>Skip the guide and open everything</button>
         <div class="fingers">Left thumb runs and steers: push gently to walk. Drag anywhere else to look. Two fingers zoom. Buttons on the right change with what you are doing, and ☰ has everything else. View sees through his eyes; in a vehicle, Tilt lets you steer by turning the phone.</div>
         <div id="settings"></div>
         <div id="attrib">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
         <div class="keys">
-          <span><b>WASD</b> run</span><span><b>Mouse</b> look</span><span><b>Shift</b> walk</span>
-          <span><b>Space</b> jump / climb</span><span><b>P</b> phone</span><span><b>M</b> map &amp; fast travel</span>
-          <span><b>Wheel</b> zoom</span><span><b>T</b> fast time</span><span><b>[ ]</b> &plusmn;1 hour</span>
-          <span><b>Enter</b> talk, get in / out, take a vehicle, jump off</span><span><b>V</b> call a tuk-tuk, wait for a bus</span><span><b>Q</b> horn</span><span><b>Space / C</b> fly up / down</span><span><b>1-9</b> lift floors</span><span><b>N</b> mute</span>
-          <span><b>O</b> change outfit</span><span><b>G</b> graphics quality</span><span><b>R</b> back home</span><span><b>Y</b> first person</span><span><b>H</b> help</span><span><b>F</b> punch</span><span><b>K</b> jobs</span><span><b>B</b> fish</span><span><b>J</b> bus route, or skip a taxi fare (hold: jobs on / off)</span><span><b>Arrows</b> look</span><span><b>Z</b> auto-run</span><span><b>Esc</b> pause</span>
+          <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump, brake</span>
+          <span><b>Enter</b> talk, get in / out</span><span><b>P</b> phone</span><span><b>M</b> map</span>
+          <span><b>K</b> jobs</span><span><b>H</b> all controls</span><span><b>Esc</b> pause</span>
         </div>
       </div>
     </div>
@@ -63,11 +63,12 @@
       <div id="banner"></div>
       <div id="job"><div id="job-title"></div><div id="job-info"></div><div id="job-bar"><i></i></div></div>
       <div id="job-toast"></div>
+      <div id="tip" role="status"><b id="tip-title"></b><span id="tip-text"></span></div>
       <div id="card"><div id="card-title"></div><div id="card-info"></div></div>
       <canvas id="minimap"></canvas>
       <div id="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><b>✚</b><i><u></u></i></div>
       <div id="bars"></div>
-      <div id="mousehint"><b>Click</b> the screen to capture the mouse, so turning doesn't stop at the screen edge</div>
+      <div id="mousehint"><b>Click</b> the screen to look around with the mouse</div>
       <div id="phone-note" role="status"></div>
       <div id="prompt"><b>Enter</b> Get on the tuk-tuk</div>
       <div id="lift"></div>
@@ -78,8 +79,21 @@
       <div id="speed"><span id="speed-val">0</span><small>km/h</small><small id="gear"></small><div class="drive-keys" id="drive-keys">W/S throttle · A/D steer · Space brake · Q horn · E get out</div><div id="gauges"><span id="g-fuel"><b>Fuel</b><i><u></u></i></span><span id="g-body"><b>Condition</b><i><u></u></i></span></div></div>
       <div id="air"><b>Air</b><i><u></u></i></div>
       <div id="help">
-        WASD run · Shift walk · Z auto-run (S stops) · Mouse or arrows look · F or click punch · Space jump (hold into a low wall to climb) ·
-        P your phone (calls, messages, camera, Facebook, TikTok, story) · Enter talk to someone, get in/out of any vehicle or board a stopped train · V calls a tuk-tuk to take you somewhere; at a bus stop it lets you wait for a bus · Enter while moving: jump off (it hurts less when you are slow) · L the stories you have heard · Q horn · Driving: B at a filling station (the pump on the map) or charge point (the lightning bolt) to fill up, charge or repair, B anywhere else to find the nearest one · Races: the chequered flag on the map, in Port City; B at the pits with your own vehicle, or Enter on foot to borrow one · Flying: Space up, C down, W/S speed, A/D turn, Shift afterburner in the jet (helipads are the blue H on the map, planes and jets wait at the Port City airstrip) · Boats: the boat signs on the map, W/S engine, A/D steer, Space stop, Enter to go ashore or swim · Swimming: go into the water, Shift to swim slowly, hold C to dive and Space to come up (watch your air) · Jobs: K lists them. Fishing: get a permit in Maligawatta, press B by the water, Space to strike, hold Space to reel and let go before the line snaps, then sell at a supermarket, meat shop or fish market · Bus: J picks a route, stop in the blue beam at each stop · Train: board any car as a passenger, or the front one to drive it · In a lift press the floor's number · J skip a taxi fare, hold J to turn taxi jobs on or off (drive a tuk-tuk and stop next to someone waving) · N mute · M map (click to fast travel) · T fast time · [ ] change hour · O change outfit · G graphics quality · R respawn · Esc pause
+        <h3>How to play <span class="k">Press H to close</span><span class="t">Tap to close</span></h3>
+        <div class="cols keyed">
+          <section><h4>On foot</h4><p><b>WASD</b> run</p><p><b>Shift</b> walk</p><p><b>Mouse</b> look (or arrow keys)</p><p><b>Space</b> jump, or climb a low wall</p><p><b>Enter</b> talk, get in, open, board</p><p><b>V</b> call a tuk-tuk, wait for a bus</p><p><b>F</b> punch</p><p><b>Z</b> run by itself</p></section>
+          <section><h4>Driving</h4><p><b>W S</b> go and slow down</p><p><b>A D</b> steer</p><p><b>Space</b> brake</p><p><b>Q</b> horn</p><p><b>B</b> fuel and repairs</p><p><b>Enter</b> get out (jump out at speed)</p><p><b>J</b> skip a passenger; hold it to stop taxi jobs</p></section>
+          <section><h4>Phone, map and jobs</h4><p><b>P</b> phone: messages, camera, your story</p><p><b>M</b> map: set a marker or travel</p><p><b>K</b> jobs</p><p><b>L</b> stories you have heard</p></section>
+          <section><h4>Flying</h4><p><b>Space C</b> up and down</p><p><b>W S</b> speed</p><p><b>A D</b> turn</p><p><b>Shift</b> afterburner in the jet</p></section>
+          <section><h4>On and in the water</h4><p><b>W S</b> boat engine</p><p><b>A D</b> steer</p><p><b>Space</b> stop the boat, or swim up</p><p><b>C</b> dive</p><p><b>B</b> fish from the shore or a boat</p></section>
+          <section><h4>Buses, trains and lifts</h4><p><b>J</b> pick a bus route</p><p><b>Enter</b> board a stopped train; use the front car to drive it</p><p><b>1-9</b> lift floors, and answers</p></section>
+          <section><h4>Settings</h4><p><b>Esc</b> pause, sound, text size</p><p><b>Y</b> see through his eyes</p><p><b>Wheel</b> camera distance</p><p><b>O</b> change outfit</p><p><b>G</b> graphics high or low</p><p><b>N</b> sound on or off</p><p><b>T</b> time runs faster</p><p><b>[ ]</b> an hour back or on</p><p><b>R</b> back home</p></section>
+        </div>
+        <div class="cols touched">
+          <section><h4>Moving</h4><p><b>Left thumb</b> walk, run and steer</p><p><b>Drag</b> anywhere else to look round</p><p><b>Two fingers</b> camera closer or further</p><p><b>Yellow button</b> talk, get in, get out</p></section>
+          <section><h4>Buttons</h4><p><b>Right side</b> change with what you are doing</p><p><b>📱</b> messages, camera, your story</p><p><b>Small map</b> tap it for the big map</p><p><b>☰</b> jobs, pause and the rest</p></section>
+          <section><h4>Driving</h4><p><b>Stick up</b> go</p><p><b>Brake</b> stop, then hold to back up</p><p><b>Fuel</b> fill up and repair</p><p><b>Tilt</b> steer by turning your phone</p></section>
+        </div>
       </div>
     </div>
 

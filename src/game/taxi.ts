@@ -33,6 +33,10 @@ export interface TaxiContext {
 export class Taxi {
   group = new THREE.Group();
   enabled = true;
+  /** the player's first fare: somewhere close by */
+  short = false;
+  /** nobody waves for now */
+  hold = false;
   private state: State = { kind: 'idle', wait: 2 };
   private pin: THREE.Group;
   private beam: THREE.Mesh;
@@ -113,6 +117,7 @@ export class Taxi {
     this.peds.dropFare(ped, t.x + hz * 1.4, t.z - hx * 1.4, t.x, t.z);
   }
 
+  get stage(): '' | 'pickup' | 'ride' { return this.state.kind === 'pickup' || this.state.kind === 'ride' ? this.state.kind : ''; }
   /** markers for the minimap: where to go next */
   markers(): { x: number; z: number; color: string }[] {
     const s = this.state;
@@ -130,7 +135,7 @@ export class Taxi {
     this.beam.visible = s.kind === 'ride';
 
     if (s.kind === 'idle') {
-      if (tuk) {
+      if (tuk && !this.hold) {
         s.wait -= dt;
         if (s.wait <= 0) {
           const ped = this.peds.hail(tuk.x, tuk.z, tuk.heading);
@@ -174,7 +179,8 @@ export class Taxi {
       const d = Math.hypot(l.x - tuk.x, l.z - tuk.z);
       return d > 800 && d < 4000;
     });
-    const pool = options.length ? options : this.city.landmarks;
+    const near = (l: Landmark) => Math.hypot(l.x - tuk.x, l.z - tuk.z);
+    const pool = this.short ? this.city.landmarks.filter((l) => near(l) > 350).sort((a, b) => near(a) - near(b)).slice(0, 2) : options.length ? options : this.city.landmarks;
     const to = pool[Math.floor(Math.random() * pool.length)];
     const stop = this.kerbNear(to.x, to.z);
     const dist = Math.hypot(stop.x - tuk.x, stop.z - tuk.z);

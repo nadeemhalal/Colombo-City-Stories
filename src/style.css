@@ -175,10 +175,29 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #gauges u { display: block; height: 100%; transform-origin: left; background: #e9ecef; }
 #speed .drive-keys { font-size: 11px; opacity: 0.75; }
 #help {
-  position: absolute; left: 240px; bottom: 22px; right: 260px; font-size: 12px; opacity: 0; transition: opacity 0.3s;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; z-index: 6; width: min(900px, 94vw); max-height: 88dvh; overflow-y: auto;
+  background: rgba(16, 18, 22, 0.94); border-radius: 14px; border-top: 3px solid #04ecce; padding: 16px 20px; font-size: 14.5px; line-height: 1.4; pointer-events: auto; cursor: pointer; touch-action: pan-y;
 }
-#help.show { opacity: 0.9; }
+#help.show { display: block; }
+#help h3 { margin: 0 0 10px; font-size: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+#help h3 span { font-size: 13px; font-weight: 400; opacity: 0.8; }
+#help .cols { columns: 260px 3; column-gap: 26px; }
+#help section { break-inside: avoid; margin-bottom: 14px; }
+#help h4 { margin: 0 0 4px; font-size: 15px; color: #04ecce; }
+#help p { margin: 0; padding: 2px 0; }
+#help b { color: var(--accent); margin-right: 5px; }
+#help .t, #help .touched, body.touch #help .k, body.touch #help .keyed { display: none; }
+body.touch #help .t { display: inline; }
+body.touch #help .touched { display: block; }
+/* something new, shown a piece at a time */
+#tip { position: absolute; left: 18px; top: 58px; width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
+#tip.show { opacity: 1; }
+#tip b { display: block; color: #04ecce; }
+#start-next { margin: -8px 0 16px; font-weight: 600; }
+#start-next:empty { display: none; }
+#skip-guide { appearance: none; border: 1px solid rgba(255, 255, 255, 0.35); background: none; color: inherit; border-radius: 999px; padding: 9px 18px; margin: 0 0 16px; font: inherit; font-size: 14px; cursor: pointer; }
+#phone .next { background: #18332f; border-radius: 10px; padding: 9px 12px; }
+.guided #fps, .no-map #found, .no-phone #phone-key, .no-phone #touch .phone, .no-view #touch .view, .no-view #touch .tilt, .no-fight #touch [data-l='Punch'], .no-map #touch [data-l='Walk'], .no-ride #touch [data-l='Ride'], .no-garage #touch .pad [data-k='KeyB'][data-l='Fuel'], .no-more #touch .menu .extra, .no-map #touch .menu .jobs { display: none !important; }
 #attrib { margin-top: 12px; font-size: 11px; opacity: 0.6; }
 #attrib a { color: var(--ink); }
 
@@ -210,7 +229,6 @@ body.touch #bigmap:has(#map-card.show) #map-key { display: none; }
 @media (max-width: 700px) {
   .title { font-size: 30px; }
   #start .keys { grid-template-columns: repeat(2, 1fr); }
-  #help { display: none; }
 }
 
 /* ---------- fingers ---------- */
@@ -237,7 +255,7 @@ body.touch #touch.show { display: block; position: fixed; inset: 0; z-index: 4; 
 #touch .menu button { border: 0; background: transparent; text-align: left; padding: 13px 14px; border-radius: 8px; font-size: 15px; touch-action: pan-y; }
 #touch:not(.taxi) .menu button:nth-last-child(2) { display: none; }
 
-body.touch #prompt, body.touch #mousehint, body.touch #help, body.touch #start .keys, body.touch #start .k, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
+body.touch #prompt, body.touch #mousehint, body.touch #start .keys, body.touch #start .k, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
 body.touch #start .t { display: inline; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { margin: 16px; padding: 22px; }
@@ -459,3 +477,11 @@ body:has(#job.show) #banner { top: 36%; }
 @media (max-height: 460px) { body.touch #start .logo, body.touch.playing .fingers { display: none; } body.touch #start .panel { padding: 12px 22px; } body.touch #start .sub { margin: 2px 0 10px; } #settings { margin-bottom: 4px; } }
 body.touch .fingers { margin-bottom: 14px; }
 #choice { background: rgb(22, 24, 28); z-index: 9; }
+
+/* the card with something new sits under the health bar on a phone, clear of the thumb */
+body.touch #tip { left: calc(12px + var(--l)); top: calc(140px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
+#touch .phone[data-n]::after { content: attr(data-n); position: absolute; right: -4px; top: -4px; min-width: 18px; padding: 3px 4px; box-sizing: border-box; border-radius: 9px; background: #e5432f; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
+/* a message never covers the menu, or the job at the top */
+body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
+@media (orientation: landscape) { body.touch:has(#job.show) #phone-note { top: calc(150px + var(--t)); } }
+#tip > *, #start-next { zoom: var(--text, 1); }

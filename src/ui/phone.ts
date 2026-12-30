@@ -49,6 +49,10 @@ export class Phone {
   /** the phone took or gave back the mouse */
   onMouse: (phone: boolean) => void = () => {};
   toast: (text: string) => void = () => {};
+  /** how many messages wait */
+  onBadge: (n: number) => void = () => {};
+  /** the one thing to do next */
+  next: () => string = () => '';
   private s = load<Saved>(KEY, { threads: {}, unread: {}, posts: [], liked: [], recent: [] });
   private photos = load<{ list: Photo[] }>(PHOTOS, { list: [] }).list;
   private offers: Record<string, { text: string; go: () => void }[]> = {};
@@ -212,6 +216,8 @@ export class Phone {
   }
   private say(id: string, m: Msg) { (this.s.threads[id] ??= []).push({ me: true, ...m }); this.save(); }
   after(secs: number, go: () => void) { this.later.push({ t: secs, go }); }
+  /** something from this person has not been read */
+  waiting(id: string) { return !!this.s.unread[id]; }
   get unread() { return Object.values(this.s.unread).reduce((a, b) => a + b, 0); }
 
   // ---------------------------------------------------------------- photos
@@ -253,7 +259,7 @@ export class Phone {
     if (this.note > 0) this.note -= dt;
     document.getElementById('phone-note')!.classList.toggle('show', this.note > 0 && !this.open);
     const badge = document.getElementById('phone-badge')!, n = this.unread;
-    if (badge.dataset.n !== String(n)) { badge.dataset.n = String(n); badge.textContent = n ? String(n) : ''; }
+    if (badge.dataset.n !== String(n)) { badge.dataset.n = String(n); badge.textContent = n ? String(n) : ''; this.onBadge(n); }
     const z = `${this.zoom.toFixed(1)}×`;
     if (this.app === 'camera' && this.finder.dataset.z !== z) this.finder.dataset.z = z;
   }
@@ -308,7 +314,7 @@ export class Phone {
       }
       case 'thread': {
         const id = this.arg, c = contact(id), list = this.s.threads[id] ?? [];
-        if (this.s.unread[id]) { delete this.s.unread[id]; this.save(); }
+        if (this.s.unread[id]) { delete this.s.unread[id]; this.note = 0; this.save(); }
         const said = new Set(list.filter((m) => m.me).map((m) => m.text)), offers = this.offers[id]?.length ? this.offers[id] : (SMALL_TALK[id] ?? []).filter((x) => !said.has(x[0])).slice(0, 3).map(([text, back]) => ({ text, go: () => this.after(2.5, () => this.message(id, back)) }));
         return [head(c.name), ...list.map((m) => el('div', m.me ? 'msg me' : 'msg', m.text ?? '', ...(m.photo ? [this.pic(m.photo)] : []))),
           el('div', 'offers', '', ...offers.map((o) => this.button('', o.text, () => { this.offers[id] = []; this.say(id, { text: o.text, t: this.now }); this.draw(); o.go(); })),
@@ -334,7 +340,7 @@ export class Phone {
         const art = c.photo ? [this.pic(c.photo)] : ['bg', 'fg'].map((k) => { const i = el('img', k) as HTMLImageElement; i.src = `${import.meta.env.BASE_URL}loading/${c.art}-${k}.webp`; i.alt = ''; return i; });
         return [el('div', 'clip', '', ...art), el('div', 'words', '', el('b', '', c.by), el('p', '', c.text)), el('div', 'side', '', this.like(c.id, c.likes), this.button('', '▲', () => this.swipe(-1)), this.button('', '▼', () => this.swipe(1)))];
       }
-      case 'story': return [head('Midan Dias'), el('p', '', 'Deported, beaten and robbed. He landed with Rs 500. His mother needs an operation, and his wife is waiting in the US.'),
+      case 'story': return [head('Midan Dias'), el('p', 'next', '', el('b', '', 'Next: '), document.createTextNode(this.next())), el('p', '', 'Deported, beaten and robbed. He landed with Rs 500. His mother needs an operation, and his wife is waiting in the US.'),
         ...this.needs().map((n) => {
           const bar = el('div', 'gauge', '', el('i')), money = this.funds(), left = n.cost - n.paid;
           (bar.firstChild as HTMLElement).style.width = `${(n.paid / n.cost) * 100}%`;

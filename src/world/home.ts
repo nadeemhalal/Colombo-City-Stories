@@ -17,6 +17,8 @@ export const HOME_NAME = 'Home';
 const F0 = 0.16, H = 2.8, W = 4.9, D = 9.7;
 const at = (u: number, d: number) => ({ x: px(HOME, u, d), z: pz(HOME, u, d) });
 export const HOME_DOOR = at(0, -3.4), HOME_BED = at(-3.05, 7.4), HOME_FLOOR = F0;
+/** where his mother stands, and where he stands on the first morning, looking at her */
+export const HOME_AMMA = { ...at(1.3, 7.3), y: F0 }, HOME_WAKE = at(-2.2, 7);
 /** looking out of the door */
 export const HOME_OUT = Math.atan2(-HOME.dx, -HOME.dz);
 

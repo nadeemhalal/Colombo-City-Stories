@@ -38,6 +38,9 @@ export class TouchControls {
   /** fingers are in use (a laptop with a touch screen switches over when it is touched, and back on a key press) */
   active = false;
   onPause = () => {};
+  /** unread messages, on the phone button */
+  badge(n: number) { if (n) this.call.dataset.n = String(n); else delete this.call.dataset.n; }
+  private call = document.createElement('button');
   onView = () => {};
   onTilt = () => {};
   private view = document.createElement('button');
@@ -77,7 +80,7 @@ export class TouchControls {
       return b;
     };
     const key = (code: string) => () => input.tap(code);
-    const call = document.createElement('button');
+    const call = this.call;
     call.type = 'button'; call.className = 'phone'; call.setAttribute('aria-label', 'Phone'); call.textContent = '📱';
     call.addEventListener('click', key('KeyP'));
     root.append(call);
@@ -87,8 +90,8 @@ export class TouchControls {
       root.append(b);
     }
     item('Map', key('KeyM')); item('Pause and settings', () => this.onPause()); item('Back home', key('KeyR'));
-    item('An hour later', key('BracketRight')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG'));
-    item('Jobs', key('KeyK')); item('Stories', key('KeyL')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
+    item('How to play', key('KeyH')); item('An hour later', key('BracketRight')).className = 'extra'; item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
+    item('Jobs', key('KeyK')).className = 'jobs'; item('Stories', key('KeyL')).className = 'extra'; item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
     act.addEventListener('click', () => input.tap(this.actKey));
     for (const id of ['menu', 'choice']) document.getElementById(id)!.addEventListener('click', (e) => {
@@ -192,7 +195,7 @@ export class TouchControls {
       this.pad.replaceChildren(...((this.tilted && TILTED[s.mode]) || BUTTONS[s.mode]).map((b) => {
         const el = document.createElement('button');
         let code = b.code;
-        el.type = 'button'; el.textContent = b.label; el.dataset.k = b.code;
+        el.type = 'button'; el.textContent = b.label; el.dataset.k = b.code; el.dataset.l = b.label;
         if (b.big) el.className = 'big';
         if (b === SLOW) el.classList.add('slow');
         el.addEventListener('pointerdown', (e) => {

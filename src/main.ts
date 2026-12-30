@@ -65,7 +65,7 @@ import { TouchControls } from './ui/touch';
 import { Tilt } from './player/tilt';
 import { FirstPerson } from './player/firstPerson';
 import { Taxi } from './game/taxi';
-import { Beacon, km, Menu, read, rs, store, Wallet } from './game/wallet';
+import { Beacon, km, Menu, read, rs, store, Wallet, type Option } from './game/wallet';
 import { secretFor } from './game/secrets';
 import { Trouble } from './game/trouble';
 import { mendLine } from './trains/line';
@@ -101,7 +101,8 @@ import { MANOJ_OUTFITS, MAYOR_OUTFITS } from './people/looks';
 import { Phone } from './ui/phone';
 import { CAST } from './story/people';
 import { Life, OPENING, startOver } from './story/life';
-import { buildHome, HOME, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, prepareHome } from './world/home';
+import { Coach } from './story/coach';
+import { buildHome, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, prepareHome } from './world/home';
 import { answers, Episode1 } from './story/episode1';
 import { Talk, type Line } from './talk/talk';
 import { conversation, nameOf, tell, type World } from './talk/chatter';
@@ -482,9 +483,10 @@ async function main() {
     const fish = !fishing.permit && office ? { note: `permit first: Maligawatta, ${km(Math.hypot(office.x - p.x, office.z - p.z))}`, go: go(office) }
       : fishing.holding && shop ? { note: `sell your catch: ${shop.name}`, go: go(shop) } : { note: 'the pier at Galle Face', go: () => lead(150, 1290, 'Fish from the pier') };
     const stop = trains.stops[0]?.map((s) => ({ ...trains.paths[0].at(s.s, { x: 0, z: 0 }), n: s.name })).concat((city.trains?.stations ?? []).filter((s) => /maradana/i.test(s.n))).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
-    menu.show('Jobs', 'Pick one and follow the yellow beam.', [
-      { label: 'Fishing', ...fish }, { label: 'Metro bus driver', ...near('metrobus') }, { label: 'SLTB bus driver', ...near('bus') },
-      { label: 'Train driver', note: stop ? `front car at ${stop.n}` : '', go: stop && (() => lead(stop.x, stop.z, `${stop.n}: wait for a train, use the front car`)) },
+    const open = (part: Parameters<Coach['has']>[0], ...o: Option[]) => (coach.has(part) ? o : []);
+    menu.show('Jobs', coach.has('train') ? 'Pick one and follow the yellow beam.' : 'Pick one and follow the yellow beam. More jobs open as you play.', [
+      ...open('fishing', { label: 'Fishing', ...fish }), ...open('bus', { label: 'Metro bus driver', ...near('metrobus') }, { label: 'SLTB bus driver', ...near('bus') }),
+      ...open('train', { label: 'Train driver', note: stop ? `front car at ${stop.n}` : '', go: stop && (() => lead(stop.x, stop.z, `${stop.n}: wait for a train, use the front car`)) }),
       { label: 'Tuk-tuk taxi', note: 'drive any tuk-tuk', go: () => { const t = parked.filter((v) => v.type.name === 'tuktuk').sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0]; if (t) lead(t.pos.x, t.pos.z, 'Tuk-tuk'); } },
     ], { x: p.x, z: p.z });
   };
@@ -541,7 +543,7 @@ async function main() {
       talk.start(nameOf(who), conversation(who, world()), () => { peds.setTalk(ped, false); facing = null; });
     } else if (interiors.guest(guest).who === 'amma') {
       facing = interiors.guest(guest); interiors.setTalk(guest, true);
-      talk.start('Amma', life.amma(minutes / 60, story.done), () => { interiors.setTalk(guest, false); facing = null; });
+      talk.start('Amma', coach.step === 'amma' ? coach.morning() : life.amma(minutes / 60, story.done), () => { interiors.setTalk(guest, false); facing = null; coach.metAmma(); });
     } else {
       const g = interiors.guest(guest), who = { id: 500 + guest, kind: g.kind, fem: g.fem, special: g.who };
       facing = g; interiors.setTalk(guest, true);
@@ -995,6 +997,8 @@ async function main() {
     if (started) {
       $('start-title').textContent = 'Paused';
       $('start-sub').textContent = touch.active ? 'Tap to continue' : 'Press Esc to continue';
+      $('start-next').textContent = p ? `Next: ${nextUp()}` : '';
+      $('skip-guide').hidden = !coach.active;
     }
     const playing = !p && !bigmap.open;
     input.free = playing;
@@ -1049,6 +1053,7 @@ async function main() {
     if (Date.now() - before < 60000) { words.textContent = 'The graphics stopped again. Close other apps or tabs, then tap to restart.'; words.style.pointerEvents = 'auto'; words.addEventListener('click', () => location.reload()); window.addEventListener('keydown', () => location.reload()); }
     else { words.textContent = 'The graphics stopped. Restarting…'; setTimeout(() => location.reload(), 1500); }
   });
+  $('help').addEventListener('click', () => $('help').classList.remove('show'));
   $('map-close').addEventListener('click', () => input.tap('KeyM'));
   // switching to another app
   document.addEventListener('visibilitychange', () => { if (document.hidden && touch.active && started && !paused) setPaused(true); });
@@ -1085,6 +1090,15 @@ async function main() {
   phone.onMouse = (on) => { input.free = input.wantLock = !on; if (on) input.unlock(); else input.lock(); };
   let fadeT = 0, fadeGo: (() => void) | null = null, clockHeld = false, ringT = 25, shootNow = false;
   const life = new Life(wallet, phone);
+  // shows a new player the game a step at a time
+  const coach = new Coach(life.fresh);
+  scene.add(coach.group);
+  coach.ding = () => sound.ding();
+  coach.onDone = () => wallet.toast('Now you know how it works. The city is yours.', 7);
+  const nextUp = () => coach.next({ needs: life.needs(), episode: story.step !== 'off' ? 'Episode 1. Follow the instructions at the top of the screen.' : '' });
+  $('skip-guide').addEventListener('click', (e) => { e.stopPropagation(); coach.skip(); setPaused(false); });
+  phone.onBadge = (n) => touch.badge(n);
+  phone.next = nextUp;
   // the opening, one card at a time
   let card = life.fresh ? 0 : -1, cardT = 0, skipCard = false;
   for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, () => { if (started && !paused && card >= 0 && cardT > 0.6) skipCard = true; });
@@ -1270,7 +1284,8 @@ async function main() {
     phone.message('grace', 'Midan? Nilu gave me this number. They wouldn’t tell me which flight. They wouldn’t tell me anything. Please just say you’re alive.');
     phone.after(9, () => phone.message('nilu', 'Keep the phone, only the screen is cracked. The red tuk-tuk outside your house is mine. Drive it, keep the fares, until you’re on your feet. Ruwan would have done the same for me.'));
   };
-  if (!read('seeColombo.phone') && !life.fresh) firstMessages();
+  coach.onAmma = firstMessages;
+  if (!read('seeColombo.phone') && !life.fresh && coach.step !== 'amma') firstMessages();
 
   const nearWorship = (x: number, z: number) => worship.some((l) => Math.hypot(l.x - x, l.z - z) < 45);
   let punchCd = 0;
@@ -1356,9 +1371,8 @@ async function main() {
         if (++card >= OPENING.length) {
           card = -1; blackout = 0; $('fade').classList.remove('show');
           minutes = 6 * 60 + 40; life.begin();
-          player.teleport(HOME_BED.x, HOME_BED.z, HOME_FLOOR); player.facing = HOME_OUT; follow.yaw = HOME_OUT + Math.PI;
-          wallet.toast(`Rs 500 in your pocket. Talk to Amma, look at your phone (${touch.active ? '📱' : 'P'}), or just go out and see the city.`, 9);
-          phone.after(9, firstMessages);
+          const h = Math.atan2(HOME_AMMA.x - HOME_WAKE.x, HOME_AMMA.z - HOME_WAKE.z);
+          player.teleport(HOME_WAKE.x, HOME_WAKE.z, HOME_FLOOR); player.facing = h; follow.yaw = h + Math.PI;
         }
       }
     }
@@ -1367,7 +1381,7 @@ async function main() {
       if (fadeT < 1.3 && fadeGo) { const go = fadeGo; fadeGo = null; go(); }
       if (fadeT < 0.9) $('fade').classList.remove('show');
     }
-    if (input.wasPressed('KeyH')) $('help').classList.toggle('show');
+    if (input.wasPressed('KeyH') && !paused) { $('help').classList.toggle('show'); $('help').scrollTop = 0; }
     // J: a tap skips the current fare, holding it turns taxi jobs on or off
     const busy = driving && LINES.some((l) => l.kind === driving!.type.name) ? driving : null;
     if (!paused && input.wasPressed('KeyL')) { if (menu.open) menu.close(); else showStories(); }
@@ -1452,7 +1466,7 @@ async function main() {
     const talkLabel = !someone ? '' : `Talk to ${nameOf(nearPed >= 0 ? { id: nearPed, kind: peds.peds[nearPed].kind, fem: peds.peds[nearPed].fem, special: peds.peds[nearPed].post?.name } : { id: 500 + nearGuest, kind: interiors.guest(nearGuest).kind, fem: interiors.guest(nearGuest).fem, special: interiors.guest(nearGuest).who })}`;
     const nearBay = free && !nearTuk && !interiors.inside && player.pos.y < 1 ? emergency.bay(player.pos.x, player.pos.z, 1.6) : null;
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
-    const cue = nearTrain ? null : story.prompt() ?? (free && interiors.inside === HOME_NAME && story.step === 'off' && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : free && !interiors.inside && story.step === 'off' ? doorCue() : null);
+    const cue = nearTrain ? null : story.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && story.step === 'off' && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : free && !interiors.inside && story.step === 'off' ? doorCue() : null);
     if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;
@@ -1502,7 +1516,7 @@ async function main() {
     }
     if (!lift) $('lift').dataset.t = '';
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
-    $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active);
+    $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active && !$('help').classList.contains('show'));
     touch.update({
       mode: flying ? flownLike(flying.kind) : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, race: !!raceText, taxi: driving?.type.name === 'tuktuk' || !!busy,
@@ -1781,7 +1795,7 @@ async function main() {
       const info = tr.state === 'dwell' || tr.stopName === 'End of the map'
         ? `${tr.stopName}${touch.active ? '' : ' · E get off'}` : `Next: ${trains.nextStopName(tr)} · stops at every station${touch.active ? '' : ' · Enter jump off'}`;
       $('drive-keys').textContent = !trainJob.train ? info : touch.active ? '' : `W power · S brake · Space hard brake · Q horn${trainStopped ? ' · Enter get off' : ''}`;
-    } else if (driving) $('drive-keys').textContent = 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out (jump out at speed)' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
+    } else if (driving) $('drive-keys').textContent = !coach.has('garage') ? 'W go · S back · A/D steer · Space stop · Enter get out' : 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out (jump out at speed)' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
 
     if (touch.active && !riding && !boat) {
       $('drive-keys').textContent = !fly ? '' : `${fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : settings.s.tilt && tilt.heard && PHONE ? ' · hold Faster, then lean back' : ' · stick up for speed, then Up'}`.replace(/^ · /, '');
@@ -1920,6 +1934,7 @@ async function main() {
       // (the lakes and the sea lie a little below the streets)
       hud.height(boat || player.swimming || driving || rides.on || riding ? 0 : Math.max(0, p.y - (sea ? water.level(p.x, p.z) + SEA : 0)), sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0, !!flying);
     }
+    taxi.short = coach.shortFare; taxi.hold = coach.holdFares;
     taxi.update(dt, {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,
       px: player.pos.x, pz: player.pos.z,
@@ -1972,6 +1987,18 @@ async function main() {
         aid.update(dt, (k) => input.wasPressed(k), player.pos.x, player.pos.z, driving ? Math.abs(driving.speed) : null, player.vel.length() < 0.5, menu.open || talk.open || phone.open || !!interiors.inLift, story.step !== 'off' || fadeT > 0 || blackout > 0 || !!(flying || sailing || riding || rides.on || interiors.inside));
         if (aid.kneeling && aid.who) { const w = aid.who, h = Math.atan2(w.x - player.pos.x, w.z - player.pos.z); player.facing += Math.atan2(Math.sin(h - player.facing), Math.cos(h - player.facing)) * Math.min(1, dt * 6); }
       }
+      if (started && card < 0 && !forget) {
+        const near = (p: THREE.Vector3) => (v: Vehicle, w: Vehicle) => v.pos.distanceTo(p) - w.pos.distanceTo(p);
+        const tuk = coach.early && !driving ? parked.filter((v) => v.type.name === 'tuktuk' && !v.manned && !v.fallen && !v.dead).sort(near(player.pos))[0] : null;
+        const said = coach.update({
+          dt, touch: touch.active, x: player.pos.x, y: player.pos.y, z: player.pos.z, episode: story.step !== 'off', home: interiors.inside === HOME_NAME,
+          quiet: !phone.open && !talk.open && !menu.open && blackout <= 0 && fadeT <= 0 && !$('card').classList.contains('show') && !$('help').classList.contains('show'),
+          earned: life.earned, paid: life.paid, unread: phone.waiting('grace'), phoneOpen: phone.open, amma: HOME_AMMA, tuk: tuk ? tuk.pos : null,
+          driving: driving ? driving.type.name : '', speed: driving ? Math.abs(driving.speed) : 0, fuel: driving && driving.care.tank ? driving.fuel : 1, condition: driving ? driving.health : 1, hp: health.hp, wanted: trouble.count > 0,
+          swimming: player.swimming && free, flying: flying ? flying.kind : '', sailing: !!sailing, fare: taxi.stage,
+        });
+        if (said && !wallet.busy) wallet.panel(...said);
+      } else coach.group.visible = false;
       // the gang only calls once he has lived a little: ten minutes, and some money earned
       if (started && !story.done && story.step === 'off' && ringT > 0 && life.ready && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
       if (Math.floor(t / 9) !== Math.floor((t - dt) / 9)) phone.grow();
@@ -1987,7 +2014,7 @@ async function main() {
     bigmap.goal = busJob.active ? busJob.beacon : goal;
     if (bigmap.open) bigmap.follow(...whereabouts());
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal && goal.label !== MARKER ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];
-    minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers();
+    minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers().concat(coach.marker);
     if (rides.called) next.push({ x: rides.called.x, z: rides.called.z, color: '#ffc928' });
     // whoever is on the way with a siren
     for (const u of emergency.marks()) if (Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 400) next.push({ x: u.x, z: u.z, color: u.kind === 'police' ? '#3b6cff' : '#1fb866' });
