@@ -4,6 +4,7 @@ import type { Spot } from '../people/pedestrians';
 import type { Collision } from './collision';
 import { MeshBuilder } from './geom';
 import { addLampLight } from './lamplight';
+import { placeStatue } from './statues';
 import { type Frame, frame, lettering, px, pz, rectOf } from './towerKit';
 
 // Seema Malaka on Beira Lake (Geoffrey Bawa, 1970s): three platforms over the water with timber halls under blue tiled
@@ -19,6 +20,12 @@ const G = frame(1516, 1989, 1, 0, 0, 1);
 /** boardwalk and platform floors, metres above the shore */
 const DECK = 0.32, TOP = 1.35, BED = -6;
 let here = false;
+
+/** on the grounds of either temple, boardwalk included: nobody fishes there */
+export const onHolyGround = (x: number, z: number) => {
+  const a = x - S.ox, b = z - S.oz, u = a * S.ux + b * S.uz, d = a * S.dx + b * S.dz, gu = x - G.ox, gd = z - G.oz;
+  return (u > -31 && u < 38 && d > -40 && d < 19) || (gu > -30 && gu < 50 && gd > -4 && gd < 62);
+};
 
 /** Call before the land, the buildings and the trees are built. */
 export function prepareTemples(city: CityData) {
@@ -100,43 +107,10 @@ export function lathe(mb: MeshBuilder, x: number, z: number, line: [number, numb
 
 export const IVORY = C(0xffffff), SHADE = C(0xb9b9b9);
 export type Figure = 'seated' | 'standing' | 'reclining' | 'lion' | 'dagoba' | 'guard' | 'pillar' | 'statesman';
-/** statues in white, looking along +z, about life size; each copy brings its own colour */
-function figure(kind: Figure): THREE.BufferGeometry {
+/** a small white stupa of stone; each copy brings its own colour. (The Buddhas and lions are in statues.ts) */
+function figure(): THREE.BufferGeometry {
   const mb = new MeshBuilder(true, { aFin: 3 }), W = IVORY, f = STONE;
-  if (kind === 'seated') {
-    lathe(mb, 0, 0, [[0.5, 0], [0.54, 0.05], [0.46, 0.1], [0.5, 0.15], [0, 0.15]], 10, SHADE, f);
-    blob(mb, [0, 0.27, 0.06], [0.5, 0.13, 0.32], W, f, 10, 4);
-    for (const s of [-1, 1]) {
-      blob(mb, [s * 0.36, 0.26, 0.14], [0.19, 0.12, 0.2], W, f, 7, 4);
-      limb(mb, [s * 0.27, 0.86, -0.03], [s * 0.37, 0.56, 0], 0.085, 0.07, W, f);
-    }
-    // one hand in the lap, the other reaching down over the knee
-    limb(mb, [-0.37, 0.56, 0], [-0.06, 0.42, 0.24], 0.07, 0.05, W, f); limb(mb, [0.37, 0.56, 0], [0.34, 0.34, 0.31], 0.07, 0.045, W, f);
-    blob(mb, [0, 0.64, -0.03], [0.24, 0.36, 0.16], W, f, 8, 5); blob(mb, [0, 0.86, -0.04], [0.32, 0.11, 0.14], W, f, 8, 4);
-    lathe(mb, 0, -0.02, [[0.08, 0.92], [0.07, 1.05]], 7, W, f);
-    blob(mb, [0, 1.15, 0], [0.13, 0.17, 0.145], W, f, 9, 6); blob(mb, [0, 1.21, -0.02], [0.145, 0.13, 0.15], SHADE, f, 9, 5);
-    lathe(mb, 0, -0.02, [[0.08, 1.31], [0.075, 1.36], [0.05, 1.41], [0.02, 1.52], [0, 1.58]], 7, SHADE, f);
-  } else if (kind === 'standing') {
-    lathe(mb, 0, 0, [[0.42, 0], [0.44, 0.08], [0.34, 0.16], [0.36, 0.2], [0, 0.2]], 10, SHADE, f);
-    limb(mb, [0.09, 0.2, 0], [0.1, 1.05, 0], 0.1, 0.15, W, f, 8); limb(mb, [-0.09, 0.2, 0], [-0.1, 1.05, 0], 0.1, 0.15, W, f, 8);
-    blob(mb, [0, 0.9, -0.02], [0.3, 0.62, 0.15], W, f, 10, 5); blob(mb, [0, 1.35, 0], [0.24, 0.32, 0.15], W, f, 8, 5); blob(mb, [0, 1.56, -0.01], [0.3, 0.1, 0.13], W, f, 8, 4);
-    limb(mb, [0.27, 1.55, 0], [0.33, 1.22, 0.04], 0.08, 0.065, W, f); limb(mb, [0.33, 1.22, 0.04], [0.28, 1.45, 0.26], 0.06, 0.05, W, f); blob(mb, [0.28, 1.52, 0.28], [0.045, 0.1, 0.03], W, f, 6, 4);
-    limb(mb, [-0.27, 1.55, 0], [-0.35, 0.95, 0.04], 0.08, 0.05, W, f);
-    lathe(mb, 0, 0, [[0.075, 1.6], [0.07, 1.74]], 7, W, f); blob(mb, [0, 1.84, 0.02], [0.12, 0.16, 0.135], W, f, 9, 6); blob(mb, [0, 1.9, 0], [0.135, 0.12, 0.14], SHADE, f, 9, 5);
-    lathe(mb, 0, 0, [[0.07, 1.99], [0.06, 2.05], [0.02, 2.17], [0, 2.22]], 7, SHADE, f);
-  } else if (kind === 'reclining') {
-    // on his right side, his head on his hand
-    blob(mb, [0, 0.05, 0], [1.45, 0.07, 0.42], SHADE, f, 12, 4); blob(mb, [-0.55, 0.22, 0], [0.75, 0.16, 0.2], W, f, 9, 5); blob(mb, [0.25, 0.28, 0], [0.45, 0.2, 0.23], W, f, 9, 5); blob(mb, [0.55, 0.32, 0], [0.16, 0.24, 0.2], W, f, 8, 5);
-    limb(mb, [0.55, 0.5, 0], [-0.25, 0.42, 0.06], 0.07, 0.05, W, f); limb(mb, [0.62, 0.12, 0.1], [1.02, 0.28, 0.12], 0.07, 0.06, W, f);
-    blob(mb, [1, 0.46, 0], [0.17, 0.14, 0.15], W, f, 9, 6); blob(mb, [1.06, 0.48, -0.02], [0.15, 0.15, 0.16], SHADE, f, 9, 5); blob(mb, [1.24, 0.5, -0.02], [0.08, 0.07, 0.07], SHADE, f, 7, 4);
-  } else if (kind === 'lion') {
-    lathe(mb, 0, 0, [[0.64, 0], [0.64, 0.1], [0.54, 0.14], [0.54, 0.38], [0.62, 0.42], [0.62, 0.48], [0, 0.48]], 4, SHADE, f, Math.PI / 4);
-    blob(mb, [0, 0.72, -0.16], [0.27, 0.27, 0.32], W, f, 8, 5); blob(mb, [0, 0.98, 0.06], [0.25, 0.36, 0.23], W, f, 8, 5);
-    for (const s of [-1, 1]) { limb(mb, [s * 0.16, 1, 0.16], [s * 0.17, 0.5, 0.3], 0.1, 0.085, W, f); blob(mb, [s * 0.17, 0.53, 0.35], [0.1, 0.06, 0.12], W, f, 6, 4); blob(mb, [s * 0.2, 0.6, -0.02], [0.13, 0.16, 0.24], W, f, 6, 4); }
-    blob(mb, [0, 1.3, 0.08], [0.31, 0.3, 0.27], SHADE, f, 9, 5); blob(mb, [0, 1.33, 0.22], [0.2, 0.2, 0.19], W, f, 8, 5); blob(mb, [0, 1.25, 0.38], [0.14, 0.1, 0.1], W, f, 7, 4);
-  } else {
-    lathe(mb, 0, 0, [[0.36, 0], [0.36, 0.1], [0.31, 0.12], [0.31, 0.2], [0.27, 0.22], [0.26, 0.4], [0.2, 0.55], [0.1, 0.63], [0.1, 0.7], [0.05, 0.72], [0, 1.02]], 9, W, f);
-  }
+  lathe(mb, 0, 0, [[0.36, 0], [0.36, 0.1], [0.31, 0.12], [0.31, 0.2], [0.27, 0.22], [0.26, 0.4], [0.2, 0.55], [0.1, 0.63], [0.1, 0.7], [0.05, 0.72], [0, 1.02]], 9, W, f);
   return mb.build();
 }
 
@@ -208,8 +182,14 @@ export function tools(F: Frame, collision: Collision) {
   };
   const marks: Record<Figure, { m: THREE.Matrix4; c: THREE.Color }[]> = { seated: [], standing: [], reclining: [], lion: [], dagoba: [], guard: [], pillar: [], statesman: [] };
   /** a statue at (u, d) with its foot at y, looking towards (du, dd) */
-  const put = (kind: Figure, u: number, d: number, y: number, du: number, dd: number, size: number, col: THREE.Color) =>
+  const put = (kind: Figure, u: number, d: number, y: number, du: number, dd: number, size: number, col: THREE.Color) => {
+    if (kind === 'seated' || kind === 'standing' || kind === 'reclining' || kind === 'lion') {
+      // bronze and gilt ones shine; along the walls some touch the earth and some sit in meditation
+      const [x, , z] = P(u, y, d), h = col.getHSL({ h: 0, s: 0, l: 0 }), pose = kind === 'seated' ? (size < 0.9 && Math.round(u * 1.7 + d * 2.3) % 3 === 0 ? 'earth' : 'dhyana') : kind;
+      return placeStatue(pose, F.ox + x, y, F.oz + z, Math.atan2(L.ux * du + L.dx * dd, L.uz * du + L.dz * dd), kind === 'reclining' ? size * 1.28 : size, col, col === BRONZE ? 0.6 : h.s > 0.45 ? 1 : 0);
+    }
     marks[kind].push({ m: new THREE.Matrix4().compose(new THREE.Vector3(...P(u, y, d)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(L.ux * du + L.dx * dd, L.uz * du + L.dz * dd)), new THREE.Vector3(size, size, size)), c: col });
+  };
   const spots: Spot[] = [], stand = (u: number, d: number, y: number, du: number, dd: number) => spots.push({ x: px(F, u, d), z: pz(F, u, d), y, h: Math.atan2(F.ux * du + F.dx * dd, F.uz * du + F.dz * dd) });
   const finish = (name: string, mat: THREE.Material, shapes: Partial<Record<Figure, THREE.BufferGeometry>>) => {
     const g = new THREE.Group();
@@ -545,7 +525,7 @@ export function buildTemples(collision: Collision) {
   group.name = 'temples';
   if (!here) return { group, spots: [] as Spot[], update(_night: number) {} };
   const mat = templeMaterial(uNight);
-  const shapes = { seated: figure('seated'), standing: figure('standing'), reclining: figure('reclining'), lion: figure('lion'), dagoba: figure('dagoba') };
+  const shapes = { dagoba: figure() };
   const lake = seemaMalaka(collision), { T: town, signs } = gangaramaya(collision);
   const b = town.finish('gangaramaya', mat, shapes);
   b.add(signs);

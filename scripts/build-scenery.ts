@@ -1,7 +1,7 @@
 // Rebuilds the modelled scenery in public/models from the Blender scripts in scripts/blender.
 //
 //   npm run scenery            everything
-//   npm run scenery -- trees   just the trees (or: atlas, facades, tuktuk, people, vehicles, supercars, or one vehicle: car, bus ...)
+//   npm run scenery -- trees   just the trees (or: atlas, facades, tuktuk, people, vehicles, supercars, buddha, or one vehicle: car, bus ...)
 //
 // Needs Blender 5 (https://www.blender.org). Set BLENDER to its path if it is not in the usual place.
 // The game itself never needs Blender: the built files are committed.
@@ -87,6 +87,7 @@ const jobs: Record<string, () => Promise<unknown>> = {
   hero: () => script('hero.py', 'scripts/blender/body.glb', join(OUT, 'player.glb')),
   vehicles: () => inTurn(VEHICLES, vehicle),
   supercars: () => inTurn(SUPERCARS, supercar),
+  buddha: () => inTurn(['dhyana', 'earth', 'standing', 'reclining', 'lion'], (v) => script('buddha.py', v, join(OUT, v === 'lion' ? 'lion.glb' : `buddha-${v}.glb`))),
 };
 const single = Object.fromEntries([...VEHICLES.map((v) => [v, () => vehicle(v)] as const), ...SUPERCARS.map((v) => [v, () => supercar(v)] as const)]);
 const want = process.argv.slice(2);

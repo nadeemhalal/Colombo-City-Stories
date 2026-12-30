@@ -38,7 +38,8 @@ import { Airfield, Blast, onStrip, prepareAirfield } from './world/airfield';
 import { buildTownHall, prepareTownHall } from './world/townHall';
 import { buildRedMosque, prepareRedMosque } from './world/redMosque';
 import { buildFortStation, prepareFortStation } from './world/fortStation';
-import { buildTemples, prepareTemples } from './world/temples';
+import { Statues } from './world/statues';
+import { buildTemples, onHolyGround, prepareTemples } from './world/temples';
 import { buildIndependenceHall, prepareIndependenceHall } from './world/independenceHall';
 import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
@@ -252,7 +253,8 @@ async function main() {
   const portCity = buildPortCity(city, footbridge, decks, collision, mask);
   const circuit = buildCircuit(collision);
   scene.add(circuit.group);
-  scene.add(landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
+  const statues = new Statues();
+  scene.add(statues.group, landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, [...portCity.lights, ...circuit.lights, ...apronLamps()]);
   scene.add(lamps.group, lamps.wires);
   const contact = new ContactShadows();
@@ -1426,7 +1428,11 @@ async function main() {
     const nearPlace = free && !interiors.inside && player.pos.y < 1 && !menu.open ? places.near(player.pos.x, player.pos.z) : null;
     // water within a cast: from the shore the way you face, from a boat over the side
     let cast: Spot | null = null, castH = 0;
-    if (free && player.onGround && !player.swimming && !interiors.inside && player.pos.y < 1.5) cast = Fishing.spot(mask, player.pos.x, player.pos.z, castH = player.facing);
+    if (free && player.onGround && !player.swimming && !interiors.inside && player.pos.y < 1.5 && !onHolyGround(player.pos.x, player.pos.z)) {
+      cast = Fishing.spot(mask, player.pos.x, player.pos.z, castH = player.facing);
+      // the float needs open water, not the floor of something built over it
+      if (cast && collision.groundAt(cast.x, cast.z, 3, 0.5) > 0.05) cast = null;
+    }
     else if (sailing && sailing.kind !== 'ship' && !fishing.busy && Math.abs(sailing.speed) < 1.2) {
       castH = sailing.heading + Math.PI / 2;
       if (!(cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH, sailing.spec.beam + 1))) cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH += Math.PI, sailing.spec.beam + 1);
@@ -1875,6 +1881,7 @@ async function main() {
     redMosque.update(env.night);
     fortStation.update(env.night);
     temples.update(env.night);
+    statues.update(dt, player.pos.x, player.pos.z, env.night);
     independence.update(env.night);
     fort.update(env.night);
     malls.update(env.night);
@@ -1902,7 +1909,8 @@ async function main() {
       // the sea floor isn't in the map data: it falls away from the shore at about the slope of Colombo's coast
       const deep = sea ? Math.max(1.2, seaBed.depth(p.x, p.z)) : 0;
       const bridge = sea && !wet && p.y < 3 && !fly; // roads over water
-      hud.height(boat || player.swimming || driving || rides.on || riding ? 0 : p.y, sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0);
+      // (the lakes and the sea lie a little below the streets)
+      hud.height(boat || player.swimming || driving || rides.on || riding ? 0 : Math.max(0, p.y - (sea ? water.level(p.x, p.z) + SEA : 0)), sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0, !!flying);
     }
     taxi.update(dt, {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,
@@ -2015,7 +2023,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

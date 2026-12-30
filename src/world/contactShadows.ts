@@ -22,6 +22,8 @@ export class ContactShadows {
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      // airport and helipad paving is pulled forward so that it holds still from the air: the patches have to lie over it
+      polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>

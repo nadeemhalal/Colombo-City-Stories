@@ -1,3 +1,4 @@
+import { placeStatue } from './statues';
 import * as THREE from 'three';
 import { BIA, DOM, PLAN, SMALL, at, uv } from './airportSite';
 import { gateSpot } from './airports';
@@ -134,22 +135,12 @@ function carousel(k: Kit, u: number, d: number, L: number, no: string, from: str
 }
 /** the seated Buddha in a lit niche, on a lotus base, with flowers before it */
 function shrine(k: Kit, u: number, d: number) {
-  const s = k.sub(u, d), gold = hex(0xe0b04a), W = hex(0xf6f3ea), pink = hex(0xe0a0a8), y = Y;
+  const s = k.sub(u, d), gold = hex(0xe0b04a), W = hex(0xf6f3ea), y = Y;
   s.box(-1.9, 1.9, y, y + 0.9, -1.3, 0, hex(0xc9b99a)); s.deco(-1.95, 1.95, y + 0.9, y + 0.97, -1.36, 0, W);
   s.deco(-1.9, -1.6, y + 0.9, y + 4.1, -0.7, 0, W); s.deco(1.6, 1.9, y + 0.9, y + 4.1, -0.7, 0, W); s.deco(-1.9, 1.9, y + 3.8, y + 4.15, -0.7, 0, W); s.deco(-1.6, 1.6, y + 0.97, y + 3.8, -0.06, -0.02, hex(0x2d5f9a));
   s.deco(-0.75, 0.75, y + 1.7, y + 3.35, -0.1, -0.07, hex(0xf6dc8c), 1.25);
-  const ball = (rx: number, ry: number, rz: number, x: number, yy: number, z: number, col: RGB) => {
-    // turned from flat faces: small enough that they read as round
-    const b = k.b, N = 14, M = 8, row = (j: number, i: number): [number, number, number, number, number, number] => { const t = (j / M) * Math.PI, a = (i / N) * Math.PI * 2, nx = Math.sin(t) * Math.cos(a), ny = Math.cos(t), nz = Math.sin(t) * Math.sin(a); return [x + nx * rx, yy + ny * ry, z + nz * rz, nx, ny, nz]; };
-    const i0 = b.mb.count;
-    for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) { const [a, e, c, nx, ny, nz] = row(j, i), p = s.P(a, e, c), [mu, md] = s.map(a, c), [du, dd] = s.dir(nx, nz), w = b.N(du, ny, dd); b.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], col.clone().multiplyScalar(Math.max(0.55, b.shade(mu, e, md, du, ny, dd)) * (0.8 + 0.2 * ny)), { aTile: [0] }); }
-    for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const q = i0 + j * (N + 1) + i, [, , , nx, ny, nz] = row(j + 0.5, i + 0.5), [du, dd] = s.dir(nx, nz), w = b.N(du, ny, dd); b.mb.triFacing(q, q + 1, q + N + 1, ...w); b.mb.triFacing(q + 1, q + N + 2, q + N + 1, ...w); }
-  };
-  for (let i = 0; i < 9; i++) { const a = (i / 8) * Math.PI; ball(0.2, 0.16, 0.12, Math.cos(a) * 0.72, y + 1.1, -0.55 - Math.sin(a) * 0.3, pink); }
-  ball(0.8, 0.14, 0.42, 0, y + 1.2, -0.5, hex(0xe9b7bd));
-  ball(0.66, 0.17, 0.36, 0, y + 1.42, -0.52, gold); ball(0.34, 0.46, 0.22, 0, y + 1.85, -0.42, gold); ball(0.4, 0.14, 0.2, 0, y + 2.16, -0.42, gold);
-  for (const q of [1, -1]) { ball(0.11, 0.36, 0.13, q * 0.4, y + 1.86, -0.44, gold); ball(0.26, 0.09, 0.11, q * 0.2, y + 1.6, -0.68, gold); }
-  ball(0.1, 0.12, 0.1, 0, y + 2.32, -0.42, gold); ball(0.18, 0.23, 0.19, 0, y + 2.56, -0.43, gold); ball(0.08, 0.1, 0.08, 0, y + 2.82, -0.42, gold);
+  const f = k.b.f, at = s.P(0, y + 0.97, -0.66), out = s.dir(0, -1);
+  placeStatue('dhyana', f.ox + at[0], y + 0.97, f.oz + at[2], Math.atan2(f.ux * out[0] + f.dx * out[1], f.uz * out[0] + f.dz * out[1]), 1.25, gold, 1, 0.16);
   for (let i = 0; i < 9; i++) s.deco(-1.35 + i * 0.32, -1.2 + i * 0.32, y + 0.97, y + 1.05 + (i % 2) * 0.04, -1.2, -1.05, hex([0xf4f1ea, 0xe58aa0, 0xf0c94c][i % 3]));
   const [LU, LD] = s.map(0, -1.6); k.b.light(LU, y + 3.6, LD, 0.9, y - 0.3, y + 4.4);
 }
