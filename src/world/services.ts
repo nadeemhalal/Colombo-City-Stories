@@ -1,9 +1,9 @@
-import type { VenueKind, Venue } from './venues';
+import type { Venue } from './venues';
 
 // Where the police and the ambulances belong: the three stations and the three hospitals (their buildings are in venues.ts).
 
 export interface Site {
-  id: string; name: string; kind: VenueKind; free: boolean; er: boolean; minor: boolean;
+  id: string; name: string; kind: 'hospital' | 'police'; free: boolean; er: boolean; minor: boolean;
   /** in front of the door, and the way out of it */
   x: number; z: number; h: number;
   /** middle of the front at the wall, outwards normal, its width and how far the porch comes out */
@@ -14,7 +14,7 @@ export class Services {
   readonly sites: Site[];
   constructor(venues: Venue[]) {
     this.sites = venues.filter((v) => v.kind === 'hospital' || v.kind === 'police').map((v) => ({
-      id: v.id, name: v.name, kind: v.kind, free: true, er: true, minor: false, x: v.x + v.nx * 2.2, z: v.z + v.nz * 2.2, h: Math.atan2(v.nx, v.nz), wx: v.x, wz: v.z, nx: v.nx, nz: v.nz, w: v.w, d: 3,
+      id: v.id, name: v.name, kind: v.kind as 'hospital' | 'police', free: true, er: true, minor: false, x: v.x + v.nx * 2.2, z: v.z + v.nz * 2.2, h: Math.atan2(v.nx, v.nz), wx: v.x, wz: v.z, nx: v.nx, nz: v.nz, w: v.w, d: 3,
     }));
   }
   /** where somebody badly hurt is taken */

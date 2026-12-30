@@ -3,7 +3,9 @@ import type { FallPose } from './tumble';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addIndoorLight, indoor } from '../world/interiorKit';
 import { addLampLight } from '../world/lamplight';
-import { OUTFITS, palmFabric, type Outfit } from './character';
+import { OUTFITS, type Outfit } from './character';
+import { fabric } from './fabrics';
+import { Tailor } from './tailor';
 import { SPEED } from './controller';
 import type { Limb, Pose } from './moves';
 
@@ -58,6 +60,8 @@ export interface PlayerFigure {
   headAt?(out: THREE.Vector3): boolean;
   outfit: number;
   setOutfit(i: number): Outfit;
+  /** how fat and how muscular he is, 0 to 1 */
+  shape?(fat: number, muscle: number): void;
   /** 0 the left, 1 the right; left out: the other one */
   punch(side?: number): boolean;
   animate(dt: number, speed: number, onGround: boolean, velY: number, sprint: boolean): void;
@@ -157,7 +161,13 @@ export class RiggedCharacter implements PlayerFigure {
   private punchSide = 0;
   /** the clothes' materials, by the names hero.py gives them */
   private wear: Partial<Record<'Shirt' | 'Trousers' | 'Shoes' | 'Soles' | 'Trim', THREE.MeshStandardMaterial>> = {};
-  private palm: THREE.Texture | null = null;
+  private tailor: Tailor | null = null;
+  /** what was cut for him besides: long sleeves, a sarong, a tie with its shirt front, dark glasses */
+  private extra: Partial<Record<'sleeves' | 'sarong' | 'front' | 'tie' | 'shades' | 'trousers' | 'trim', THREE.Object3D>> = {};
+  private wrap = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide });
+  private tie = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+  /** how much wider than usual he is: his arms hang further out */
+  private girth = 0;
 
   /** Loads the model; resolves to null if the file is missing or broken, so the caller can fall back. */
   static async load(url: string): Promise<RiggedCharacter | null> {
@@ -256,27 +266,44 @@ export class RiggedCharacter implements PlayerFigure {
     // locomotion clips are driven by hand (shared phase), not by the mixer clock
     for (const l of LOCO) if (this.actions[l.key]) this.actions[l.key]!.timeScale = 0;
     if (this.actions.idle) this.w.idle = 1;
+    this.fitOut(model);
     this.setOutfit(0);
+  }
+
+  private fitOut(model: THREE.Object3D) {
+    const by = (n: string) => { let r: THREE.SkinnedMesh | null = null; model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && (m.material as THREE.Material).name === n) r = m; }); return r as THREE.SkinnedMesh | null; };
+    const body = by('MI_Skin'), shirt = by('MI_Shirt'), trousers = by('MI_Trousers'), eyes = by('MI_Eyes'), trim = by('MI_Trim');
+    if (!body || !shirt || !trousers || !eyes) return;
+    const T = (this.tailor = new Tailor(body)), white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.8 }), dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.15, metalness: 0.4, side: THREE.DoubleSide });
+    for (const m of [this.wrap, this.tie, white, dark]) { addLampLight(m); addIndoorLight(m, indoor.player); }
+    const E = this.extra;
+    E.trousers = trousers; if (trim) E.trim = trim;
+    E.sleeves = T.sleeves(shirt.material as THREE.Material) ?? undefined; E.sarong = T.sarong(trousers, this.wrap); [E.front, E.tie] = T.front(shirt, white, this.tie); E.shades = T.shades(eyes, dark);
+    for (const m of [body, shirt, trousers, trim]) if (m) T.take(m);
+  }
+
+  /** fat and muscle, 0 to 1 (0.35 and 0.25 are where he starts) */
+  shape(fat: number, muscle: number) {
+    this.girth = Math.max(0, (fat - 0.35) / 0.65) * 0.085 + Math.max(0, muscle - 0.25) * 0.06;
+    this.tailor?.fit(fat > 0.35 ? (fat - 0.35) / 0.65 : (fat - 0.35) / 0.35, (muscle - 0.25) / 0.75);
   }
 
   setOutfit(i: number) {
     this.outfit = ((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length;
     const o = OUTFITS[this.outfit];
     const { Shirt, Trousers, Shoes, Soles } = this.wear;
-    if (Shirt) {
-      if (o.print === 'palm' && !this.palm) {
-        this.palm = palmFabric().clone();
-        this.palm.wrapS = this.palm.wrapT = THREE.RepeatWrapping;
-        this.palm.repeat.setScalar(3.4); // the cloth's own coordinates are in metres
-        this.palm.anisotropy = 4;
-      }
-      const map = o.print === 'palm' ? this.palm : null;
-      if (Shirt.map !== map) { Shirt.map = map; Shirt.needsUpdate = true; }
-      Shirt.color.setHex(map ? 0xffffff : o.shirt);
-    }
-    Trousers?.color.setHex(o.lower);
+    const put = (m: THREE.MeshStandardMaterial | undefined, color: number, kind?: Outfit['print']) => {
+      if (!m) return;
+      const map = kind ? fabric(kind) : null;
+      if (m.map !== map) { if (!m.map !== !map) m.needsUpdate = true; m.map = map; }
+      m.color.setHex(kind === 'palm' ? 0xffffff : color);
+    };
+    put(Shirt, o.shirt, o.print); put(Trousers, o.lower, o.weave); put(this.wrap, o.lower, o.weave);
     Shoes?.color.setHex(o.sneakers ? 0xe4e2dc : o.slipper);
     Soles?.color.setHex(o.sneakers ? 0xf4f3ee : 0x2a2522);
+    const show = (k: keyof RiggedCharacter['extra'], on: boolean) => { const m = this.extra[k]; if (m) m.visible = on; };
+    show('sleeves', !!o.sleeves); show('sarong', !!o.sarong); show('trousers', !o.sarong); show('trim', o.tie === undefined); show('front', o.tie !== undefined); show('tie', o.tie !== undefined); show('shades', !!o.shades);
+    if (o.tie !== undefined) this.tie.color.setHex(o.tie);
     return o;
   }
 
@@ -416,7 +443,7 @@ export class RiggedCharacter implements PlayerFigure {
       if (!ua || !la || !hand || !mid || !idx || !pinky || this.slack < 0.01) continue;
       const v = w * this.slack, p = own(hand), s = own(ua);
       p.x += (side * 0.255 - p.x) * 0.6 * walk * (1 - w) * this.slack;
-      p.lerp(new THREE.Vector3(s.x + 0.075 * side, s.y - 0.453, s.z + 0.05), v);
+      p.lerp(new THREE.Vector3(s.x + (0.075 + this.girth) * side, s.y - 0.453, s.z + 0.05), v);
       this.reach(ua, la, hand, world(p.x, p.y, p.z), dir(0.35 * side, 0, -1));
       if (v > 0.01) {
         // fingers down, thumb forward

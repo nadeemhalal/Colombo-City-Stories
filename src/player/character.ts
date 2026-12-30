@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Fabric } from './fabrics';
 import { addLampLight } from '../world/lamplight';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -20,7 +21,16 @@ export interface Outfit {
   tee?: boolean;
   slipper: number;
   /** printed shirt fabric (the shirt colour is then ignored) */
-  print?: 'palm';
+  print?: Fabric;
+  /** the same for the trousers or the sarong */
+  weave?: Fabric;
+  /** down to the wrists */
+  sleeves?: boolean;
+  /** a tie of this colour, with a white shirt under the jacket */
+  tie?: number;
+  shades?: boolean;
+  /** where it is sold, and for how much; the rest are his already */
+  shop?: string; price?: number;
   /** side cargo pockets on the trousers */
   cargo?: boolean;
   /** trainers instead of rubber slippers */
@@ -34,6 +44,27 @@ export const OUTFITS: Outfit[] = [
   { name: 'Sarong and white shirt', shirt: 0xf1eee6, lower: 0x2c4a7a, sarong: true, slipper: 0x6b4a2e },
   { name: 'T-shirt and jeans', shirt: 0xc0392b, lower: 0x3b5373, tee: true, slipper: 0x1f1f1f },
   { name: 'Batik shirt', shirt: 0xd9822b, lower: 0x4a4038, slipper: 0x3a2a1d },
+  // (new ones go at the end: what he owns is remembered by number)
+  { name: 'Cricket supporter’s T-shirt and jeans', shirt: 0x1f45b5, lower: 0x3b5373, weave: 'denim', tee: true, sneakers: true, slipper: 0x23324d, shop: 'c1', price: 1200 },
+  { name: 'Check shirt and brown trousers', shirt: 0xffffff, print: 'check', lower: 0x5a4632, slipper: 0x2a1d14, shop: 'c1', price: 1800 },
+  { name: 'Striped shirt and khakis', shirt: 0xffffff, print: 'stripes', lower: 0xb59f78, slipper: 0x3a2a1d, shop: 'c1', price: 1900 },
+  { name: 'White shirt and black trousers', shirt: 0xf6f6f2, lower: 0x1b1c20, sleeves: true, slipper: 0x111111, shop: 'c1', price: 2400 },
+  { name: 'Navy suit, red tie', shirt: 0x1c2747, lower: 0x1c2747, sleeves: true, tie: 0xa3212b, slipper: 0x17110d, shop: 'c2', price: 38_000 },
+  { name: 'Pinstripe suit, silver tie', shirt: 0xffffff, print: 'pin', lower: 0xffffff, weave: 'pin', sleeves: true, tie: 0xb9bec8, slipper: 0x101010, shop: 'c2', price: 52_000 },
+  { name: 'Cream linen suit, blue tie', shirt: 0xe4d9bd, lower: 0xe4d9bd, sleeves: true, tie: 0x24508c, shades: true, slipper: 0x6b4526, shop: 'c2', price: 46_000 },
+  { name: 'Black suit, black tie', shirt: 0x141519, lower: 0x141519, sleeves: true, tie: 0x08080a, shades: true, slipper: 0x0b0b0b, shop: 'c2', price: 65_000 },
+  { name: 'Camouflage shirt and black cargos', shirt: 0xffffff, print: 'camo', lower: 0x1d1e21, cargo: true, sneakers: true, slipper: 0x222222, shop: 'c3', price: 7_500 },
+  { name: 'All black, with shades', shirt: 0x15161a, lower: 0x1a1b1f, sleeves: true, shades: true, sneakers: true, slipper: 0x111111, shop: 'c3', price: 11_000 },
+  { name: 'Orange long-sleeve and grey jeans', shirt: 0xe8641b, lower: 0x5e646c, weave: 'denim', sleeves: true, sneakers: true, slipper: 0x222222, shop: 'c3', price: 8_900 },
+  { name: 'White tee and camouflage trousers', shirt: 0xf2f1ec, lower: 0xffffff, weave: 'camo', shades: true, sneakers: true, slipper: 0x222222, shop: 'c3', price: 9_200 },
+  { name: 'Blue batik shirt', shirt: 0xffffff, print: 'batik', lower: 0xd8cdb4, slipper: 0x3a2a1d, shop: 'c4', price: 6_500 },
+  { name: 'Green batik shirt and sarong', shirt: 0xffffff, print: 'batikgreen', lower: 0xffffff, weave: 'sarong', sarong: true, slipper: 0x3a2a1d, shop: 'c4', price: 9_800 },
+  { name: 'National dress', shirt: 0xfaf9f4, lower: 0xfaf9f4, sleeves: true, sarong: true, slipper: 0x5a3b22, shop: 'c4', price: 14_000 },
+  { name: 'White shirt and batik sarong', shirt: 0xf6f4ec, lower: 0xffffff, weave: 'batik', sarong: true, slipper: 0x5a3b22, shop: 'c4', price: 7_900 },
+  { name: 'Football kit', shirt: 0xffffff, print: 'hoops', lower: 0x15161a, sneakers: true, slipper: 0x222222, shop: 'c5', price: 5_400 },
+  { name: 'Blue tracksuit', shirt: 0x1f5fd0, lower: 0x173f8c, sleeves: true, sneakers: true, slipper: 0x222222, shop: 'c5', price: 8_200 },
+  { name: 'Cricket whites', shirt: 0xf7f6f0, lower: 0xf3f1e8, sleeves: true, sneakers: true, slipper: 0xdddddd, shop: 'c5', price: 7_800 },
+  { name: 'Training top and joggers', shirt: 0x6d747c, lower: 0x23262b, tee: true, sneakers: true, slipper: 0x222222, shop: 'c5', price: 4_600 },
 ];
 
 const SKIN = 0x9a6546; // matched to the player's portrait

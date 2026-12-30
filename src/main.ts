@@ -74,7 +74,7 @@ import { mendBanks } from './world/banks';
 import { Emergency, STAFF } from './game/emergency';
 import { Health, HealthBars } from './game/health';
 import { Services } from './world/services';
-import { onVenue, prepareVenues, VenueFronts, venueFronts, venues, venueSpots } from './world/venues';
+import { dishesOf, onVenue, prepareVenues, type Spot as VenueSpot, VenueFronts, venueFronts, venues, venueSpots } from './world/venues';
 import { SettingsPanel } from './ui/settings';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
@@ -102,6 +102,10 @@ import { loadPeople } from './people/models';
 import { MANOJ_OUTFITS, MAYOR_OUTFITS } from './people/looks';
 import { Phone } from './ui/phone';
 import { CAST } from './story/people';
+import { Body } from './game/body';
+import { Workout, TASKS } from './game/workout';
+import { OUTFITS } from './player/character';
+import { Admirers } from './talk/admirers';
 import { Life, OPENING, startOver } from './story/life';
 import { Coach } from './story/coach';
 import { buildHome, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, prepareHome } from './world/home';
@@ -295,7 +299,7 @@ async function main() {
   let worthT = 0;
   const moves = new Moves();
   /** how hard he hits */
-  const might = () => 1;
+  const body = new Body(), might = () => body.might;
   player.keepIn = (p) => keepOnMap(p, city.bounds);
   const follow = new FollowCamera(camera, collision);
 
@@ -351,7 +355,8 @@ async function main() {
   peds.furniture = furniture;
   const sound = new Sound();
   // ways to earn: taxi fares, fishing, driving a bus or a train
-  const wallet = new Wallet(() => sound.cash()), menu = new Menu();
+  const wallet = new Wallet(() => sound.cash()), menu = new Menu(), workout = new Workout(wallet);
+  scene.add(workout.group);
   const taxi = new Taxi(city, peds, graph, wallet);
   const fishing = new Fishing(wallet, menu, player.water, (n) => sound.splash(n));
   const busJob = new BusJob(city, graph, furniture, peds, wallet, menu, () => sound.ding());
@@ -546,6 +551,7 @@ async function main() {
     if (ped >= 0) {
       const p = peds.peds[ped], who = { id: ped, kind: p.kind, fem: p.fem, special: p.post?.name };
       facing = p; peds.setTalk(ped, true);
+      if (admirers.now?.id === ped) { const { name } = admirers.now, line = admirers.line(); talk.start(name, line, () => { admirers.leave(); peds.setTalk(ped, false); facing = null; }); return; }
       talk.start(nameOf(who), conversation(who, world()), () => { peds.setTalk(ped, false); facing = null; });
     } else if (interiors.guest(guest).who === 'amma') {
       facing = interiors.guest(guest); interiors.setTalk(guest, true);
@@ -1111,8 +1117,8 @@ async function main() {
   const showCard = () => { $('fade').replaceChildren(OPENING[card], Object.assign(document.createElement('small'), { textContent: touch.active ? 'Tap to go on' : 'Press any key to go on' })); };
   if (card === 0) $('fade').classList.add('show');
   /** lying down at home: the night passes */
-  const sleep = () => fade('You sleep.', () => { minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
-  const fade = (words: string, then: () => void) => { phone.close(); talk.close(); $('fade').textContent = words; $('fade').classList.add('show'); fadeT = blackout = 3; fadeGo = then; };
+  const sleep = () => fade('You sleep.', () => { body.rest(); minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
+  const fade = (words: string, then: () => void) => { phone.close(); talk.close(); $('fade').textContent = words; $('fade').classList.add('show'); fadeT = blackout = Math.max(3, words.length / 24); fadeGo = then; };
   const tempE = new THREE.Vector3();
   const story = new Episode1({
     player, peds, collision, phone, wallet, camera, scene, lead,
@@ -1202,6 +1208,10 @@ async function main() {
 
   // ---------------------------------------------------------------- health, the police on the street and the ambulance
   const health = new Health(), bars = new HealthBars($('bars'));
+  let shapeAs = '';
+  const reshape = () => { player.pace = body.pace; health.cap = body.cap; const k = `${body.fat.toFixed(3)} ${body.muscle.toFixed(3)}`; if (k !== shapeAs) { shapeAs = k; character.shape?.(body.fat, body.muscle); } };
+  body.onChange = reshape; body.say = (t) => wallet.toast(t, 7);
+  reshape();
   if (saved?.hp) health.hp = Math.min(1, Math.max(0.2, saved.hp));
   health.onLow = () => wallet.toast(story.step !== 'off' ? 'You are badly hurt.' : 'You are badly hurt. See a doctor, or ring 1990 for an ambulance.', 7);
   health.onOut = () => {
@@ -1227,12 +1237,51 @@ async function main() {
     vehicle: () => driving, heading: () => driving?.heading ?? player.facing, adopt: (info) => adopt(info), scrap: (v) => scrap(v), seen: (x, z, r) => sight.sees(x, z, r, 300), way: (x, z, tx, tz) => busJob.guide(x, z, tx, tz),
   }, (x, z) => isLand(mask, x, z));
   scene.add(emergency.group);
+  // ---- what he owns to wear
+  const owned = new Set<number>(OUTFITS.flatMap((o, i) => (o.shop ? [] : [i])));
+  try { for (const i of JSON.parse(read('seeColombo.clothes') ?? '[]')) if (OUTFITS[i]) owned.add(i); } catch { /* only the first ones */ }
+  if (!owned.has(character.outfit)) character.setOutfit(0);
+  const putOn = (i: number) => { const o = character.setOutfit(i); store('seeColombo.outfit', String(character.outfit)); return o; };
+  const PASS = 300;
+  /** the counter of a restaurant, the till of a clothes shop, or a machine at the gym */
+  const venueCue = (s: VenueSpot): { text: string; go: () => void } | null => {
+    if (menu.open) return null;
+    const here = { x: s.x, z: s.z };
+    if (s.act === 'menu') return { text: `Order at ${s.v.name}`, go: () => menu.show(s.v.name, `Stomach: ${body.hunger}. Body: ${body.words}.`, dishesOf(s.v).map((d) => ({
+      label: d.name, note: `${rs(d.price)}${d.protein >= 0.7 ? ' · good for muscle' : d.fat >= 0.8 ? ' · fattening' : ''}`,
+      go: () => {
+        if (!wallet.spend(d.price)) { wallet.toast('Not enough money for that.'); return; }
+        workout.start('eat', { ...here, h: player.facing }, here, () => { const full = body.full > 0.95; body.eat(d); health.heal(Math.min(body.cap, health.hp + 0.25)); wallet.toast(full ? 'You were full already. That goes to the belly.' : `${d.name}. ${body.full > 0.9 ? 'You are full.' : 'That helped.'}`); }, d.color);
+      },
+    })), here) };
+    if (s.act === 'wardrobe') return { text: `Look at the clothes`, go: () => menu.show(s.v.name, 'Anything you buy is yours to keep. O changes your clothes later.', OUTFITS.map((o, i) => ({ o, i })).filter(({ o }) => o.shop === s.v.id).map(({ o, i }) => ({
+      label: o.name, note: character.outfit === i ? 'you have it on' : owned.has(i) ? 'yours: put it on' : rs(o.price!),
+      go: () => {
+        if (!owned.has(i)) { if (!wallet.spend(o.price!)) { wallet.toast('Not enough money for that.'); return; } owned.add(i); store('seeColombo.clothes', JSON.stringify([...owned].filter((q) => OUTFITS[q].shop))); }
+        putOn(i); follow.yaw = player.facing + 0.5; wallet.toast(`${o.name}. It suits you.`);
+      },
+    })), here) };
+    if (s.act === 'doctor' || s.act === 'desk') return null;
+    const task = s.act, begin = () => { follow.yaw = s.at!.h + (task === 'bench' ? 1.2 : 0.75); follow.pitch = 0.15; workout.start(task, s.at!, here, (e) => wallet.toast(body.train(task, e), 5)); };
+    return { text: TASKS[task], go: () => {
+      if (body.pass > body.clock) { begin(); return; }
+      menu.show(s.v.name, `Body: ${body.words}.`, [{ label: 'Day pass, everything included', note: rs(PASS), go: () => { if (wallet.spend(PASS)) { body.pass = body.clock + 1440; begin(); } else wallet.toast('Not enough money for a pass.'); } }], here);
+    } };
+  };
+  const admirers: Admirers = new Admirers({
+    peds: peds.peds, name: (id) => nameOf({ id, kind: peds.peds[id].kind, fem: true }), stop: (id, on) => peds.setTalk(id, on), say: (t) => wallet.toast(t, 5), money: () => wallet.money,
+    out: (o, her) => fade(`An outing with ${her}\n\n${o.story}`, () => { wallet.spend(o.cost); minutes += o.hours * 60; body.full = Math.min(1, body.full + 0.3); health.heal(Math.min(body.cap, health.hp + 0.3)); wallet.toast(`You went out with ${her}.`); }),
+    // word gets round, all the way to his wife
+    first: () => phone.after(45, () => life.once('outing', 'grace', 'Nilu’s cousin says she saw you with somebody. I am not there and I know what you have been through. But I would rather hear it from you, Midan.')),
+  });
   /** in a hospital or a police station: what he can do there */
   const doorCue = (): { text: string; go: () => void } | null => {
     if (driving || !player.onGround || player.pos.y > 1) return null;
     const { x, z } = player.pos, at = spots.find((q) => Math.hypot(q.x - x, q.z - z) < 1.7);
     if (!at) return null;
     if (at.act === 'doctor' && health.hp < 0.97) return { text: 'See a doctor (free)', go: () => fade('You take a number and wait.', () => { health.heal(); minutes += 90; wallet.toast('As good as new.'); }) };
+    const more = venueCue(at);
+    if (more) return more;
     if (at.act === 'desk' && trouble.count) return { text: 'Give yourself up', go: () => trouble.caught(true) };
     return null;
   };
@@ -1401,8 +1450,7 @@ async function main() {
       jHeld = 0; jDone = false;
     }
     if (input.wasPressed('KeyO')) {
-      const o = character.setOutfit(character.outfit + 1);
-      try { localStorage.setItem('seeColombo.outfit', String(character.outfit)); } catch { /* storage blocked */ }
+      const list = [...owned].sort((a, b) => a - b), o = putOn(list[(list.indexOf(character.outfit) + 1) % list.length]);
       $('banner').textContent = o.name;
       $('banner').classList.add('show');
       outfitBannerT = 2;
@@ -1423,14 +1471,15 @@ async function main() {
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
     if (input.wasPressed('BracketRight')) minutes += 60;
     if (input.wasPressed('BracketLeft')) minutes -= 60;
-    if (input.wasPressed('KeyR')) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
+    if (input.wasPressed('KeyR')) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
     if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
+    if (started && !paused && !clockHeld && !coach.early && !talk.open && blackout <= 0) body.update(dt * DAY_RATE);
 
     // get in / out of a tuk-tuk
     let nearTuk: Vehicle | null = null;
     let nearCar: Agent | null = null;
-    const free = !driving && !rides.on && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !fishing.busy && !wasTalking && !talk.open;
+    const free = !driving && !rides.on && !riding && !flying && !sailing && !tumble.active && blackout <= 0 && !fishing.busy && !wasTalking && !talk.open && !workout.task;
     let nearAir: Aircraft | null = null;
     if (free) { let bd = 3; for (const a of fleet) { if (a.wreckT > 0) continue; const d = a.distanceTo(player.pos); if (d < bd) { bd = d; nearAir = a; } } }
     // up on a raised road, or down on the street
@@ -1472,7 +1521,8 @@ async function main() {
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;
     if (enterKey && !paused && !wasTalking) {
-      if (cue) cue.go();
+      if (workout.task) workout.quit(player);
+      else if (cue) cue.go();
       else if (fishing.busy) { /* strikes, in fishing.update */ }
       else if (menu.open) menu.close();
       else if (riding) { if (trainStopped) leaveTrain(); else jumpTrain(); }
@@ -1504,7 +1554,7 @@ async function main() {
     if (interiors.inLift && !paused) for (let i = 0; i < interiors.inLift.stops.length; i++) if (input.wasPressed(`Digit${i + 1}`) || input.wasPressed(`Numpad${i + 1}`)) interiors.press(i);
     if (!paused && input.wasPressed('KeyV') && (free || rides.on) && !interiors.inside && !player.swimming && blackout <= 0) { if (menu.open) menu.close(); else rides.key(); }
     const ridePrompt = rides.on || free ? rides.prompt() : '';
-    const promptText = cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : 'Get on'} the ${nearTuk.type.label}`
+    const promptText = workout.task ? (workout.task === 'eat' ? '' : 'Stop') : cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : 'Get on'} the ${nearTuk.type.label}`
       : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearBay ? `Take the ${VEHICLE_TYPES[nearBay.type].label}` : nearCar ? `Take the ${carLabel}` : free && circuitRace.desk ? 'Enter a race' : trainStopped ? 'Get off the train' : riding ? 'Jump off' : driving && !stepOut() ? 'Jump out' : talkLabel || '';
     const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;
@@ -1619,6 +1669,8 @@ async function main() {
         rodT = f || r ? rodT + dt : 0;
         if (rodT > 0.35) fishing.stop('You packed up your rod.');
         player.facing = rodH;
+      } else if (workout.task) {
+        workout.update(dt, input.wasPressed('Space'), player);
       } else if (talk.open) {
         // stands still, turned to whoever is speaking
         player.vel.set(0, 0);
@@ -1713,7 +1765,7 @@ async function main() {
     const over = fly || boat ? null : flights.noise();
     sound.aircraft(fly ? flownLike(fly.kind) : boat ? 'sea' : over ? over.kind : null, over ? over.level : fly ? fly.spin * (0.55 + 0.45 * fly.throttle) : boat ? 0.15 + Math.min(1, Math.abs(boat.speed) / 14) * 0.85 : 0);
     const afoot = !fly && !driving && !rides.on && !boat && !riding && !tumble.active, diveTilt = player.swimming && free && player.depth > 0.35 ? Math.atan2(player.rise, Math.max(0.8, player.vel.length())) : 0;
-    character.posed = afoot && fishing.pose === null ? moves.pose(paused ? 0 : dt, { swim: player.swimming ? Math.min(1, player.vel.length() / 2.9) : null, under: player.depth > 0.35, climb: player.climb, crouch: player.crouching, speed: player.vel.length(), onGround: player.onGround }) : null;
+    character.posed = workout.pose && afoot ? workout.pose : workout.task ? null : afoot && fishing.pose === null ? moves.pose(paused ? 0 : dt, { swim: player.swimming ? Math.min(1, player.vel.length() / 2.9) : null, under: player.depth > 0.35, climb: player.climb, crouch: player.crouching, speed: player.vel.length(), onGround: player.onGround }) : null;
     character.rod = fishing.pose;
     character.phone = !phone.open || fly || driving || rides.on || boat || riding ? null : phone.app === 'camera' ? 'selfie' : phone.calling ? 'call' : 'look';
     if (!fly && !driving) character.root.visible = !trainJob.train && !(phone.app === 'camera' && !phone.selfie);
@@ -2003,6 +2055,7 @@ async function main() {
         if (!serves()) wail = false;
         traffic.wailer = wail ? { x: driving!.pos.x, z: driving!.pos.z, heading: driving!.heading } : null;
         if (wail && (wailT -= dt) <= 0) { wailT = 1.1; sound.siren(0.7, driving!.type.name === 'ambulance'); }
+        if (!talk.open) admirers.update(dt, free && !interiors.inside && !menu.open && !phone.open && !coach.early && story.step === 'off' && !trouble.count && player.pos.y < 1 && !player.swimming && !onHolyGround(player.pos.x, player.pos.z), body.fit, player.pos.x, player.pos.z);
         trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding || rides.on) || fadeT > 0 || talk.open, () => !interiors.inside && peds.about(player.pos.x, player.pos.z, 30) > 2);
         aid.update(dt, (k) => input.wasPressed(k), player.pos.x, player.pos.z, driving ? Math.abs(driving.speed) : null, player.vel.length() < 0.5, menu.open || talk.open || phone.open || !!interiors.inLift, story.step !== 'off' || fadeT > 0 || blackout > 0 || !!(flying || sailing || riding || rides.on || interiors.inside));
         if (aid.kneeling && aid.who) { const w = aid.who, h = Math.atan2(w.x - player.pos.x, w.z - player.pos.z); player.facing += Math.atan2(Math.sin(h - player.facing), Math.cos(h - player.facing)) * Math.min(1, dt * 6); }
@@ -2078,7 +2131,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { venues, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

@@ -23,6 +23,9 @@ const KINDS = {
   super: ['Supermarkets', '#1d7a4c', 'M2.800 4.500h2.900l.6 2.400h14l-1.900 7.300H8.100L8.500 16h10v1.800H7L4.300 6.300H2.800zM9 18.300a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3zM16.800 18.300a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z'],
   meat: ['Meat shops', '#97302a', 'M14.500 4a5.500 5.500 0 0 1 2.200 10.500c-1.700.8-3.400.700-4.900.300l-2.900 2.900a2 2 0 1 1-2.900 1.700A2 2 0 1 1 6.400 15.200l2.800-2.900C8 8.500 10.500 4 14.500 4z'],
   fish: ['Fish markets', '#0d86a3', 'M3 7.500l4.300 3C9 8.300 11.400 7 14 7c3.200 0 5.900 1.900 7.500 5-1.600 3.100-4.300 5-7.500 5-2.600 0-5-1.300-6.700-3.500l-4.300 3 1.300-4.500zM16.800 9.900a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z'],
+  gym: ['Gyms', '#b3262b', 'M3 10h1.8V8h2.400v3.200h9.600V8h2.400v2H21v4h-1.800v2h-2.400v-3.200H7.200V16H4.800v-2H3z'],
+  food: ['Restaurants', '#d9730d', 'M6.200 3.500h1.300v5h1V3.500h1.300v5h1V3.500h1.300v5.800a2.600 2.600 0 0 1-1.800 2.400V20.500H8v-8.800a2.600 2.600 0 0 1-1.800-2.400zM15 3.500c1.900.6 3 2.900 3 5.600v4.400h-1.200v7H15z'],
+  clothes: ['Clothes shops', '#8a3fa8', 'M8.800 4c.6 1.300 1.700 2 3.200 2s2.600-.7 3.200-2l5.800 3-2 4.200-2.200-.9V20H7.200v-9.700l-2.200.9L3 7z'],
   fuel: ['Fuel', '#d1481f', 'M5 4.500h9v7h1.200a1.800 1.800 0 0 1 1.800 1.800v3a.7.7 0 0 0 1.400 0v-5.500L16 8.500l1.300-1.300 2.900 2.900v6.200a2.500 2.500 0 0 1-5 0v-3H14V19.500H5zM7 6.500v3.500h5V6.500z'],
   charge: ['Charging points', '#12966f', 'M13.500 3L6 13.300h4.700L9.500 21 18 10.200h-5.200z'],
   plane: ['Airports', '#1d6fb8', 'M12 3c.9 0 1.400 1 1.400 2.300V9.400l7 4.300v2l-7-2.200v3.700l2 1.500V20L12 19l-3.400 1v-1.300l2-1.500v-3.700l-7 2.200v-2l7-4.300V5.300C10.600 4 11.100 3 12 3z'],
@@ -120,7 +123,7 @@ export function mapPlaces(city: CityData, shops: { x: number; z: number; name: s
       break;
     }
   }
-  const KIND: Record<string, MapKind> = { super: 'super', meat: 'meat', fish: 'fish', office: 'office', fuel: 'fuel', charge: 'charge', showroom: 'showroom' };
+  const KIND: Record<string, MapKind> = { super: 'super', meat: 'meat', fish: 'fish', office: 'office', fuel: 'fuel', charge: 'charge', showroom: 'showroom', gym: 'gym', food: 'food', clothes: 'clothes' };
   for (const q of shops) if (q.kind !== 'police' && q.kind !== 'hospital') out.push({ x: q.x, z: q.z, name: q.name, kind: KIND[q.kind] ?? 'office', rank: q.kind === 'office' ? 2 : q.kind === 'fuel' || q.kind === 'fish' ? 4 : 5 });
   for (const q of stands) out.push({ x: q.x, z: q.z, name: `Bus job: ${q.name}`, kind: 'bus', rank: 3 });
   for (const q of city.busStations ?? []) add({ x: q.x, z: q.z, name: /^\d+$/.test(q.n) ? `Bus stand (${q.n})` : q.n, kind: 'bus', rank: 5 }, 150);

@@ -13,6 +13,9 @@ export class Health {
   /** never quite to nothing (in the middle of an episode) */
   spare = false;
 
+  /** the most he can have: a man who starves is never well */
+  cap = 1;
+
   /** share: 0 to 1 */
   hurt(share: number) {
     if (share <= 0 || this.hp <= 0) return;
@@ -28,7 +31,8 @@ export class Health {
   update(dt: number) {
     this.calmT += dt; this.flashT = Math.max(0, this.flashT - dt);
     // rest helps, up to a point; the rest takes a doctor
-    if (this.calmT > 8 && this.hp > 0 && this.hp < 1) this.hp = Math.min(1, this.hp + dt * (this.hp < 0.6 ? 0.012 : 0.005));
+    if (this.calmT > 8 && this.hp > 0 && this.hp < this.cap) this.hp = Math.min(this.cap, this.hp + dt * (this.hp < 0.6 ? 0.012 : 0.005));
+    else if (this.hp > this.cap) this.hp = Math.max(this.cap, this.hp - dt * 0.004);
     const k = Math.round(this.hp * 200);
     if (k !== this.shown) {
       this.shown = k;

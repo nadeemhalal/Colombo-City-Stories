@@ -29,6 +29,8 @@ export class PlayerController {
   onGround = true;
   facing = 0; // radians, 0 = +z
   sprinting = false;
+  /** heavy men run slower */
+  pace = 1;
   /** speed of the last landing (m/s), until someone reads it and sets it back to 0 */
   landed = 0;
   /** roofs of the vehicles close by (set by main each frame) */
@@ -154,7 +156,7 @@ export class PlayerController {
     else if (this.crouching && input.wasPressed('Space')) { this.crouching = false; this.jumpBuffer = -1; }
     this.sprinting = wl > 0 && !walk && !this.crouching && this.wading < 0.45;
     // the deeper he stands in it, the slower
-    const target = (wl === 0 ? 0 : this.swimming ? (walk ? SWIM.easy : SWIM.fast) : this.crouching ? SPEED.crouch : walk ? SPEED.walk : SPEED.sprint) * (this.swimming ? 1 : 1 - 0.72 * Math.min(1, this.wading / WADE));
+    const target = (wl === 0 ? 0 : this.swimming ? (walk ? SWIM.easy : SWIM.fast) * this.pace : this.crouching ? SPEED.crouch : walk ? SPEED.walk : SPEED.sprint * this.pace) * (this.swimming ? 1 : 1 - 0.72 * Math.min(1, this.wading / WADE));
 
     const accel = this.swimming ? 2.2 : this.onGround ? 12 : 2.5;
     const k = 1 - Math.exp(-accel * dt);
