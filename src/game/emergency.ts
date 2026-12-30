@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { VEHICLE_TYPES, trafficShape, typeIndex, vehicleMaterial } from '../traffic/models';
 import { BARS } from '../traffic/livery';
-import { type Agent, type Circle, type Traffic, type Box } from '../traffic/traffic';
+import { roofOf, type Agent, type Circle, type Traffic, type Box } from '../traffic/traffic';
 import type { Actor, Ped, Pedestrians } from '../people/pedestrians';
 import type { Collision } from '../world/collision';
 import type { Services, Site } from '../world/services';
@@ -539,7 +539,7 @@ export class Emergency {
   circles(out: Circle[]) {
     for (const b of this.close) { const t = VEHICLE_TYPES[b.type], r = t.width / 2, l = t.len / 2 - r; for (const k of [-1, -0.33, 0.33, 1]) out.push({ x: b.x + Math.sin(b.h) * l * k, z: b.z + Math.cos(b.h) * l * k, r }); }
   }
-  boxes(): Box[] { return this.close.map((b) => ({ x: b.x, z: b.z, hx: Math.sin(b.h), hz: Math.cos(b.h), l: VEHICLE_TYPES[b.type].len / 2, w: VEHICLE_TYPES[b.type].width / 2 })); }
+  boxes(): Box[] { return this.close.map((b) => ({ x: b.x, z: b.z, hx: Math.sin(b.h), hz: Math.cos(b.h), l: VEHICLE_TYPES[b.type].len / 2, w: VEHICLE_TYPES[b.type].width / 2, h: roofOf(b.type), y: 0, v: 0 })); }
   shade(add: (x: number, z: number, h: number, w: number, l: number) => void) { for (const b of this.close) add(b.x, b.z, b.h, VEHICLE_TYPES[b.type].width / 2, VEHICLE_TYPES[b.type].len / 2); }
   /** one he could get into */
   bay(x: number, z: number, r: number): Bay | null {

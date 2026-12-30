@@ -59,12 +59,20 @@
 
     <div id="hud">
       <div id="loc"><div id="loc-area"></div><div id="loc-height"></div></div>
-      <div id="topright"><div id="clock"></div><div id="found"></div><div id="money"></div><div id="phone-key"><b>P</b> phone<span id="phone-badge"></span></div><div id="fps"></div></div>
+      <div id="topright">
+        <div id="clock"></div>
+        <div class="stat cash" title="Cash"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3" class="cut"/></svg><span id="money"></span></div>
+        <div class="stat" title="Net worth"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18v-2H3zM5 16h3V9H5zm5 0h3V5h-3zm5 0h3v-9h-3z"/></svg><span id="worth"></span></div>
+        <div class="stat" title="Cars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v-4l2-5h12l2 5v4h-1.2a2.3 2.3 0 0 1-4.6 0H9.800a2.3 2.3 0 0 1-4.6 0zM7.300 8.600 6.200 11.500h11.600L16.700 8.600z" fill-rule="evenodd"/></svg><span id="cars"></span></div>
+        <div id="stars" role="status"></div>
+        <div id="phone-key"><b>P</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg><span id="phone-badge"></span></div>
+        <div id="found" hidden></div><div id="fps" hidden></div>
+      </div>
       <div id="banner"></div>
       <div id="job"><div id="job-title"></div><div id="job-info"></div><div id="job-bar"><i></i></div></div>
       <div id="job-toast"></div>
       <div id="tip" role="status"><b id="tip-title"></b><span id="tip-text"></span></div>
-      <div id="card"><div id="card-title"></div><div id="card-info"></div></div>
+      <div id="card" role="status"><div id="card-count"></div><div id="card-title"></div><div id="card-info"></div></div>
       <canvas id="minimap"></canvas>
       <div id="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><b>✚</b><i><u></u></i></div>
       <div id="bars"></div>
@@ -81,7 +89,7 @@
       <div id="help">
         <h3>How to play <span class="k">Press H to close</span><span class="t">Tap to close</span></h3>
         <div class="cols keyed">
-          <section><h4>On foot</h4><p><b>WASD</b> run</p><p><b>Shift</b> walk</p><p><b>Mouse</b> look (or arrow keys)</p><p><b>Space</b> jump, or climb a low wall</p><p><b>Enter</b> talk, get in, open, board</p><p><b>V</b> call a tuk-tuk, wait for a bus</p><p><b>F</b> punch</p><p><b>Z</b> run by itself</p></section>
+          <section><h4>On foot</h4><p><b>WASD</b> run</p><p><b>Shift</b> walk</p><p><b>Mouse</b> look (or arrow keys)</p><p><b>Space</b> jump; hold it against a wall, a car or a platform to climb</p><p><b>C</b> crouch</p><p><b>Enter</b> talk, get in, open, board</p><p><b>V</b> call a tuk-tuk, wait for a bus</p><p><b>F</b> or click: hit; keep going for kicks and a flying kick</p><p><b>X</b> dance</p><p><b>Z</b> run by itself</p></section>
           <section><h4>Driving</h4><p><b>W S</b> go and slow down</p><p><b>A D</b> steer</p><p><b>Space</b> brake</p><p><b>Q</b> horn</p><p><b>B</b> fuel and repairs</p><p><b>Enter</b> get out (jump out at speed)</p><p><b>J</b> skip a passenger; hold it to stop taxi jobs</p></section>
           <section><h4>Phone, map and jobs</h4><p><b>P</b> phone: messages, camera, your story</p><p><b>M</b> map: set a marker or travel</p><p><b>K</b> jobs</p><p><b>L</b> stories you have heard</p></section>
           <section><h4>Flying</h4><p><b>Space C</b> up and down</p><p><b>W S</b> speed</p><p><b>A D</b> turn</p><p><b>Shift</b> afterburner in the jet</p></section>
@@ -91,6 +99,7 @@
         </div>
         <div class="cols touched">
           <section><h4>Moving</h4><p><b>Left thumb</b> walk, run and steer</p><p><b>Drag</b> anywhere else to look round</p><p><b>Two fingers</b> camera closer or further</p><p><b>Yellow button</b> talk, get in, get out</p></section>
+          <section><h4>Climb and fight</h4><p><b>Jump</b> hold it while walking into a wall, a car or a platform to climb</p><p><b>Punch</b> keep tapping for kicks and a flying kick</p></section>
           <section><h4>Buttons</h4><p><b>Right side</b> change with what you are doing</p><p><b>📱</b> messages, camera, your story</p><p><b>Small map</b> tap it for the big map</p><p><b>☰</b> jobs, pause and the rest</p></section>
           <section><h4>Driving</h4><p><b>Stick up</b> go</p><p><b>Brake</b> stop, then hold to back up</p><p><b>Fuel</b> fill up and repair</p><p><b>Tilt</b> steer by turning your phone</p></section>
         </div>

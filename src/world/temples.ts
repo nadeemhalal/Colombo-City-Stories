@@ -247,10 +247,10 @@ function seemaMalaka(collision: Collision) {
     const n = Math.max(1, Math.round((b - a) / 0.62));
     for (let i = 0; i <= n; i++) { const p = a + 0.12 + ((b - a - 0.24) * i) / n; q(p - 0.07, p + 0.07, -0.12, 0.12, 0.36, 0.5, PLAIN, WHITE, T.thin); }
     const lo = Math.min(o, o - s * 0.45), hi = Math.max(o, o - s * 0.45);
-    if (along === 'u') solid(a, b, lo, hi, statues ? TOP + 1.6 : H + 0.1, BED); else solid(lo, hi, a, b, statues ? TOP + 1.6 : H + 0.1, BED);
+    if (along === 'u') solid(a, b, lo, hi, H + 0.1, BED); else solid(lo, hi, a, b, H + 0.1, BED);
     if (!statues) return;
     const [gap, col, face] = statues, k = Math.floor((b - a - 0.9) / gap);
-    for (let i = 0; i <= k; i++) { const p = (a + b) / 2 + (i - k / 2) * gap, c = o - s * 0.22; if (along === 'u') put('seated', p, c, H + 0.1, 0, s * face, 0.82, col); else put('seated', c, p, H + 0.1, s * face, 0, 0.82, col); }
+    for (let i = 0; i <= k; i++) { const p = (a + b) / 2 + (i - k / 2) * gap, c = o - s * 0.22; post(along === 'u' ? p : c, along === 'u' ? c : p, 0.42, 99); if (along === 'u') put('seated', p, c, H + 0.1, 0, s * face, 0.82, col); else put('seated', c, p, H + 0.1, s * face, 0, 0.82, col); }
   };
   wall('u', -10, -2, -9.5, -1, [1.45, GOLDEN, 1]); wall('u', 2.8, 11, -9.5, -1, [1.45, GOLDEN, 1]);
   wall('d', -9.5, -1.7, -10, -1, [2, BRONZE, -1]); wall('d', 0.6, 11.5, -10, -1, [1.75, BRONZE, -1]);

@@ -10,7 +10,7 @@ export interface TouchState { mode: TouchMode; prompt: string; /** the fuel butt
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
-  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'ShiftLeft', label: 'Walk', toggle: true }, { code: 'KeyF', label: 'Punch' }, { code: 'KeyV', label: 'Ride' }],
+  foot: [{ code: 'Space', label: 'Jump', big: true }, { code: 'KeyC', label: 'Crouch' }, { code: 'KeyF', label: 'Punch' }, { code: 'KeyV', label: 'Ride' }],
   drive: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fuel' }],
   heli: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   plane: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
@@ -90,7 +90,7 @@ export class TouchControls {
       root.append(b);
     }
     item('Map', key('KeyM')); item('Pause and settings', () => this.onPause()); item('Back home', key('KeyR'));
-    item('How to play', key('KeyH')); item('An hour later', key('BracketRight')).className = 'extra'; item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
+    item('How to play', key('KeyH')); item('An hour later', key('BracketRight')).className = 'extra'; item('Dance', key('KeyX')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
     item('Jobs', key('KeyK')).className = 'jobs'; item('Stories', key('KeyL')).className = 'extra'; item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
     act.addEventListener('click', () => input.tap(this.actKey));

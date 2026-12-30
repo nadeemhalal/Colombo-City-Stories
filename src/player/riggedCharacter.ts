@@ -5,6 +5,7 @@ import { addIndoorLight, indoor } from '../world/interiorKit';
 import { addLampLight } from '../world/lamplight';
 import { OUTFITS, palmFabric, type Outfit } from './character';
 import { SPEED } from './controller';
+import type { Limb, Pose } from './moves';
 
 /**
  * The protagonist as a rigged, skinned glTF model (public/models/player.glb) played with real
@@ -45,10 +46,8 @@ export interface PlayerFigure {
   rideSpeed?: number;
   /** thrown to the ground, or getting up from it */
   fall?: FallPose | null;
-  /** swimming: 0 treading water .. 1 front crawl */
-  swim?: number | null;
-  /** under water: breaststroke instead of the crawl, tilted up or down (radians) */
-  dive?: number | null;
+  /** worked out limb by limb (see moves.ts) instead of the animation library */
+  posed?: Pose | null;
   /** holding a fishing rod at this angle (radians up from level) */
   rod?: number | null;
   /** the mobile phone: looking at it, at the ear, or held out for a selfie */
@@ -59,7 +58,8 @@ export interface PlayerFigure {
   headAt?(out: THREE.Vector3): boolean;
   outfit: number;
   setOutfit(i: number): Outfit;
-  punch(): boolean;
+  /** 0 the left, 1 the right; left out: the other one */
+  punch(side?: number): boolean;
   animate(dt: number, speed: number, onGround: boolean, velY: number, sprint: boolean): void;
 }
 
@@ -80,7 +80,7 @@ const PHONE_AT: Record<PhonePose, [number, number, number, number, number]> = { 
 export const ROD_HAND = new THREE.Vector3(-0.08, 1.06, 0.4);
 
 const HEIGHT = 1.74;
-const PUNCH_SPEED = 1.7;
+const PUNCH_SPEED = 2.2;
 /** multiplied into the hair's grey picture: near black */
 const HAIR_TINT = 0x4b403a;
 
@@ -126,14 +126,19 @@ export class RiggedCharacter implements PlayerFigure {
   private fist: [THREE.Object3D, THREE.Quaternion, THREE.Quaternion][] = [];
 
   fall: FallPose | null = null;
-  swim: number | null = null;
-  dive: number | null = null;
+  posed: Pose | null = null;
+  /** the last one, while he comes out of it, and how much of it shows */
+  private lastPose: Pose | null = null;
+  private poseW = 0;
+  private poseKey = '';
+  /** how he stood last frame, and at the moment one pose gave way to another */
+  private shown = new Map<THREE.Object3D, THREE.Quaternion>();
+  private froze: { q: Map<THREE.Object3D, THREE.Quaternion>; at: THREE.Vector3; k: number } | null = null;
+  private shownAt = new THREE.Vector3();
+  private restLocal = new Map<THREE.Object3D, THREE.Quaternion>();
   phone: PhonePose | null = null;
   private handset: THREE.Mesh | null = null;
-  private under = 0;
   rod: number | null = null;
-  private stroke = 0;
-  private crawl = 0;
   private mixer: THREE.AnimationMixer;
   private model: THREE.Object3D;
   private baseY = 0;
@@ -209,7 +214,7 @@ export class RiggedCharacter implements PlayerFigure {
 
     this.root.updateMatrixWorld(true);
     this.bones.get('head')?.getWorldQuaternion(this.restHead);
-    for (const [n, b] of this.bones) this.rest.set(n, b.getWorldQuaternion(new THREE.Quaternion()));
+    for (const [n, b] of this.bones) { this.rest.set(n, b.getWorldQuaternion(new THREE.Quaternion())); this.restLocal.set(b, b.quaternion.clone()); }
     this.ankleY = this.bones.get('foot_l')?.getWorldPosition(this.tmp).y ?? this.ankleY;
     // closed hands for holding handlebars, borrowed from the middle of the punch, and open ones
     const punch = clips.find((c) => CLIP_NAMES.punchL[0].test(c.name));
@@ -275,10 +280,11 @@ export class RiggedCharacter implements PlayerFigure {
     return o;
   }
 
-  punch(): boolean {
-    if (this.punchT > 0 || !(this.actions.punchL || this.actions.punchR)) return false;
+  punch(side = 1 - this.punchSide): boolean {
+    if (!(this.actions.punchL || this.actions.punchR)) return false;
     this.punchT = 1e-4;
-    this.punchSide = 1 - this.punchSide;
+    this.actions.punchL?.setEffectiveWeight(0); this.actions.punchR?.setEffectiveWeight(0);
+    this.punchSide = side;
     const a = this.punchSide === 0 ? this.actions.punchL : this.actions.punchR ?? this.actions.punchL;
     a?.reset().play();
     return true;
@@ -349,10 +355,19 @@ export class RiggedCharacter implements PlayerFigure {
     if (this.handset) this.handset.visible = false;
     if (this.ride) { this.hold(this.ride, dt); return; }
     this.propW = 0;
-    if (this.fall) { this.sprawl(this.fall); return; }
-    if (this.swim !== null) { this.swimming(this.swim, dt); return; }
-    this.crawl = 0;
+    if (this.fall) { this.poseW = 0; this.sprawl(this.fall); return; }
+    if (this.posed) this.lastPose = this.posed;
+    this.poseW = damp(this.poseW, this.posed ? 1 : 0, this.posed ? this.posed.rate ?? 9 : 9, dt);
+    if (this.poseW < 0.01) this.lastPose = null;
+    if (this.posed && this.posed.key !== this.poseKey) {
+      this.froze = this.poseW > 0.25 && this.shown.size ? { q: new Map([...this.shown].map(([b, q]) => [b, q.clone()])), at: this.shownAt.clone(), k: 0 } : null;
+      this.poseKey = this.posed.key ?? '';
+    }
+    if (this.froze && (this.froze.k += dt * (this.posed?.rate ?? 9) * 0.45) >= 1) this.froze = null;
+    if (!this.lastPose) { this.froze = null; this.shown.clear(); }
+    if (this.lastPose && this.poseW > 0.985) { this.strike(this.lastPose, 1); this.holdPhone(null); return; }
     this.relax(this.seated || !onGround ? 0 : this.w.idle ?? 0, onGround && !this.seated ? (this.w.walk ?? 0) : 0, dt);
+    if (this.lastPose) this.strike(this.lastPose, this.poseW);
     if (this.rod !== null) this.holdRod(this.rod);
     this.holdPhone(this.rod === null ? this.phone : null);
     if (this.hips && sitW > 0.001) {
@@ -545,42 +560,48 @@ export class RiggedCharacter implements PlayerFigure {
     for (const [b, q] of this.fist) b.quaternion.copy(q);
   }
 
-  /** in the water, the root at the surface: upright and sculling when still, front crawl when moving */
-  private swimming(v: number, dt: number) {
-    const B = (n: string) => this.bones.get(n), hips = this.hips, spine = B('spine_01'), head = B('head');
-    if (!hips || !spine || !head) return;
-    this.crawl = damp(this.crawl, v > 0.05 || this.dive !== null ? 1 : 0, 3, dt);
-    this.under = damp(this.under, this.dive !== null ? 1 : 0, 4, dt);
-    const u = smooth(this.under);
-    this.stroke += dt * (2.2 + 3.4 * v);
-    const w = smooth(this.crawl), t = this.stroke, mix = (a: number, b: number) => a + (b - a) * w;
+  /** take up a pose, all of it or part of the way from whatever he was doing */
+  private strike(P: Pose, w: number) {
+    const B = (n: string) => this.bones.get(n), hips = this.hips;
+    if (!hips) return;
+    const was = w < 1 ? [...this.restLocal.keys()].map((b) => [b, b.quaternion.clone()] as const) : null, from = this.model.position.clone();
+    // start from the plain standing figure, so that nothing of the clip underneath is left in it
+    for (const [b, q] of this.restLocal) b.quaternion.copy(q);
+    this.model.position.set(0, this.baseY, 0);
     this.root.updateMatrixWorld(true);
-    const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
-    const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).transformDirection(this.root.matrixWorld);
-    const world = (x: number, y: number, z: number) => this.root.localToWorld(new THREE.Vector3(x, y, z));
-    const turn = (o: THREE.Object3D, axis: THREE.Vector3, a: number) => this.setWorldTurn(o, new THREE.Quaternion().setFromAxisAngle(axis, a).multiply(o.getWorldQuaternion(new THREE.Quaternion())));
-    const hipY = mix(-0.4, -0.08), hipZ = mix(0, -0.35);
-    this.model.position.add(new THREE.Vector3(0, hipY, hipZ).sub(this.root.worldToLocal(at(hips))));
+    const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), Q = (a: THREE.Vector3, r: number) => new THREE.Quaternion().setFromAxisAngle(a, r);
+    const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3()), facing = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const world = (v: THREE.Vector3) => this.root.localToWorld(v), dir = (v: readonly number[]) => new THREE.Vector3(v[0], v[1], v[2]).transformDirection(this.root.matrixWorld);
+    this.model.position.add(new THREE.Vector3(...P.hip).sub(this.root.worldToLocal(at(hips))));
     this.model.updateMatrixWorld(true);
-    turn(hips, dir(1, 0, 0), mix(0.12, 1.42));
-    // the body rolls with each stroke
-    turn(spine, dir(0, 0, 1), 0.28 * w * (1 - u) * Math.sin(t));
-    turn(head, dir(1, 0, 0), -0.85 * w);
-    for (const [k, side] of [['l', 1], ['r', -1]] as const) {
-      const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`), th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`);
-      if (!ua || !la || !hand || !th || !calf || !foot) continue;
-      const a = -t + (side > 0 ? 0 : Math.PI), sh = this.root.worldToLocal(at(ua));
-      // over the water going forward, under it pulling back
-      const crawl = new THREE.Vector3(sh.x + 0.05 * side, sh.y + (Math.sin(a) > 0 ? 0.38 : 0.5) * Math.sin(a), sh.z + 0.12 + 0.5 * Math.cos(a));
-      const scull = new THREE.Vector3((0.48 + 0.14 * Math.sin(t * 1.4)) * side, -0.2, 0.28 + 0.1 * Math.cos(t * 1.4));
-      // both arms together: reach out ahead, sweep wide, and back in under the chest
-      const b = t * 0.75, wide = Math.max(0, Math.sin(b));
-      crawl.lerp(new THREE.Vector3(side * (0.12 + 0.5 * wide), sh.y - 0.06 - 0.14 * Math.max(0, -Math.cos(b)), sh.z + 0.32 + 0.3 * Math.cos(b)), u);
-      const p = scull.lerp(crawl, w);
-      this.reach(ua, la, hand, world(p.x, p.y, p.z), dir(side, mix(-0.6, 0.7), mix(-0.4, 0)));
-      const kick = Math.sin(t * 3 + (side > 0 ? 0 : Math.PI)), tread = Math.sin(t * 1.5 + (side > 0 ? 0 : Math.PI));
-      this.reach(th, calf, foot, world(mix(0.17, 0.1) * side, mix(-1.22 + 0.12 * tread, -0.24 + 0.13 * kick), mix(0.12 * tread, -1.17)), dir(0.25 * side, mix(0.1, -1), mix(1, 0)));
-    }
+    const [p, y, r, roll] = P.turn, body = Q(Y, y).multiply(Q(X, p)).multiply(Q(Z, r)).multiply(Q(Y, roll));
+    const put = (n: string, q: THREE.Quaternion) => { const b = n === 'pelvis' ? hips : B(n), rest = this.rest.get(n === 'pelvis' ? hips.name.toLowerCase() : n); if (b && rest) this.setWorldTurn(b, facing.clone().multiply(q).multiply(rest)); };
+    put('pelvis', body);
+    const bend = (k: number) => body.clone().multiply(Q(Y, P.back[1] * k)).multiply(Q(X, P.back[0] * k)).multiply(Q(Z, P.back[2] * k));
+    put('spine_01', bend(0.33)); put('spine_02', bend(0.67)); put('spine_03', bend(1));
+    const head = Q(Y, P.head[1]).multiply(Q(X, P.head[0])).multiply(Q(Z, P.head[2]));
+    put('neck_01', bend(1).slerp(head, 0.5)); put('head', head);
+    const arm = (k: string, L: Limb) => {
+      const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`), mid = B(`middle_01_${k}`);
+      if (!ua || !la || !hand) return;
+      const t = new THREE.Vector3(...L.at);
+      if (L.from) t.add(this.root.worldToLocal(at(ua)));
+      this.reach(ua, la, hand, world(t), dir(L.pole));
+      if (mid && L.point) this.aim(hand, at(mid), at(hand).add(dir(L.point)));
+    };
+    const leg = (k: string, L: Limb) => {
+      const th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`);
+      if (!th || !calf || !foot) return;
+      this.reach(th, calf, foot, world(new THREE.Vector3(...L.at)), dir(L.pole));
+      put(`foot_${k}`, Q(Y, L.out ?? 0).multiply(Q(X, L.toe ?? 0)));
+    };
+    arm('l', P.handL); arm('r', P.handR); leg('l', P.footL); leg('r', P.footR);
+    for (const [b, q, open] of this.fist) b.quaternion.copy(P.fists ? q : open.clone().slerp(q, 0.18));
+    if (was) { this.model.position.lerpVectors(from, this.model.position.clone(), w); for (const [b, q] of was) b.quaternion.copy(q.slerp(b.quaternion, w)); }
+    if (this.froze) { const k = smooth(this.froze.k); this.model.position.lerpVectors(this.froze.at, this.model.position.clone(), k); for (const [b, q] of this.froze.q) b.quaternion.copy(q.clone().slerp(b.quaternion, k)); }
+    this.shownAt.copy(this.model.position);
+    for (const b of this.restLocal.keys()) { const q = this.shown.get(b); if (q) q.copy(b.quaternion); else this.shown.set(b, b.quaternion.clone()); }
+    this.root.updateMatrixWorld(true);
   }
 
   /** on a vehicle: hips on the saddle, hands on the grips, feet on the pegs, whatever clip is playing */

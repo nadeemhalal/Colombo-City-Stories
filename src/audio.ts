@@ -273,6 +273,16 @@ export class Sound {
     o.connect(f).connect(g).connect(this.master); o.start(t); o.stop(t + 1.14);
   }
 
+  /** a fist or a foot through the air */
+  swing() {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx, t = ctx.currentTime, n = Math.floor(ctx.sampleRate * 0.16), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / n) ** 2;
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.12);
+    g.gain.value = 0.16;
+    s.connect(f).connect(g).connect(this.master); s.start(t);
+  }
   splash(strength = 1) {
     if (!this.ctx || !this.master) return;
     const ctx = this.ctx, t = ctx.currentTime, len = 0.5 + Math.min(0.7, strength * 0.05), n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);

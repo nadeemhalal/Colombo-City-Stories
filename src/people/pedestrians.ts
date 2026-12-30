@@ -1124,6 +1124,17 @@ export class Pedestrians {
   // ---------------------------------------------------------------- conversations
 
   /** the grown-up in front of the player who could stop for a chat, or -1 */
+  /** somebody still on their feet in front of him, to aim a blow at */
+  closest(x: number, z: number, r: number, facing: number): { x: number; z: number } | null {
+    let best: Ped | null = null, bs = r;
+    for (const p of this.peds) {
+      if (p.edge < 0 || p.downT > 0 || p.post || p.waiter || p.actor?.safe) continue;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d < bs && dx * Math.sin(facing) + dz * Math.cos(facing) > d * 0.3) { bs = d; best = p; }
+    }
+    return best;
+  }
+
   nearTalk(x: number, z: number, facing: number): number {
     let best = -1, bs = Infinity;
     this.peds.forEach((p, i) => {
@@ -1172,7 +1183,7 @@ export class Pedestrians {
   /** somebody has landed a punch on the player */
   onJab: ((p: Ped) => void) | null = null;
   /** fist: a punch. It takes three to put somebody down */
-  hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number, fist = false): number {
+  hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number, fist = false, heavy = false): number {
     let n = 0;
     this.struck = null; this.floored = null; this.fair = true;
     for (const p of this.peds) {
@@ -1187,7 +1198,7 @@ export class Pedestrians {
       if (p.leader >= 0) p.detached = true;
       if (p.act !== 'fight' && !(p.hitT < 6 && p.mood < 0.42)) this.fair = false;
       p.hits = p.hitT > 11 ? 1 : p.hits + 1; p.hitT = 0;
-      if (fist && p.hits < 3) {
+      if (fist && !heavy && p.hits < 3) {
         reel(p, ax, az, p.hits === 1, p.hits - 1);
         // turned by the blow
         p.heading += (p.hits === 1 ? 0.3 : -0.2) * (rand() < 0.5 ? 1 : -1);
@@ -1195,7 +1206,7 @@ export class Pedestrians {
         if (p.hurt) { const was = p.heading; p.heading = Math.atan2(-ax, -az); floor(p, was, 2, 0); }
       } else {
         const was = p.heading;
-        if (fist) force = 2.2;
+        if (fist) force = heavy ? 3.6 : 2.2;
         p.vx = ax * force; p.vz = az * force;
         p.heading = Math.atan2(-ax, -az);
         floor(p, was, (fist ? 1.6 : 1 + Math.min(3.5, force * 0.3)) + rand() * 1.8, fist ? 0 : force > 6 ? Math.min(4.6, force * 0.3) : 0.8);

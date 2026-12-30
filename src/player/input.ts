@@ -77,7 +77,7 @@ export class Input {
 
   /** on foot: walk instead of running */
   get walking() {
-    if (['ShiftLeft', 'ShiftRight', 'KeyC', 'ControlLeft'].some((k) => this.isDown(k))) return true;
+    if (['ShiftLeft', 'ShiftRight', 'ControlLeft'].some((k) => this.isDown(k))) return true;
     const s = Math.hypot(this.stick.f, this.stick.r);
     return s > 0 && s < 0.6;
   }

@@ -7,11 +7,18 @@ import type { Sight } from '../world/sight';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 
 /** y: how high it stands (0 on the street); things on a bridge and things under it don't meet */
+/** how high each kind of vehicle is */
+const roofs: number[] = [];
+export function roofOf(type: number): number {
+  if (roofs[type] === undefined) { const t = VEHICLE_TYPES[type], g = trafficShape(t); g.computeBoundingBox(); roofs[type] = t.twoWheel ? 0 : g.boundingBox!.max.y - 0.06; }
+  return roofs[type];
+}
+
 export interface Circle { x: number; z: number; r: number; y?: number }
 /** further apart in height than this, two things pass over and under each other */
 export const STOREY = 2.5;
 /** a vehicle's outline: middle, direction, half its length and width */
-export interface Box { x: number; z: number; hx: number; hz: number; l: number; w: number }
+export interface Box { x: number; z: number; hx: number; hz: number; l: number; w: number; /** how high its roof is, where its wheels stand, and how it is moving: for whoever climbs on top */ h?: number; y?: number; v?: number }
 
 /** a point of the way a vehicle will take: distance along it, the road edge it belongs to, and a speed to be down to */
 interface PathPoint { x: number; z: number; d: number; edge: number; es: number; v: number }
@@ -797,7 +804,7 @@ export class Traffic {
     for (const a of this.agents) {
       if (a.edge < 0 || a.y > STOREY) continue;
       const t = VEHICLE_TYPES[a.type];
-      out.push({ x: a.x, z: a.z, hx: Math.sin(a.heading), hz: Math.cos(a.heading), l: t.len / 2, w: t.width / 2 });
+      out.push({ x: a.x, z: a.z, hx: Math.sin(a.heading), hz: Math.cos(a.heading), l: t.len / 2, w: t.width / 2, h: roofOf(a.type), y: a.y, v: a.speed });
     }
     return out;
   }

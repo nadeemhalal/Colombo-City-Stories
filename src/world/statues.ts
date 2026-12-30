@@ -53,6 +53,9 @@ function material(dirs: THREE.Texture, open: THREE.Texture) {
   return m;
 }
 
+/** is there a statue here? Nobody climbs on those */
+export const statueAt = (x: number, z: number, r: number) => all.some((s) => Math.hypot(s.x - x, s.z - z) < r + 0.45 * s.size);
+
 export class Statues {
   group = new THREE.Group();
   private shapes: Partial<Record<Pose, Shape | 'coming'>> = {};

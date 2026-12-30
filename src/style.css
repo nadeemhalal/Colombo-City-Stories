@@ -48,14 +48,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #start b { color: var(--accent); }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-#loc { position: absolute; left: 18px; top: 16px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#loc-area { font-size: 14px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.08em; }
+#loc { position: absolute; left: 18px; top: 46px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+#loc-area { transition: opacity 0.8s; font-size: 14px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.08em; }
 #topright { position: absolute; right: 18px; top: 16px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+#loc-area.off { opacity: 0; }
+#topright .stat { display: flex; justify-content: flex-end; align-items: center; gap: 7px; font-size: 17px; font-weight: 700; line-height: 1.45; font-variant-numeric: tabular-nums; }
+#topright svg { width: 19px; height: 19px; fill: currentColor; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
+#topright .stat, #clock, #stars { text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 5px rgba(0, 0, 0, 0.75); }
+#topright .cut { fill: rgba(16, 18, 22, 0.85); }
+#topright .cash { color: var(--accent); }
+#stars { font-size: 23px; line-height: 1.15; letter-spacing: 2px; color: rgba(255, 255, 255, 0.5); }
+#stars:empty { display: none; }
+#stars i { font-style: normal; }
+#stars .on { color: #ffd23c; }
+#stars.seen .on { animation: star 0.7s infinite alternate; }
+@keyframes star { to { color: #fff; } }
 #clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #clock.fast::after { content: ' ▶▶'; font-size: 13px; color: var(--accent); }
-#found { font-size: 13px; opacity: 0.9; }
 #fps { font-size: 11px; opacity: 0.55; }
-#money { font-size: 16px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
 #money.flash { animation: money-flash 1.2s; }
 @keyframes money-flash { 0%, 40% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }
 #money { transform-origin: right center; }
@@ -109,19 +119,21 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 }
 #banner.show { opacity: 1; }
 
+/* a landmark found: at the top, for a moment */
 #card {
-  position: absolute; left: 50%; bottom: 28px; transform: translate(-50%, 20px); max-width: 460px; width: calc(100% - 32px);
-  background: var(--panel); border-left: 4px solid var(--accent); border-radius: 8px; padding: 12px 16px;
-  opacity: 0; transition: opacity 0.4s, transform 0.4s;
+  position: absolute; left: 50%; top: 14px; transform: translate(-50%, -16px); width: min(440px, 46vw); text-align: center; z-index: 2;
+  background: var(--panel); border-top: 3px solid #04ecce; border-radius: 12px; padding: 9px 18px 11px; opacity: 0; transition: opacity 0.5s, transform 0.5s;
 }
 #card.show { opacity: 1; transform: translate(-50%, 0); }
-#card-title { font-weight: 700; font-size: 17px; }
-#card-info { font-size: 14px; opacity: 0.9; margin-top: 3px; }
+#card-count { font-size: 14px; font-weight: 700; color: #04ecce; }
+#card-title { font-weight: 700; font-size: 18px; margin-top: 2px; }
+#card-info { font-size: 13px; opacity: 0.85; margin-top: 2px; }
+body:has(#card.show) #job { top: 132px; }
 
-/* his health, under the map; and the bars over people who have been hurt */
-#life { position: absolute; left: 18px; bottom: 6px; width: 200px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+/* his health, top left; and the bars over people who have been hurt */
+#life { position: absolute; left: 18px; top: 18px; width: 250px; display: flex; align-items: center; gap: 9px; font-size: 21px; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
 #life b { color: #7fe39a; }
-#life i { flex: 1; height: 7px; border-radius: 4px; background: rgba(10, 16, 22, 0.62); overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28); }
+#life i { flex: 1; height: 15px; border-radius: 8px; background: rgba(10, 16, 22, 0.62); overflow: hidden; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
 #life u { display: block; height: 100%; transform-origin: left; background: #4fc76a; transition: transform 0.25s; }
 #life.hit i { box-shadow: 0 0 0 2px #ff7a63; }
 #bars { position: absolute; inset: 0; overflow: hidden; }
@@ -190,14 +202,14 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 body.touch #help .t { display: inline; }
 body.touch #help .touched { display: block; }
 /* something new, shown a piece at a time */
-#tip { position: absolute; left: 18px; top: 58px; width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
+#tip { position: absolute; left: 18px; top: 96px; width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
 #tip.show { opacity: 1; }
 #tip b { display: block; color: #04ecce; }
 #start-next { margin: -8px 0 16px; font-weight: 600; }
 #start-next:empty { display: none; }
 #skip-guide { appearance: none; border: 1px solid rgba(255, 255, 255, 0.35); background: none; color: inherit; border-radius: 999px; padding: 9px 18px; margin: 0 0 16px; font: inherit; font-size: 14px; cursor: pointer; }
 #phone .next { background: #18332f; border-radius: 10px; padding: 9px 12px; }
-.guided #fps, .no-map #found, .no-phone #phone-key, .no-phone #touch .phone, .no-view #touch .view, .no-view #touch .tilt, .no-fight #touch [data-l='Punch'], .no-map #touch [data-l='Walk'], .no-ride #touch [data-l='Ride'], .no-garage #touch .pad [data-k='KeyB'][data-l='Fuel'], .no-more #touch .menu .extra, .no-map #touch .menu .jobs { display: none !important; }
+.no-phone #phone-key, .no-phone #touch .phone, .no-view #touch .view, .no-view #touch .tilt, .no-fight #touch [data-l='Punch'], .no-fight #touch [data-l='Crouch'], .no-ride #touch [data-l='Ride'], .no-garage #touch .pad [data-k='KeyB'][data-l='Fuel'], .no-more #touch .menu .extra, .no-map #touch .menu .jobs { display: none !important; }
 #attrib { margin-top: 12px; font-size: 11px; opacity: 0.6; }
 #attrib a { color: var(--ink); }
 
@@ -259,17 +271,23 @@ body.touch #prompt, body.touch #mousehint, body.touch #start .keys, body.touch #
 body.touch #start .t { display: inline; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { margin: 16px; padding: 22px; }
-body.touch #life { left: calc(12px + var(--l)); top: calc(119px + var(--t)); bottom: auto; width: 104px; font-size: 11px; }
+body.touch #life { left: calc(126px + var(--l)); top: calc(12px + var(--t)); width: min(150px, 22vw); font-size: 16px; gap: 6px; }
+body.touch #life i { height: 12px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
-body.touch #loc { left: calc(126px + var(--l)); top: calc(12px + var(--t)); max-width: 40vw; }
+body.touch #loc { left: calc(126px + var(--l)); top: calc(34px + var(--t)); max-width: 26vw; }
 body.touch #loc-area { font-size: 11px; }
 body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
 body.touch #clock { font-size: 17px; }
-body.touch #found, body.touch #money { font-size: 12px; }
+body.touch #topright .stat { font-size: 13px; line-height: 1.35; gap: 5px; }
+body.touch #topright svg { width: 15px; height: 15px; }
+body.touch #stars { font-size: 17px; letter-spacing: 0; }
 body.touch #speed { right: auto; left: 50%; bottom: calc(84px + var(--b)); transform: translateX(-50%); text-align: center; }
 body.touch #speed-val { font-size: 32px; }
 body.touch #speed .drive-keys { font-size: 12px; opacity: 0.95; }
-body.touch #card { bottom: auto; top: calc(122px + var(--t)); }
+body.touch #card { top: calc(10px + var(--t)); width: min(286px, 34vw); padding: 6px 8px 8px; }
+body.touch #card-count { font-size: 11.5px; }
+body.touch #card-title { font-size: 14px; }
+body.touch #card-info { display: none; }
 body.touch #job { top: calc(64px + var(--t)); }
 body.touch #banner { font-size: 24px; text-align: center; width: 90vw; top: 26%; }
 body.touch #lift { bottom: auto; top: 50%; transform: translate(-50%, -50%); max-height: 80dvh; overflow-y: auto; touch-action: pan-y; }
@@ -282,16 +300,14 @@ body.touch #map-close { display: block; position: absolute; right: calc(12px + v
   body.touch #touch .act { bottom: calc(142px + var(--b)); max-width: 70vw; }
   body.touch #loc { max-width: 34vw; }
   body.touch #job { top: calc(126px + var(--t)); }
-  body.touch #card { top: calc(190px + var(--t)); }
+  body.touch #card { top: calc(126px + var(--t)); width: 78vw; }
+  body.touch:has(#card.show) #job { top: calc(196px + var(--t)); }
 }
 @media (max-height: 460px) {
   #start .logo { width: 170px; }
 }
 @media (orientation: landscape) {
-  body.touch #card { left: calc(12px + var(--l)); top: calc(124px + var(--t)); width: 270px; padding: 8px 12px; transform: translateY(12px); }
-  body.touch #card.show { transform: none; }
-  body.touch #card-title { font-size: 14px; }
-  body.touch #card-info { font-size: 12px; }
+  body.touch:has(#card.show) #job { top: calc(82px + var(--t)); }
 }
 body.touch:has(#lift.show) #job { visibility: hidden; }
 #touch .menu { scrollbar-width: none; }
@@ -303,7 +319,6 @@ body.touch:has(#lift.show) #job { visibility: hidden; }
   body.touch #banner { top: 38%; }
 }
 /* no room beside the street name on an upright phone */
-@media (orientation: portrait) and (max-width: 520px) { body.touch #found { display: none; } }
 /* messages go under the job card, not over it; both make room for the phone in his hand */
 body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
 @media (orientation: portrait) { body.touch:has(#job.show) #job-toast { top: calc(200px + var(--t)); } }
@@ -330,7 +345,7 @@ body.talking #talk { display: block; }
 body.talking #card, body.talking #prompt, body.talking #mousehint { visibility: hidden; }
 /* beside the small map, not under it */
 @media (max-width: 1040px) { body:not(.touch) #card { left: 300px; width: auto; right: 16px; max-width: none; transform: translate(0, 20px); } body:not(.touch) #card.show { transform: none; } }
-@media (max-width: 1140px) { body.talking:not(.touch) :is(#minimap, #life) { visibility: hidden; } }
+@media (max-width: 1140px) { body.talking:not(.touch) #minimap { visibility: hidden; } }
 /* on a phone the conversation takes the place of the stick and buttons */
 body.touch.talking #touch .stick, body.touch.talking #touch .pad, body.touch.talking #touch .act { display: none; }
 body.touch #talk { bottom: calc(12px + var(--b)); max-height: 74dvh; overflow-y: auto; touch-action: pan-y; }
@@ -416,11 +431,13 @@ body.shooting #phone, #finder { display: none; }
 #phone .words { position: absolute; left: 14px; right: 74px; bottom: 14px; text-shadow: 0 1px 3px #000; }
 #phone .side { position: absolute; right: 8px; bottom: 16px; display: grid; gap: 10px; justify-items: center; text-shadow: 0 1px 3px #000; }
 #phone .side button { background: rgba(0, 0, 0, 0.35); border: 0; border-radius: 22px; min-width: 46px; padding: 12px 6px; font-size: 14px; }
-#phone-note { position: absolute; right: 18px; top: 128px; width: min(300px, 60vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #2b8ae6; border-radius: 10px; padding: 9px 13px; font-size: 14px; opacity: 0; transition: opacity 0.3s; }
+#phone-note { position: absolute; right: 18px; top: 206px; width: min(300px, 60vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #2b8ae6; border-radius: 10px; padding: 9px 13px; font-size: 14px; opacity: 0; transition: opacity 0.3s; }
 #phone-note.show { opacity: 1; }
 #phone-note b { display: block; }
-#phone-key { font-size: 13px; opacity: 0.95; margin-top: 2px; }
-#phone-key b { color: var(--accent); }
+#phone-key { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-top: 7px; border-radius: 50%; background: rgba(16, 18, 22, 0.62); border: 1.5px solid rgba(255, 255, 255, 0.35); }
+#phone-key b { position: absolute; left: -17px; font-size: 13px; color: var(--accent); }
+#phone-key svg { width: 22px; height: 22px; }
+#phone-key #phone-badge { position: absolute; right: -5px; top: -5px; margin: 0; min-width: 19px; box-sizing: border-box; text-align: center; }
 #phone-badge:not(:empty) { background: #e5432f; border-radius: 9px; padding: 1px 6px; margin-left: 5px; font-size: 12px; font-weight: 700; text-shadow: none; }
 body.phoning #mousehint, body.phoning #speed { visibility: hidden; }
 /* looking through the camera */
@@ -473,13 +490,12 @@ body:has(#menu.show) #job-toast, body:has(#menu.show) #phone-note, body:has(#men
 @media (max-width: 1000px) { #mousehint { left: auto; right: 18px; transform: none; white-space: normal; max-width: calc(100% - 330px); } }
 body:has(#card.show) #mousehint, body:has(#speed.show) #mousehint { visibility: hidden; }
 body:has(#job.show) #banner { top: 36%; }
-@media (max-width: 1000px) { body:has(#job.show) #found { visibility: hidden; } }
 @media (max-height: 460px) { body.touch #start .logo, body.touch.playing .fingers { display: none; } body.touch #start .panel { padding: 12px 22px; } body.touch #start .sub { margin: 2px 0 10px; } #settings { margin-bottom: 4px; } }
 body.touch .fingers { margin-bottom: 14px; }
 #choice { background: rgb(22, 24, 28); z-index: 9; }
 
 /* the card with something new sits under the health bar on a phone, clear of the thumb */
-body.touch #tip { left: calc(12px + var(--l)); top: calc(140px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
+body.touch #tip { left: calc(12px + var(--l)); top: calc(124px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
 #touch .phone[data-n]::after { content: attr(data-n); position: absolute; right: -4px; top: -4px; min-width: 18px; padding: 3px 4px; box-sizing: border-box; border-radius: 9px; background: #e5432f; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
 /* a message never covers the menu, or the job at the top */
 body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }

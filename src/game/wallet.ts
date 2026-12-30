@@ -115,3 +115,10 @@ export class Beacon {
   /** widen it with distance, so that it stays a few pixels wide from across the city */
   update(px: number, pz: number) { const k = this.r * Math.max(1, Math.hypot(this.x - px, this.z - pz) / 220); this.mesh.scale.set(k, 1, k); }
 }
+
+/** what a vehicle would fetch, in rupees */
+const WORTH: Record<string, number> = {
+  bicycle: 25_000, escooter: 90_000, moto: 450_000, tuktuk: 1_200_000, hatch: 4_500_000, car: 7_500_000, van: 9_000_000, suv: 18_000_000, bus: 12_000_000, metrobus: 30_000_000,
+  mercedes: 95_000_000, audi: 90_000_000, porsche: 110_000_000, gtr: 85_000_000, ferrari: 190_000_000, lamborghini: 180_000_000, mclaren: 175_000_000, rolls: 220_000_000, bugatti: 1_100_000_000, f1: 2_400_000_000,
+};
+export const worthOf = (name: string) => WORTH[name] ?? 0;

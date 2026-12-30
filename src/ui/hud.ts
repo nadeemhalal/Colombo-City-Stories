@@ -6,7 +6,9 @@ const $ = (id: string) => document.getElementById(id)!;
 export class Hud {
   /** seconds the landmark's note stays up; it is shown on the first visit only */
   private cardT = 0;
-  private cardFor = '';
+  private placeT = 0;
+  private shown = '';
+  private stars = '';
   private lastLookup = 0;
 
   constructor(private city: CityData, private visited: Set<string>, private onVisit: () => void) {
@@ -23,14 +25,14 @@ export class Hud {
   }
 
   private updateCount() {
-    $('found').textContent = `Landmarks found: ${this.visited.size} / ${this.city.landmarks.length}`;
+    $('found').textContent = `${this.visited.size}/${this.city.landmarks.length}`;
   }
 
-  private hideCard() { $('card').classList.remove('show'); this.cardFor = ''; this.cardT = 0; }
+  private hideCard() { $('card').classList.remove('show'); this.cardT = 0; }
   private showCard(l: Landmark) {
     const el = $('card');
-    this.cardFor = l.id;
-    this.cardT = 10;
+    this.cardT = 7;
+    $('card-count').textContent = `You found ${this.visited.size}/${this.city.landmarks.length} landmarks. Familiarity increases.`;
     $('card-title').textContent = l.n;
     $('card-info').textContent = l.info;
     el.classList.add('show');
@@ -44,6 +46,18 @@ export class Hud {
     if ($('loc-height').textContent !== show) $('loc-height').textContent = show;
   }
 
+  /** what he is worth and how badly they want him */
+  standing(worth: string, cars: number, wanted: number, seen: boolean) {
+    const t = `${worth}|${cars}`, s = `${wanted}${seen}`;
+    if (t !== this.shown) { this.shown = t; $('worth').textContent = worth; $('cars').textContent = String(cars); }
+    if (s !== this.stars) {
+      this.stars = s;
+      $('stars').innerHTML = wanted ? Array.from({ length: 5 }, (_, i) => `<i class="${i < wanted ? 'on' : ''}">★</i>`).join('') : '';
+      $('stars').classList.toggle('seen', seen);
+      $('stars').setAttribute('aria-label', wanted ? `Wanted, ${wanted} of 5 stars` : '');
+    }
+  }
+
   /** name of the water when afloat, else empty */
   water = '';
   update(dt: number, x: number, z: number, minutes: number) {
@@ -51,7 +65,8 @@ export class Hud {
     if (now - this.lastLookup > 250) {
       this.lastLookup = now;
       const place = this.water || this.nearestPlace(x, z);
-      $('loc-area').textContent = place;
+      // the name of a place shows for a moment when he comes into it
+      if ($('loc-area').textContent !== place) { $('loc-area').textContent = place; this.placeT = 6; }
 
       let near: Landmark | null = null;
       let bestD = Infinity;
@@ -60,14 +75,15 @@ export class Hud {
         const d = Math.hypot(l.x - x, l.z - z);
         if (d < radius && d < bestD) { bestD = d; near = l; }
       }
-      if (this.cardFor && near?.id !== this.cardFor) this.hideCard();
       if (near && !this.visited.has(near.id)) {
-        this.showCard(near);
         this.visited.add(near.id);
+        this.showCard(near);
         this.updateCount();
         this.onVisit();
       }
     }
+    if (this.placeT > 0) this.placeT -= dt;
+    $('loc-area').classList.toggle('off', this.placeT <= 0);
     if (this.cardT > 0 && (this.cardT -= dt) <= 0) this.hideCard();
     const hh = Math.floor(minutes / 60) % 24, mm = Math.floor(minutes % 60);
     $('clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
