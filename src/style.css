@@ -48,27 +48,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #start b { color: var(--accent); }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
-#loc { position: absolute; left: 18px; top: 46px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#loc-area { transition: opacity 0.8s; font-size: 14px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.08em; }
 #topright { position: absolute; right: 18px; top: 16px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#loc-area.off { opacity: 0; }
 #topright .stat { display: flex; justify-content: flex-end; align-items: center; gap: 7px; font-size: 17px; font-weight: 700; line-height: 1.45; font-variant-numeric: tabular-nums; }
 #topright svg { width: 19px; height: 19px; fill: currentColor; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
-#topright .stat, #clock, #stars { text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 5px rgba(0, 0, 0, 0.75); }
-#topright .cut { fill: rgba(16, 18, 22, 0.85); }
-#topright .cash { color: var(--accent); }
+#topright .stat, #stars { text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 5px rgba(0, 0, 0, 0.75); }
 #stars { font-size: 23px; line-height: 1.15; letter-spacing: 2px; color: rgba(255, 255, 255, 0.5); }
 #stars:empty { display: none; }
 #stars i { font-style: normal; }
 #stars .on { color: #ffd23c; }
 #stars.seen .on { animation: star 0.7s infinite alternate; }
 @keyframes star { to { color: #fff; } }
-#clock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #clock.fast::after { content: ' ▶▶'; font-size: 13px; color: var(--accent); }
 #fps { font-size: 11px; opacity: 0.55; }
 #money.flash { animation: money-flash 1.2s; }
 @keyframes money-flash { 0%, 40% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }
-#money { transform-origin: right center; }
 
 #job {
   position: absolute; left: 50%; top: 58px; transform: translateX(-50%); background: var(--panel); padding: 8px 18px;
@@ -125,17 +118,11 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
   background: var(--panel); border-top: 3px solid #04ecce; border-radius: 12px; padding: 9px 18px 11px; opacity: 0; transition: opacity 0.5s, transform 0.5s;
 }
 #card.show { opacity: 1; transform: translate(-50%, 0); }
-#card-count { font-size: 14px; font-weight: 700; color: #04ecce; }
 #card-title { font-weight: 700; font-size: 18px; margin-top: 2px; }
 #card-info { font-size: 13px; opacity: 0.85; margin-top: 2px; }
 body:has(#card.show) #job { top: 132px; }
 
 /* his health, top left; and the bars over people who have been hurt */
-#life { position: absolute; left: 18px; top: 18px; width: 250px; display: flex; align-items: center; gap: 9px; font-size: 21px; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
-#life b { color: #7fe39a; }
-#life i { flex: 1; height: 15px; border-radius: 8px; background: rgba(10, 16, 22, 0.62); overflow: hidden; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
-#life u { display: block; height: 100%; transform-origin: left; background: #4fc76a; transition: transform 0.25s; }
-#life.hit i { box-shadow: 0 0 0 2px #ff7a63; }
 #bars { position: absolute; inset: 0; overflow: hidden; }
 #bars .hp { display: none; position: absolute; left: 0; top: 0; width: 46px; height: 5px; border-radius: 3px; background: rgba(10, 16, 22, 0.66); overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
 #bars .hp u { display: block; height: 100%; transform-origin: left; }
@@ -179,12 +166,6 @@ body:has(#card.show) #job { top: 132px; }
 #air.show { display: flex; }
 #air i { width: 150px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 #air u { display: block; height: 100%; transform-origin: left; background: #04ecce; }
-#gauges { display: none; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 5px; font-size: 11px; }
-#gauges.show { display: flex; }
-#gauges span { display: flex; align-items: center; gap: 7px; }
-#gauges b { font-weight: 600; opacity: 0.9; }
-#gauges i { width: 96px; height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
-#gauges u { display: block; height: 100%; transform-origin: left; background: #e9ecef; }
 #speed .drive-keys { font-size: 11px; opacity: 0.75; }
 #help {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; z-index: 6; width: min(900px, 94vw); max-height: 88dvh; overflow-y: auto;
@@ -202,7 +183,7 @@ body:has(#card.show) #job { top: 132px; }
 body.touch #help .t { display: inline; }
 body.touch #help .touched { display: block; }
 /* something new, shown a piece at a time */
-#tip { position: absolute; left: 18px; top: 96px; width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
+#tip { position: absolute; left: 18px; top: calc(14px + 206px * var(--text, 1)); width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
 #tip.show { opacity: 1; }
 #tip b { display: block; color: #04ecce; }
 #start-next { margin: -8px 0 16px; font-weight: 600; }
@@ -271,13 +252,8 @@ body.touch #prompt, body.touch #mousehint, body.touch #start .keys, body.touch #
 body.touch #start .t { display: inline; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { margin: 16px; padding: 22px; }
-body.touch #life { left: calc(126px + var(--l)); top: calc(12px + var(--t)); width: min(150px, 22vw); font-size: 16px; gap: 6px; }
-body.touch #life i { height: 12px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
-body.touch #loc { left: calc(126px + var(--l)); top: calc(34px + var(--t)); max-width: 26vw; }
-body.touch #loc-area { font-size: 11px; }
 body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
-body.touch #clock { font-size: 17px; }
 body.touch #topright .stat { font-size: 13px; line-height: 1.35; gap: 5px; }
 body.touch #topright svg { width: 15px; height: 15px; }
 body.touch #stars { font-size: 17px; letter-spacing: 0; }
@@ -285,7 +261,6 @@ body.touch #speed { right: auto; left: 50%; bottom: calc(84px + var(--b)); trans
 body.touch #speed-val { font-size: 32px; }
 body.touch #speed .drive-keys { font-size: 12px; opacity: 0.95; }
 body.touch #card { top: calc(10px + var(--t)); width: min(286px, 34vw); padding: 6px 8px 8px; }
-body.touch #card-count { font-size: 11.5px; }
 body.touch #card-title { font-size: 14px; }
 body.touch #card-info { display: none; }
 body.touch #job { top: calc(64px + var(--t)); }
@@ -298,7 +273,6 @@ body.touch #map-close { display: block; position: absolute; right: calc(12px + v
 @media (orientation: portrait) {
   body.touch #speed { bottom: calc(196px + var(--b)); }
   body.touch #touch .act { bottom: calc(142px + var(--b)); max-width: 70vw; }
-  body.touch #loc { max-width: 34vw; }
   body.touch #job { top: calc(126px + var(--t)); }
   body.touch #card { top: calc(126px + var(--t)); width: 78vw; }
   body.touch:has(#card.show) #job { top: calc(196px + var(--t)); }
@@ -495,7 +469,7 @@ body.touch .fingers { margin-bottom: 14px; }
 #choice { background: rgb(22, 24, 28); z-index: 9; }
 
 /* the card with something new sits under the health bar on a phone, clear of the thumb */
-body.touch #tip { left: calc(12px + var(--l)); top: calc(124px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
+body.touch #tip { left: calc(12px + var(--l)); top: calc(137px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
 #touch .phone[data-n]::after { content: attr(data-n); position: absolute; right: -4px; top: -4px; min-width: 18px; padding: 3px 4px; box-sizing: border-box; border-radius: 9px; background: #e5432f; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
 /* a message never covers the menu, or the job at the top */
 body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
@@ -521,12 +495,77 @@ body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card
   @media (max-height: 460px) { #touch .menu button { padding: 11px 14px; } }
   /* speed, fuel and condition beside the vehicle instead of on it */
   body.touch #speed { left: calc(154px + var(--l)); bottom: calc(22px + var(--b)); transform: none; text-align: left; max-width: calc(50vw - 230px - var(--l)); min-width: 160px; }
-  body.touch #gauges { align-items: flex-start; }
-  body.touch #gauges b { min-width: 52px; }
-  body.touch #gauges i { width: 84px; }
 }
 
 /* ---- the property app ---- */
 #phone .worth { font-size: 27px; font-weight: 800; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
 #phone .part { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 14px; font-variant-numeric: tabular-nums; }
 #phone .estate .ep b { display: block; }
+
+/* ---- top left: what is in his hand, the time, his health and money; under them the vehicle he is in ---- */
+#vitals { position: absolute; left: 18px; top: 16px; width: 236px; zoom: var(--text, 1); }
+#vitals .row { display: flex; align-items: flex-start; gap: 12px; }
+#weapon { width: 68px; height: 68px; flex: none; }
+#weapon svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)); }
+#weapon .tile { fill: #14171b; stroke: #14171b; stroke-width: 5; }
+#weapon g { fill: #fff; stroke: #14171b; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+#weapon .tile { fill: #f7f5ef; }
+#weapon .line { fill: none; stroke-width: 2; }
+#weapon .reel .line { stroke-width: 4; }
+#weapon .reel .thin { fill: none; stroke-width: 1.8; }
+#weapon .reel, #weapon.rod .fist { display: none; }
+#weapon.rod .reel { display: inline; }
+#clock { color: #f1f1ee; margin-top: 2px; }
+#clock svg { display: block; height: 37px; }
+#clock.fast::after { display: block; text-align: right; margin-top: 3px; text-shadow: 0 1px 3px #000; }
+#life { margin-top: 9px; }
+#life i { display: block; height: 17px; box-sizing: border-box; border: 3px solid #14171b; background: #4a1c20; overflow: hidden; }
+#life u { display: block; height: 100%; transform-origin: left; background: #cf4a50; transition: transform 0.25s; }
+#life.hit i { border-color: #fff; }
+#life.low u { animation: low 0.6s infinite alternate; }
+@keyframes low { to { background: #ff9a8f; } }
+#money { margin-top: 7px; color: #6fae62; transform-origin: left center; }
+#money svg { display: block; width: 100%; }
+#gauges { display: none; flex-direction: column; gap: 5px; margin-top: 9px; font-size: 12.5px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 4px rgba(0, 0, 0, 0.8); }
+#gauges.show { display: flex; }
+#gauges span { display: flex; align-items: center; gap: 8px; }
+#gauges b { font-weight: 700; min-width: 62px; }
+#gauges i { flex: 1; height: 11px; box-sizing: border-box; border: 2px solid #14171b; background: rgba(20, 23, 27, 0.7); overflow: hidden; }
+#gauges u { display: block; height: 100%; transform-origin: left; background: #e9ecef; }
+/* bottom left, beside the small map: where he is */
+#loc { position: absolute; left: 242px; bottom: 26px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 4px rgba(0, 0, 0, 0.8); }
+#loc-area { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+body.talking #loc, body.touch.phoning #loc, body:has(#lift.show) #loc { visibility: hidden; }
+#speed .drive-keys:empty { display: none; }
+/* how well he knows the city, on the card for a place he has just found */
+#fam { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; }
+#fam span, #fam b { font-weight: 700; color: #04ecce; white-space: nowrap; }
+#fam i { flex: 1; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+#fam u { display: block; height: 100%; transform-origin: left; border-radius: 5px; background: #04ecce; transition: transform 1.4s 0.6s ease-out; }
+/* on a phone: beside the small map at the top, and the place under the thumb stick */
+body.touch #vitals { left: calc(126px + var(--l)); top: calc(10px + var(--t)); width: min(140px, 21vw); zoom: 1; }
+body.touch #vitals .row { gap: 8px; }
+body.touch #weapon { width: 40px; height: 40px; }
+body.touch #clock svg { height: 24px; }
+body.touch #life { margin-top: 5px; }
+body.touch #life i { height: 12px; border-width: 2px; }
+body.touch #money { margin-top: 4px; }
+body.touch #gauges { margin-top: 5px; gap: 3px; font-size: 10.5px; }
+body.touch #gauges b { min-width: 51px; }
+body.touch #gauges i { height: 8px; border-width: 1.5px; }
+body.touch #loc { left: calc(16px + var(--l)); bottom: calc(5px + var(--b)); display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+body.touch #loc-area, body.touch #loc-height { font-size: 11px; margin: 0; }
+body.touch #fam { margin-top: 5px; font-size: 11.5px; }
+@media (orientation: landscape) {
+  body.touch #speed { left: auto; right: calc(204px + var(--r)); bottom: calc(18px + var(--b)); text-align: right; min-width: 0; max-width: 190px; }
+}
+@media (orientation: portrait) {
+  /* no room for both beside the map: what he is worth is in the Property app */
+  body.touch #vitals { width: 112px; }
+  body.touch #weapon { width: 32px; height: 32px; }
+  body.touch #clock svg { height: 20px; }
+  body.touch #topright .stat { display: none; }
+  body.touch #speed { left: auto; right: calc(18px + var(--r)); bottom: calc(196px + var(--b)); text-align: right; }
+  body.touch #card { width: 70vw; }
+}
+@media (max-width: 1000px) { body:not(.touch) #mousehint { bottom: 62px; } }

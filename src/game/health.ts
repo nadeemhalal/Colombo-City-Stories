@@ -38,7 +38,7 @@ export class Health {
       this.shown = k;
       const u = $('life').querySelector('u')!;
       u.style.transform = `scaleX(${this.hp.toFixed(3)})`;
-      u.style.background = this.hp < 0.25 ? '#e5533d' : this.hp < 0.5 ? '#f2b33d' : '#4fc76a';
+      $('life').classList.toggle('low', this.hp < 0.25);
       $('life').setAttribute('aria-valuenow', String(Math.round(this.hp * 100)));
     }
     $('life').classList.toggle('hit', this.flashT > 0);

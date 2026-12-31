@@ -52,7 +52,7 @@ const FIRSTS: Tip[] = [
   { id: 'plane', title: 'Taking off', keys: 'Hold W to speed up along the runway, then Space to climb.', touch: 'Push the stick up to speed along the runway, then hold Up to climb.', when: (s) => !!s.flying && s.flying !== 'heli' },
   { id: 'boat', title: 'Boats', keys: 'W and S work the engine, A and D steer, Space stops.', touch: 'The stick steers and works the engine. Stop slows down.', when: (s) => s.sailing },
   { id: 'wanted', title: 'The police want you', keys: 'Get out of sight and stay away until they give up.', touch: 'Get out of sight and stay away until they give up.', when: (s) => s.wanted },
-  { id: 'hurt', title: 'You are hurt', keys: 'The green bar is your health. It comes back with rest, or at a hospital.', touch: 'The green bar is your health. It comes back with rest, or at a hospital.', opens: ['fight'], when: (s) => s.hp < 0.7 },
+  { id: 'hurt', title: 'You are hurt', keys: 'The red bar is your health. It comes back with rest, or at a hospital.', touch: 'The red bar is your health. It comes back with rest, or at a hospital.', opens: ['fight'], when: (s) => s.hp < 0.7 },
   { id: 'fuel', title: 'Running low', keys: 'Press B and you will be led to the nearest pump.', touch: 'Tap Fuel and you will be led to the nearest pump.', opens: ['garage'], when: (s) => !!s.driving && s.fuel < 0.35 },
   { id: 'dents', title: 'It is badly damaged', keys: 'Press B at a filling station to have it repaired.', touch: 'Tap Fuel at a filling station to have it repaired.', opens: ['garage'], when: (s) => !!s.driving && s.condition < 0.5 },
 ];

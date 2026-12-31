@@ -1931,27 +1931,24 @@ async function main() {
     $('speed').classList.toggle('show', !!driving || !!rides.on || !!riding || !!fly || !!boat);
     if (fly) {
       $('speed-val').textContent = String(Math.round(fly.groundSpeed * 3.6));
-      const keys = fly.kind === 'heli' ? (fly.onGround ? 'Hold Space to lift off · Enter get out' : 'Space up · C down · W/S forward, back · A/D turn') : fly.onGround ? 'W throttle · S brake · A/D steer · Space take off once fast enough · Enter get out' : `Space climb · C dive · A/D turn · W/S throttle${fly.kind === 'jet' ? ' · Shift afterburner' : ''}`;
-      $('drive-keys').textContent = `${fly.kind === 'heli' ? '' : `throttle ${Math.round(fly.throttle * 100)}% · `}${fly.turningBack ? 'edge of the map, turning back · ' : ''}${keys}`;
+      $('drive-keys').textContent = [fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`, fly.turningBack ? 'Edge of the map, turning back' : ''].filter(Boolean).join(' · ');
     }
     if (boat) {
       $('speed-val').textContent = String(Math.round(Math.abs(boat.speed) * 3.6));
-      $('drive-keys').textContent = `${boat.atEdge ? 'as far as the map goes · ' : ''}${touch.active ? '' : `W ahead · S astern · A/D steer · Space stop · Q horn${canLand ? ' · Enter go ashore' : slow ? ' · Enter swim' : ''}${cast ? ' · B fish' : ''}`}`;
+      $('drive-keys').textContent = boat.atEdge ? 'As far as the map goes' : '';
     }
-    if (rides.on) { $('speed-val').textContent = String(Math.round(rides.on.speed * 3.6)); $('drive-keys').textContent = touch.active ? '' : `V ${rides.on && VEHICLE_TYPES[rides.on.type].len > 6 ? 'skip a stop' : 'where to'} · Enter ${rides.on.speed > 1 ? 'jump off' : 'get off'}`; }
+    if (rides.on) { $('speed-val').textContent = String(Math.round(rides.on.speed * 3.6)); $('drive-keys').textContent = ''; }
     if (driving) $('speed-val').textContent = String(Math.round(Math.abs(driving.speed) * 3.6));
     $('gear').textContent = !driving || !driving.h.engine || driving.electric ? '' : driving.speed < -0.3 ? 'R' : Math.abs(driving.speed) < 0.3 ? 'N' : String(Math.max(1, driving.gear));
     if (riding) {
       $('speed-val').textContent = String(Math.round(Math.abs(riding.train.speed) * 3.6));
       const tr = riding.train;
       const info = tr.state === 'dwell' || tr.stopName === 'End of the map'
-        ? `${tr.stopName}${touch.active ? '' : ' · E get off'}` : `Next: ${trains.nextStopName(tr)} · stops at every station${touch.active ? '' : ' · Enter jump off'}`;
-      $('drive-keys').textContent = !trainJob.train ? info : touch.active ? '' : `W power · S brake · Space hard brake · Q horn${trainStopped ? ' · Enter get off' : ''}`;
-    } else if (driving) $('drive-keys').textContent = !coach.has('garage') ? 'W go · S back · A/D steer · Space stop · Enter get out' : 'W/S throttle · A/D steer · Space brake · Q horn · B fuel and repairs · Enter get out (jump out at speed)' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : busy ? (busJob.active ? ' · J end the shift' : ' · J choose a route') : '');
+        ? tr.stopName : `Next: ${trains.nextStopName(tr)} · stops at every station`;
+      $('drive-keys').textContent = trainJob.train ? '' : info;
+    } else if (driving) $('drive-keys').textContent = '';
 
-    if (touch.active && !riding && !boat) {
-      $('drive-keys').textContent = !fly ? '' : `${fly.kind === 'heli' ? '' : `Throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : settings.s.tilt && tilt.heard && PHONE ? ' · hold Faster, then lean back' : ' · stick up for speed, then Up'}`.replace(/^ · /, '');
-    }
+    $('weapon').classList.toggle('rod', fishing.busy);
 
     // the vehicle you're in is solid to traffic and people along its whole length (a bus is 11 m)
     const mine = driving ? driving.circles() : [];

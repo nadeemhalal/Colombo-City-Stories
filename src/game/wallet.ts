@@ -1,3 +1,4 @@
+import { blockText } from '../ui/digits';
 import * as THREE from 'three';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -54,7 +55,7 @@ export class Wallet {
   }
   private show(flash = false) {
     const el = $('money');
-    el.textContent = rs(this.money);
+    blockText(el, `Rs${String(Math.max(0, Math.round(this.money))).padStart(8, '0')}`, rs(this.money));
     if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   }
 }

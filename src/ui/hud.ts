@@ -1,3 +1,4 @@
+import { blockText } from './digits';
 import type { CityData, Landmark } from '../types';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -6,7 +7,6 @@ const $ = (id: string) => document.getElementById(id)!;
 export class Hud {
   /** seconds the landmark's note stays up; it is shown on the first visit only */
   private cardT = 0;
-  private placeT = 0;
   private shown = '';
   private stars = '';
   private lastLookup = 0;
@@ -32,7 +32,11 @@ export class Hud {
   private showCard(l: Landmark) {
     const el = $('card');
     this.cardT = 7;
-    $('card-count').textContent = `You found ${this.visited.size}/${this.city.landmarks.length} landmarks. Familiarity increases.`;
+    // how well he knows the city: the bar grows from where it was
+    const all = this.city.landmarks.length, now = this.city.landmarks.filter((q) => this.visited.has(q.id)).length, bar = $('fam').querySelector('u')!;
+    bar.style.transition = 'none'; bar.style.transform = `scaleX(${(now - 1) / all})`; void bar.offsetWidth;
+    bar.style.transition = ''; bar.style.transform = `scaleX(${now / all})`;
+    $('fam-n').textContent = `${now} of ${all}`;
     $('card-title').textContent = l.n;
     $('card-info').textContent = l.info;
     el.classList.add('show');
@@ -65,8 +69,7 @@ export class Hud {
     if (now - this.lastLookup > 250) {
       this.lastLookup = now;
       const place = this.water || this.nearestPlace(x, z);
-      // the name of a place shows for a moment when he comes into it
-      if ($('loc-area').textContent !== place) { $('loc-area').textContent = place; this.placeT = 6; }
+      if ($('loc-area').textContent !== place) $('loc-area').textContent = place;
 
       let near: Landmark | null = null;
       let bestD = Infinity;
@@ -82,10 +85,8 @@ export class Hud {
         this.onVisit();
       }
     }
-    if (this.placeT > 0) this.placeT -= dt;
-    $('loc-area').classList.toggle('off', this.placeT <= 0);
     if (this.cardT > 0 && (this.cardT -= dt) <= 0) this.hideCard();
     const hh = Math.floor(minutes / 60) % 24, mm = Math.floor(minutes % 60);
-    $('clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    blockText($('clock'), `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
   }
 }
