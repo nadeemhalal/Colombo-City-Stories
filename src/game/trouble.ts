@@ -64,6 +64,12 @@ export class Trouble {
   }
   /** seconds they have wanted him for */
   get long() { return this.count ? this.T : 0; }
+  /** no way out by the map or the way home while they are after him; says so */
+  stays() {
+    if (!this.count) return false;
+    this.wallet.toast('Not while the police are after you. Lose them first, or stop and give up.', 5);
+    return true;
+  }
   drop() { this.count = 0; this.seen = false; }
 
   /** hold: out of their reach for now (at sea, in the air), or in a scene */

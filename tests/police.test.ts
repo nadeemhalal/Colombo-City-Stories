@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Trouble } from '../src/game/trouble';
 import { Wallet } from '../src/game/wallet';
+import { text } from './helpers';
 
 function setup(money = 10000) {
   const w = new Wallet(); w.gift(money - 500);
@@ -36,6 +37,14 @@ describe('the chase', () => {
     t.near = 60; run(20, 0); expect(t.count).toBe(4); run(20, 0); expect(t.count).toBe(0);
   });
   it('waits while he is at sea, in the air or in a scene', () => { const { t, run } = setup(); t.report('theft', 0, 0); t.near = 60; run(300, 0, true); expect(t.count).toBe(1); });
+});
+
+describe('map travel and the way home', () => {
+  it('are closed while they want him, and say why', () => {
+    const { t } = setup(); expect(t.stays()).toBe(false);
+    t.report('theft', 0, 0); expect(t.stays()).toBe(true); expect(text('job-toast')).toContain('Not while the police are after you');
+    t.caught(); expect(t.stays()).toBe(false);
+  });
 });
 
 describe('getting caught', () => {

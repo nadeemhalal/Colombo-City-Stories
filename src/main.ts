@@ -1021,7 +1021,7 @@ async function main() {
     input.free = input.wantLock = true;
     input.lock();
   };
-  bigmap.onTravel = travel;
+  bigmap.onTravel = (x, z) => { if (trouble.stays()) { bigmap.hide(); input.free = input.wantLock = true; } else travel(x, z); };
   bigmap.land = reachable;
 
   // time of day: start late afternoon; a whole game day lasts 20 real minutes (T for 10x faster)
@@ -1549,7 +1549,7 @@ async function main() {
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
     if (input.wasPressed('BracketRight')) minutes += 60;
     if (input.wasPressed('BracketLeft')) minutes -= 60;
-    if (input.wasPressed('KeyR')) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
+    if (input.wasPressed('KeyR') && !trouble.stays()) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
     if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
     if (started) {
