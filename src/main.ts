@@ -71,6 +71,7 @@ import { Taxi } from './game/taxi';
 import { Beacon, km, Menu, read, rs, store, Wallet, worthOf, type Option } from './game/wallet';
 import { secretFor } from './game/secrets';
 import { Trouble } from './game/trouble';
+import { Hangar } from './game/hire';
 import { mendLine } from './trains/line';
 import { mendBanks } from './world/banks';
 import { Emergency, STAFF } from './game/emergency';
@@ -602,7 +603,7 @@ async function main() {
     ['jet', -1078, 0, 494, Math.PI, 0x8f999e, 0x5c676d], ['jet', -1093, 0, 494, Math.PI, 0xb3a98d, 0x7a6a4c],
   ];
   for (const [kind, x, z, h, a, b] of airports.empty) hangar.push([kind, x, 0, z, h, a, b]);
-  const rollOut = (k: number) => { const a = new Aircraft(...hangar.splice(k, 1)[0]); fleet.push(a); scene.add(a.group); };
+  const rollOut = (k: number) => { const a = new Aircraft(...hangar.splice(k, 1)[0]); fleet.push(a); scene.add(a.group); a.onReset = () => aircraftHire.returned(a); };
   /** those standing within sight of a place that are not there yet: the rest follow one by one once the game is running */
   const rollOutNear = (x: number, z: number) => { for (let k = hangar.length - 1; k >= 0; k--) if (Math.hypot(hangar[k][1] - x, hangar[k][3] - z) < 950) rollOut(k); };
   rollOutNear(startPos.x, startPos.z);
@@ -1237,15 +1238,16 @@ async function main() {
   const trouble = new Trouble(wallet, {
     fade: (words, then) => fade(words, then),
     giveBack: () => {
-      const v = driving;
+      const v = driving, flown = aircraftHire.giveBack();
       getOut();
-      if (!v?.taken) return false;
+      if (!v?.taken) return flown;
       scene.remove(v.group); v.dispose(); parked.splice(parked.indexOf(v), 1);
       return true;
     },
     wait: (hours) => { minutes += hours * 60; },
     onCaught: () => phone.after(6, () => life.once('police', 'amma', 'The police telephoned the house. I told them they have the wrong Midan. Do they, putha?')),
   });
+  const aircraftHire = new Hangar(wallet, menu, trouble, takeOff, () => onStory());
   /** not in the middle of an episode, where the police have other things to do */
   const offence = (what: 'theft' | 'hurt', hard = false, whose = '') => (!onStory() ? trouble.report(what, player.pos.x, player.pos.z, hard, whose) : 'let off');
   /** he has put somebody on the ground: help them, or run for it */
@@ -1615,7 +1617,7 @@ async function main() {
       else if (rides.prompt()) rides.enter();
       else if (star) talkTo(nearPed, nearGuest);
       else if (interiors.atLift) interiors.call();
-      else if (nearAir) takeOff(nearAir);
+      else if (nearAir) aircraftHire.board(nearAir, player.pos.x, player.pos.z);
       else if (nearTrain && !canDrive) ticket(nearTrain);
       else if (nearTrain) {
         const d = nearTrain;
@@ -2152,6 +2154,7 @@ async function main() {
         if (wail && (wailT -= dt) <= 0) { wailT = 1.1; sound.siren(0.7, driving!.type.name === 'ambulance'); }
         if (interiors.inside !== wasIn) { wasIn = interiors.inside; const w = wasIn && WELCOME[wasIn]; if (w && t - (greeted.get(wasIn!) ?? -1e9) > 90) { greeted.set(wasIn!, t); wallet.toast(w, 5); } }
         if (!talk.open) admirers.update(dt, free && !interiors.inside && !menu.open && !phone.open && !coach.early && !onStory() && !trouble.count && player.pos.y < 1 && !player.swimming && !onHolyGround(player.pos.x, player.pos.z), body.fit, player.pos.x, player.pos.z);
+        if (flying) trouble.follow(flying.pos.x, flying.pos.z);
         trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding || rides.on) || fadeT > 0 || talk.open, () => !interiors.inside && peds.about(player.pos.x, player.pos.z, 30) > 2);
         aid.update(dt, (k) => input.wasPressed(k), player.pos.x, player.pos.z, driving ? Math.abs(driving.speed) : null, player.vel.length() < 0.5, menu.open || talk.open || phone.open || !!interiors.inLift, onStory() || fadeT > 0 || blackout > 0 || !!(flying || sailing || riding || rides.on || interiors.inside));
         if (aid.kneeling && aid.who) { const w = aid.who, h = Math.atan2(w.x - player.pos.x, w.z - player.pos.z); player.facing += Math.atan2(Math.sin(h - player.facing), Math.cos(h - player.facing)) * Math.min(1, dt * 6); }

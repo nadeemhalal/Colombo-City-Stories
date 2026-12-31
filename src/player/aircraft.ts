@@ -67,7 +67,11 @@ export class Aircraft {
   get groundSpeed() { return this.kind === 'heli' ? Math.hypot(this.vx, this.vz) : Math.abs(this.speed); }
   get canLeave() { return this.onGround && this.groundSpeed < 3; }
 
+  /** it is back in its place */
+  onReset: () => void = () => {};
+
   reset() {
+    this.onReset();
     const [x, y, z, h] = this.home;
     this.pos.set(x, y, z); this.heading = h;
     this.pitch = this.roll = this.speed = this.vy = this.vx = this.vz = this.throttle = this.spin = this.wreckT = this.yawRate = this.sink = 0;

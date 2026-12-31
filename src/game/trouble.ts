@@ -53,6 +53,7 @@ export class Trouble {
     this.wallet.toast(what !== 'theft' ? 'Somebody is calling the police.'
       : whose.startsWith('police') ? 'You took a police vehicle. They have put it out on the radio.'
       : whose === 'showroom' ? 'The showroom’s alarm is ringing. The police have been called.'
+      : whose === 'aircraft' ? 'You took an aircraft. They are watching where you go.'
       : whose === 'race' ? 'That car belongs to the circuit. They are calling the police.'
       : whose === 'ambulance' ? 'You took an ambulance. The crew are calling the police.' : 'The owner is calling the police.', 5);
     return 'called';
@@ -64,6 +65,8 @@ export class Trouble {
   }
   /** seconds they have wanted him for */
   get long() { return this.count ? this.T : 0; }
+  /** he is in the air: everybody can see where he goes, and they wait for him to come down */
+  follow(x: number, z: number) { if (this.count) { this.x = x; this.z = z; this.hideT = 0; } }
   /** no way out by the map or the way home while they are after him; says so */
   stays() {
     if (!this.count) return false;
