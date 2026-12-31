@@ -1600,7 +1600,7 @@ async function main() {
     const talkLabel = !someone ? '' : `Talk to ${nameOf(nearPed >= 0 ? { id: nearPed, kind: peds.peds[nearPed].kind, fem: peds.peds[nearPed].fem, special: peds.peds[nearPed].post?.name } : { id: 500 + nearGuest, kind: interiors.guest(nearGuest).kind, fem: interiors.guest(nearGuest).fem, special: interiors.guest(nearGuest).who })}`;
     const nearBay = free && !nearTuk && !interiors.inside && player.pos.y < 1 ? emergency.bay(player.pos.x, player.pos.z, 1.6) : null;
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
-    const cue = nearTrain ? null : story.prompt() ?? more?.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && !onStory() && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.7 ? { text: 'Sleep until morning', go: sleep } : free && !onStory() ? doorCue() ?? estate.cue(player.pos.x, player.pos.z, interiors.inside, !!nearTuk) : null);
+    const cue = nearTrain ? null : story.prompt() ?? more?.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && !onStory() && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.4 ? { text: 'Sleep until morning', go: sleep } : free && !onStory() ? doorCue() ?? estate.cue(player.pos.x, player.pos.z, interiors.inside, !!nearTuk) : null);
     if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;

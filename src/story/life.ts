@@ -87,7 +87,7 @@ export class Life {
       R('Tell me about Ruwan.', () => more(after ? 'The inspector came and sat where you’re standing. She asked about him like he was a person. Nobody did that before.' : 'He lit that lamp himself when your father died. Now I light it for him. He was afraid of something, Midan. He wouldn’t say.')),
     ].slice(0, 4);
     const hello = after && !this.s.told.includes('knows') ? (this.s.told.push('knows'), this.save(), 'A police car, outside my gate, in front of the whole lane! Then she told me what you did. I’m frightened, putha. And I’m proud.')
-      : hour < 5 || hour > 21.5 ? 'You’re late. I left a plate for you, covered. Shh, the neighbours.' : hour < 10 ? 'Morning, putha. Let me see your face. The swelling has gone down.' : hour > 17 ? 'You’re home. Good. Take your shoes off, I just swept.' : 'Midan! Come in from that sun.';
+      : hour < 5 || hour > 21.5 ? 'You’re late. Nilu left a plate for you, covered. Shh, the neighbours.' : hour < 10 ? 'Morning, putha. Let me see your face. The swelling has gone down.' : hour > 17 ? 'You’re home. Good. Take your shoes off, and come and sit by me.' : 'Midan! Come in from that sun.';
     return { say: hello, replies: [...asks(), bye] };
   }
 

@@ -173,7 +173,7 @@ export class Space {
 interface Light { u: number; y: number; d: number; i: number; y0: number; y1: number }
 interface BoxOpts { solid?: boolean; glow?: number; tile?: number; sub?: number; bottom?: boolean }
 export interface Stop { y: number; name: string }
-export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; who?: 'mayor' | 'amma' | 'police' | 'doctor' | 'nurse' | 'faithful' }
+export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; /** in bed: how high the back rests; (u, d) is the chest, and turn the way to the head */ lie?: number; who?: 'mayor' | 'amma' | 'police' | 'doctor' | 'nurse' | 'faithful' }
 
 const WHITE = hex(0xffffff), METAL = hex(0x9aa0a4), DARK = hex(0x22262a), BLACK = hex(0x0d0e10);
 export const PALETTE = { WHITE, METAL, DARK, BLACK };
@@ -242,6 +242,18 @@ export class Interior {
     return s;
   }
   /** flat rectangle given by its corner and two edges, split up so the light can fall off across it */
+  /** cloth lying over something: one smooth surface, y = f(u, d) */
+  drape(u0: number, u1: number, d0: number, d1: number, nu: number, nd: number, f: (u: number, d: number) => number, col: RGB) {
+    if (this.dry) return;
+    const base = this.mb.count, c = new THREE.Color(), e = 0.01;
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nd; j++) {
+      const u = u0 + ((u1 - u0) * i) / nu, d = d0 + ((d1 - d0) * j) / nd, y = f(u, d), gu = (f(u + e, d) - f(u - e, d)) / (2 * e), gd = (f(u, d + e) - f(u, d - e)) / (2 * e), l = Math.hypot(gu, 1, gd);
+      const p = this.P(u, y, d), n = [-gu / l, 1 / l, -gd / l] as const, w = this.N(...n);
+      this.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(this.shade(u, y, d, ...n)), { aTile: [0] });
+    }
+    const up = this.N(0, 1, 0);
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nd; j++) { const q = base + i * (nd + 1) + j; this.mb.triFacing(q, q + 1, q + nd + 1, ...up); this.mb.triFacing(q + 1, q + nd + 2, q + nd + 1, ...up); }
+  }
   panel(o: [number, number, number], a: [number, number, number], b: [number, number, number], n: [number, number, number], col: RGB, glow = 0, tile = 0, sub = 2.4) {
     if (this.dry) return;
     const la = Math.hypot(...a), lb = Math.hypot(...b), na = Math.max(1, Math.ceil(la / sub)), nb = Math.max(1, Math.ceil(lb / sub));
@@ -625,9 +637,9 @@ export class Kit {
   }
   /** world heading of a direction in this kit's axes */
   facing(u: number, d: number) { const [a, b] = this.dir(u, d), f = this.b.f; return Math.atan2(f.ux * a + f.dx * b, f.uz * a + f.dz * b); }
-  person(u: number, y: number, d: number, fu: number, fd: number, to?: [number, number], who?: Person['who']) {
+  person(u: number, y: number, d: number, fu: number, fd: number, to?: [number, number], who?: Person['who'], lie?: number) {
     const [U, D] = this.map(u, d);
-    this.b.people.push({ u: U, d: D, y, turn: this.facing(fu, fd), to: to && this.map(...to), who });
+    this.b.people.push({ lie, u: U, d: D, y, turn: this.facing(fu, fd), to: to && this.map(...to), who });
   }
 
   /**

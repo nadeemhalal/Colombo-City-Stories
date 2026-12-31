@@ -369,6 +369,7 @@ export function prepareHotels(city: CityData) {
 interface Guest { p: Interior['people'][number]; b: Interior; ph: number; k: number; look: Look; hold: boolean; lag: number; h: number }
 
 /** the two everybody comes to talk to */
+const ON_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), CHEST = 1.25;
 const leads = (w: Guest) => w.p.who === 'mayor' || w.p.who === 'amma';
 
 export interface Doorway { name: string; x: number; z: number; facing: number }
@@ -590,7 +591,7 @@ export class Interiors {
   circles(x: number, y: number, z: number) {
     const out: { x: number; z: number; r: number }[] = [];
     if (!this.inside || !this.crowd) return out;
-    for (const w of this.crowd.who) { const q = this.where(w); if (Math.abs(q.y - y) < 1 && Math.hypot(q.x - x, q.z - z) < 3) out.push({ x: q.x, z: q.z, r: 0.28 }); }
+    for (const w of this.crowd.who) { if (w.p.lie) continue; const q = this.where(w); if (Math.abs(q.y - y) < 1 && Math.hypot(q.x - x, q.z - z) < 3) out.push({ x: q.x, z: q.z, r: 0.28 }); }
     return out;
   }
   private q = { x: 0, y: 0, z: 0, h: 0, walk: 0 };
@@ -699,14 +700,19 @@ export class Interiors {
         const o = this.where(w);
         // turn to whoever is talking to them, and back again
         if (w.hold) w.lag += dt;
-        const want = w.hold ? Math.atan2(p.x - o.x, p.z - o.z) : o.h, turn = Math.atan2(Math.sin(want - w.h), Math.cos(want - w.h));
+        const lie = w.p.lie, want = w.hold && !lie ? Math.atan2(p.x - o.x, p.z - o.z) : o.h, turn = Math.atan2(Math.sin(want - w.h), Math.cos(want - w.h));
         w.h += turn * (w.hold || !w.p.to ? Math.min(1, dt * 5) : 1);
         const far = Math.hypot(o.x - c.x, o.z - c.z);
         if (!warm && (Math.abs(o.y - c.y) > (in_ ? 14 : 5) || far > (in_ ? 60 : 34))) continue;
         const k = far >= 9 ? 1 : leads(w) ? 2 : 0, B = C.bodies[k], j = n[k]++;
-        B.mesh.setMatrixAt(j, m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s.set(w.k * w.look.girth, w.k, w.k * w.look.girth)));
+        s.set(w.k * w.look.girth, w.k, w.k * w.look.girth);
+        // (on their back: the head goes where they are turned to, the face up)
+        if (lie) m.compose(v.set(o.x - Math.sin(w.h) * CHEST * w.k, o.y + lie, o.z - Math.cos(w.h) * CHEST * w.k), q.setFromAxisAngle(UP, w.h + Math.PI).multiply(ON_BACK), s);
+        else m.compose(v.set(o.x, o.y, o.z), q.setFromAxisAngle(UP, w.h), s);
+        B.mesh.setMatrixAt(j, m);
         B.at.anim.setXYZW(j, this.t * 5.2 + w.ph, o.walk * 0.55, 0, 0);
         for (const [key, size] of [['opt', 4], ['ca', 4], ['cb', 4], ['acc', 1]] as const) for (let e = 0; e < size; e++) B.at[key].array[j * size + e] = L[key][i * size + e];
+        if (lie) continue;
         v.y += 0.015; s.setScalar(0.95);
         C.spots.setMatrixAt(spots++, m.compose(v, q, s));
       }

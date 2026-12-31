@@ -16,13 +16,13 @@ export const HOME = frame(2834.1, 991.3, Math.cos(A), -Math.sin(A), Math.sin(A),
 export const HOME_NAME = 'Home';
 const F0 = 0.16, H = 2.8, W = 4.9, D = 9.7;
 const at = (u: number, d: number) => ({ x: px(HOME, u, d), z: pz(HOME, u, d) });
-export const HOME_DOOR = at(0, -3.4), HOME_BED = at(-3.05, 7.4), HOME_FLOOR = F0;
-/** where his mother stands, and where he stands on the first morning, looking at her */
-export const HOME_AMMA = { ...at(1.3, 7.3), y: F0 }, HOME_WAKE = at(-2.2, 7);
+export const HOME_DOOR = at(0, -3.4), HOME_BED = at(-0.9, 8), HOME_FLOOR = F0;
+/** where his mother rests, and where he stands on the first morning, looking at her */
+export const HOME_AMMA = { ...at(-4.3, 8.85), y: F0 }, HOME_WAKE = at(-1.6, 6.3);
 /** looking out of the door */
 export const HOME_OUT = Math.atan2(-HOME.dx, -HOME.dz);
 
-export const AMMA: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.saree, hair: HAIR.bun, head: HEAD.none, acc: ACC.sandals, skin: 0x8b5d40, topC: 0xd9cfb4, lowerC: 0x6f8f86, hairC: 0x9a948c, accent: 0x3f6a60, shoe: 0x3a2618, fem: 1, stoop: 0.55, height: 1.53, girth: 1.08, speed: 0.7 };
+export const AMMA: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.saree, hair: HAIR.bun, head: HEAD.none, acc: ACC.sandals, skin: 0x8b5d40, topC: 0xd9cfb4, lowerC: 0x6f8f86, hairC: 0x9a948c, accent: 0x3f6a60, shoe: 0x3a2618, fem: 1, stoop: 0.3, height: 1.53, girth: 1.08, speed: 0.7 };
 
 /** Call before the buildings are built: the mapped house becomes a low one with a tiled roof. */
 export function prepareHome(city: CityData) {
@@ -68,10 +68,19 @@ export function homeRooms(k: Kit) {
   k.plant(W - 0.45, y, 0.85, 1.2);
   // two beds: hers by the wall, his under the window
   const bed = (u: number, c: THREE.Color) => {
-    k.box(u - 0.48, u + 0.48, y + 0.2, y + 0.45, 7.5, D - 0.1, hex(0xe8e2d2)); k.deco(u - 0.5, u + 0.5, y + 0.45, y + 0.5, 7.48, D - 0.75, c); k.deco(u - 0.33, u + 0.33, y + 0.45, y + 0.58, D - 0.65, D - 0.25, hex(0xf6f3ea));
+    k.box(u - 0.48, u + 0.48, y + 0.2, y + 0.45, 7.5, D - 0.1, hex(0xe8e2d2)); k.deco(u - 0.5, u + 0.5, y + 0.45, y + 0.5, 7.48, D - 0.75, c); k.deco(u - 0.33, u + 0.33, y + 0.45, y + (u < -4 ? 0.635 : 0.58), D - 0.65, D - 0.25, hex(0xf6f3ea));
     k.deco(u - 0.52, u + 0.52, y, y + 0.85, D - 0.1, D - 0.03, wood); for (const s of [-1, 1]) k.deco(u + s * 0.45 - 0.03, u + s * 0.45 + 0.03, y, y + 0.2, 7.52, 7.58, wood);
   };
-  bed(-4.3, hex(0x8a4a5c)); bed(-1.9, hex(0x3f6a8a));
+  // his mother rests in hers all day, with a blanket up to her chest
+  const blanket = hex(0x8a4a5c), ease = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  k.b.drape(-4.79, -3.81, 7.47, 8.74, 28, 32, (u, d) => {
+    const c = Math.abs(u + 4.3), wide = 0.17 + 0.09 * ease(7.8, 8.5, d);
+    // her feet, her knees and her chest; folds where it falls to the mattress
+    const high = ease(7.5, 7.66, d) * (0.25 + 0.05 * (1 - ease(7.72, 7.95, d)) + 0.085 * ease(8.3, 8.66, d));
+    return y + 0.505 + high * (1 - ease(wide - 0.06, wide + 0.19, c)) + 0.007 * Math.sin(d * 21 + u * 13) * ease(0.1, 0.3, c);
+  }, blanket);
+  k.col(-W, -3.78, y, y + 1, 7.42, D); // nobody climbs over her
+  bed(-4.3, blanket); bed(-1.9, hex(0x3f6a8a));
   k.box(-W + 0.05, -W + 0.6, y, y + 1.9, 5.3, 6.4, hex(0x6b7f7a)); k.deco(-W + 0.6, -W + 0.62, y + 0.1, y + 1.8, 5.83, 5.86, dark);
   // his bag, which is all there is of it
   k.deco(-1.2, -0.85, y, y + 0.28, 8.9, 9.4, hex(0x33402f));
@@ -81,7 +90,7 @@ export function homeRooms(k: Kit) {
   k.deco(3.5, 4.1, y + 0.905, y + 0.915, D - 0.52, D - 0.16, steel); k.deco(1.4, 3.4, y + 1.62, y + 1.66, D - 0.3, D - 0.03, wood);
   for (let i = 0; i < 9; i++) k.deco(1.5 + i * 0.21, 1.62 + i * 0.21, y + 1.66, y + 1.8 + (i % 3) * 0.05, D - 0.24, D - 0.1, hex([0xb5483a, 0xd8b24a, 0x5a7a4a, 0xe8e2d2][i % 4]));
   k.box(W - 0.72, W - 0.05, y, y + 1.55, 7.9, 8.6, hex(0xe6e8e6)); k.deco(W - 0.74, W - 0.72, y + 1, y + 1.02, 7.92, 8.58, dark);
-  k.person(1.3, y, 7.3, -0.35, -1, undefined, 'amma');
+  k.person(-4.3, y, 8.85, 0, 1, undefined, 'amma', 0.56);
 }
 
 /** the veranda, the blue door and the bulb over it */
