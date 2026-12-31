@@ -3,7 +3,7 @@ import { read, store } from '../game/wallet';
 const KEY = 'seeColombo.settings';
 export interface Settings { /** 0 to 1 */ volume: number; /** 1 is the usual speed */ look: number; /** 1 is the usual size */ text: number; /** see through his own eyes */ first: boolean; /** turn the phone to steer */ tilt: boolean }
 
-/** Volume, look speed and text size, on the pause screen. */
+/** Volume, look speed and text size, on the Settings page of the pause menu. */
 export class SettingsPanel {
   s: Settings = { volume: 1, look: 1, text: 1, first: false, tilt: false };
   private marks: (() => void)[] = [];
@@ -15,8 +15,6 @@ export class SettingsPanel {
       this.s = { volume: num(o.volume, 0, 1, 1), look: num(o.look, 0.3, 2.5, 1), text: num(o.text, 1, 1.3, 1), first: o.first === true, tilt: canTilt && o.tilt === true };
     } catch { /* the usual ones */ }
     const box = document.getElementById('settings')!;
-    // using a setting must not also resume the game
-    for (const e of ['click', 'pointerdown', 'mousedown']) box.addEventListener(e, (ev) => ev.stopPropagation());
     const slider = (label: string, key: 'volume' | 'look', min: number, max: number) => {
       const row = document.createElement('label'), name = document.createElement('span'), r = document.createElement('input'), val = document.createElement('output');
       r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '5'; r.value = String(Math.round(this.s[key] * 100));

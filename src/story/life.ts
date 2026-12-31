@@ -120,8 +120,10 @@ export class Life {
   }
 }
 
-/** back to the first morning. Landmarks, photos, outfit and Colombo's stories stay. */
+/** back to the first morning, as a new player */
 export function startOver() {
-  for (const k of ['rupees', 'life', 'phone', 'story', 'fishPermit', 'fishOwed', 'catch', 'place', 'episode', 'guide', 'worth', 'body', 'love']) try { localStorage.removeItem(`seeColombo.${k}`); } catch { /* storage blocked */ }
+  // everything but how he likes the game to look and sound, and what this device can manage
+  const stays = ['settings', 'quality', 'gentle', 'light', 'alive'].map((k) => `seeColombo.${k}`);
+  try { for (const k of Object.keys(localStorage)) if (/^see-?colombo[.:]/i.test(k) && !stays.includes(k)) localStorage.removeItem(k); } catch { /* storage blocked */ }
   location.reload();
 }

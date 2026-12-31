@@ -42,18 +42,51 @@
     <div id="start">
       <div class="panel">
         <img class="logo" src="%BASE_URL%loading/logo.webp" width="1200" height="517" alt="" />
-        <div class="title" id="start-title">Colombo City Stories</div>
-        <div class="sub" id="start-sub">You are Midan Dias. You start at your mother’s house in Maradana. <span class="k">Press any key to play.</span><span class="t">Tap to play.</span></div>
-        <div id="start-next"></div>
-        <button id="skip-guide" type="button" hidden>Skip the guide and open everything</button>
-        <div class="fingers">Left thumb runs and steers: push gently to walk. Drag anywhere else to look. Two fingers zoom. Buttons on the right change with what you are doing, and ☰ has everything else. View sees through his eyes; in a vehicle, Tilt lets you steer by turning the phone.</div>
-        <div id="settings"></div>
-        <div id="attrib">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
-        <div class="keys">
-          <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump, brake</span>
-          <span><b>Enter</b> talk, get in / out</span><span><b>P</b> phone</span><span><b>M</b> map</span>
-          <span><b>K</b> jobs</span><span><b>H</b> all controls</span><span><b>Esc</b> pause</span>
-        </div>
+        <nav class="page" data-page="main" aria-label="Menu">
+          <button type="button" data-go="resume">Resume</button>
+          <button type="button" data-go="over">Start over</button>
+          <button type="button" data-go="settings">Settings</button>
+          <button type="button" data-go="controls">Controls</button>
+          <button type="button" data-go="about">About</button>
+        </nav>
+        <section class="page" data-page="over" hidden>
+          <h2>Start over?</h2>
+          <p>This will clear your progress: money, story, property, vehicles, places visited and photos. You begin again as a new player. It can’t be undone.</p>
+          <button type="button" data-go="main">No, keep playing</button>
+          <button type="button" class="danger" data-go="forget">Yes, clear and start over</button>
+        </section>
+        <section class="page" data-page="settings" hidden>
+          <h2>Settings</h2>
+          <div id="settings"></div>
+          <button id="skip-guide" type="button" hidden>Skip the guide and open everything</button>
+          <button type="button" class="back" data-go="main">Back</button>
+        </section>
+        <section class="page" data-page="controls" hidden>
+          <h2>Controls</h2>
+          <div class="fingers">Left thumb runs and steers: push gently to walk. Drag anywhere else to look. Two fingers zoom. Buttons on the right change with what you are doing, and ☰ has everything else.</div>
+          <div id="controls"></div>
+          <button type="button" class="back" data-go="main">Back</button>
+        </section>
+        <section class="page" data-page="about" hidden>
+          <h2>About</h2>
+          <div class="about">
+            <h3>Midan Dias</h3>
+            <p>Midan had a life and a wife, Grace, in the US. Then he was deported, beaten and robbed of everything. He is back at his mother’s house in Maradana with Rs 500, a phone with a cracked screen, and a stubborn wish to earn his way honestly.</p>
+            <h3>The story</h3>
+            <p>Amma needs a heart operation. Grace is waiting on the other side of the world. And the men his brother Ruwan worked for, before he was found drowned in the harbour, have not finished with the family. Midan will never work for them. He wants to save the one and get back to the other.</p>
+            <h3>The game</h3>
+            <p>An open Colombo, built from the real map: walk, drive, ride, sail and fly from Port City to the Kelani river. Drive a tuk-tuk or a bus, fish, race, buy land and build a house, or simply look around. It runs in the browser, on a computer or a phone.</p>
+            <h3>Contributors</h3>
+            <p><b>Created by</b> nadeemhalal</p>
+            <p><b>Appearing as themselves</b> Manoj and Vraie, storytellers of Colombo</p>
+            <p id="attrib"><b>Map data</b> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+            <p><b>People</b> Quaternius and the MakeHuman community</p>
+            <p><b>Surfaces</b> Poly Haven</p>
+            <p><b>3D engine</b> three.js</p>
+            <p class="small">Midan’s story, and every person and gang in it, is made up.</p>
+          </div>
+          <button type="button" class="back" data-go="main">Back</button>
+        </section>
       </div>
     </div>
 
@@ -103,7 +136,7 @@
           <section><h4>Flying</h4><p><b>Space C</b> up and down</p><p><b>W S</b> speed</p><p><b>A D</b> turn</p><p><b>Shift</b> afterburner in the jet</p></section>
           <section><h4>On and in the water</h4><p><b>W S</b> boat engine</p><p><b>A D</b> steer</p><p><b>Space</b> stop the boat, or swim up</p><p><b>C</b> dive</p><p><b>B</b> fish from the shore or a boat</p></section>
           <section><h4>Buses, trains and lifts</h4><p><b>J</b> pick a bus route</p><p><b>Enter</b> board a stopped train; use the front car to drive it</p><p><b>V</b> as a passenger: choose where to go, or skip a stop</p><p><b>1-9</b> lift floors, and answers</p></section>
-          <section><h4>Settings</h4><p><b>Esc</b> pause, sound, text size</p><p><b>Y</b> see through his eyes</p><p><b>Wheel</b> camera distance</p><p><b>O</b> change outfit</p><p><b>G</b> graphics high or low</p><p><b>N</b> sound on or off</p><p><b>T</b> time runs faster</p><p><b>[ ]</b> an hour back or on</p><p><b>R</b> back home</p></section>
+          <section><h4>Settings</h4><p><b>Esc</b> menu: sound, text size, start over</p><p><b>Y</b> see through his eyes</p><p><b>Wheel</b> camera distance</p><p><b>O</b> change outfit</p><p><b>G</b> graphics high or low</p><p><b>N</b> sound on or off</p><p><b>T</b> time runs faster</p><p><b>[ ]</b> an hour back or on</p><p><b>R</b> back home</p></section>
         </div>
         <div class="cols touched">
           <section><h4>Moving</h4><p><b>Left thumb</b> walk, run and steer</p><p><b>Drag</b> anywhere else to look round</p><p><b>Two fingers</b> camera closer or further</p><p><b>Yellow button</b> talk, get in, get out</p></section>

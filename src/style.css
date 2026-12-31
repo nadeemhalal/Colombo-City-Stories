@@ -15,7 +15,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #loading.hidden { opacity: 0; pointer-events: none; }
 #loading .art { position: absolute; left: 4%; top: 3%; width: 92%; height: calc(97% - 104px); object-fit: contain; animation: art 1.2s ease-out both; }
 @keyframes art { from { opacity: 0; } }
-#start .logo { display: block; width: min(280px, 60%); height: auto; margin: 0 auto 12px; }
+#start .logo { display: block; width: min(300px, 70%, 48vh); height: auto; margin: 0 auto 12px; }
 #loading .foot { position: absolute; left: 40px; right: 40px; bottom: 28px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 24px; }
 #loading .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
 #loading .bar i { display: block; height: 100%; background: #04ecce; transform: scaleX(0.02); transform-origin: 0 50%; transition: transform 1.4s ease-out; }
@@ -39,13 +39,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 
 #start {
   position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 15;
-  background: rgba(8, 10, 14, 0.45); cursor: pointer;
+  background: rgba(8, 10, 14, 0.45);
 }
 #start.show { display: flex; }
-#start .panel { background: var(--panel); padding: 28px 34px; border-radius: 14px; max-width: 640px; text-align: center; backdrop-filter: blur(6px); }
-#start .sub { margin: 6px 0 18px; opacity: 0.85; }
-#start .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 18px; font-size: 14px; text-align: left; }
-#start b { color: var(--accent); }
+#start .panel { box-sizing: border-box; overflow-x: hidden; width: min(440px, calc(100% - 32px)); max-height: 100dvh; overflow-y: auto; touch-action: pan-y; background: var(--panel); padding: 28px 34px; border-radius: 14px; text-align: center; backdrop-filter: blur(6px); }
+#start .panel.wide { width: min(940px, calc(100% - 32px)); }
+#start .page { display: grid; gap: 10px; }
+#start .page[hidden], #skip-guide[hidden] { display: none; }
+#start h2 { margin: 0 0 4px; font-size: 24px; }
+#start p { margin: 0 0 8px; line-height: 1.5; }
+#start [data-go], #skip-guide { appearance: none; min-height: 48px; padding: 10px 18px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; background: rgba(255, 255, 255, 0.07); color: inherit; font: 600 18px/1.2 system-ui, sans-serif; cursor: pointer; }
+#start [data-go]:hover, #start [data-go]:focus { background: #04ecce; border-color: #04ecce; color: #0c1a19; outline: none; }
+#start .danger { color: #ff9c8f; border-color: rgba(255, 107, 87, 0.6); }
+#start .danger:hover, #start .danger:focus { background: #ff6b57; border-color: #ff6b57; color: #1c0a07; }
+/* always in reach, however long the page */
+#start .back { position: sticky; bottom: 0; background: #2b2f36; }
+#start .wide .back { box-shadow: 0 40px 0 34px #191b1f; }
+#start .panel.wide .logo { display: none; }
+.about { text-align: left; font-size: 15px; }
+#start .about h3 { margin: 12px 0 2px; font-size: 16px; color: #04ecce; }
+#start .about p { margin: 0 0 4px; }
+#start .about a { color: inherit; }
+#start .about .small { margin-top: 12px; font-size: 13px; opacity: 0.75; }
+#start #skip-guide { font-size: 15px; background: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #topright { position: absolute; right: 18px; top: 16px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
@@ -177,25 +193,21 @@ body:has(#card.show) #job { top: 132px; }
 #help.show { display: block; }
 #help h3 { margin: 0 0 10px; font-size: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 #help h3 span { font-size: 13px; font-weight: 400; opacity: 0.8; }
-#help .cols { columns: 260px 3; column-gap: 26px; }
-#help section { break-inside: avoid; margin-bottom: 14px; }
-#help h4 { margin: 0 0 4px; font-size: 15px; color: #04ecce; }
-#help p { margin: 0; padding: 2px 0; }
-#help b { color: var(--accent); margin-right: 5px; }
-#help .t, #help .touched, body.touch #help .k, body.touch #help .keyed { display: none; }
+#controls { text-align: left; font-size: 14.5px; line-height: 1.4; }
+.cols { columns: 260px 3; column-gap: 26px; }
+.cols section { break-inside: avoid; margin-bottom: 14px; }
+.cols h4 { margin: 0 0 4px; font-size: 15px; color: #04ecce; }
+#start .cols p, .cols p { margin: 0; padding: 2px 0; line-height: 1.4; }
+.cols b { color: var(--accent); margin-right: 5px; }
+#help .t, .cols.touched, body.touch #help .k, body.touch .cols.keyed { display: none; }
 body.touch #help .t { display: inline; }
-body.touch #help .touched { display: block; }
+body.touch .cols.touched { display: block; }
 /* something new, shown a piece at a time */
 #tip { position: absolute; left: 18px; top: calc(14px + 206px * var(--text, 1)); width: min(320px, 44vw); background: rgba(16, 19, 24, 0.92); border-left: 4px solid #04ecce; border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.4; opacity: 0; transition: opacity 0.4s; }
 #tip.show { opacity: 1; }
 #tip b { display: block; color: #04ecce; }
-#start-next { margin: -8px 0 16px; font-weight: 600; }
-#start-next:empty { display: none; }
-#skip-guide { appearance: none; border: 1px solid rgba(255, 255, 255, 0.35); background: none; color: inherit; border-radius: 999px; padding: 9px 18px; margin: 0 0 16px; font: inherit; font-size: 14px; cursor: pointer; }
 #phone .next { background: #18332f; border-radius: 10px; padding: 9px 12px; }
 .no-phone #phone-key, .no-phone #touch .phone, .no-view #touch .view, .no-view #touch .tilt, .no-fight #touch [data-l='Punch'], .no-fight #touch [data-l='Crouch'], .no-ride #touch [data-l='Ride'], .no-garage #touch .pad [data-k='KeyB'][data-l='Fuel'], .no-more #touch .menu .extra, .no-map #touch .menu .jobs { display: none !important; }
-#attrib { margin-top: 12px; font-size: 11px; opacity: 0.6; }
-#attrib a { color: var(--ink); }
 
 #bigmap { position: fixed; inset: 0; display: none; z-index: 12; background: #80b0c8; }
 #bigmap.open { display: block; }
@@ -224,11 +236,10 @@ body.touch #bigmap:has(#map-card.show) #map-key { display: none; }
 
 @media (max-width: 700px) {
   .title { font-size: 30px; }
-  #start .keys { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* ---------- fingers ---------- */
-#touch, .fingers, #start .t, #map-close { display: none; }
+#touch, .fingers, #map-close { display: none; }
 body.touch { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); }
 body.touch #game { height: 100dvh; }
 body.touch #touch.show { display: block; position: fixed; inset: 0; z-index: 4; touch-action: none; }
@@ -251,10 +262,9 @@ body.touch #touch.show { display: block; position: fixed; inset: 0; z-index: 4; 
 #touch .menu button { border: 0; background: transparent; text-align: left; padding: 13px 14px; border-radius: 8px; font-size: 15px; touch-action: pan-y; }
 #touch:not(.taxi) .menu button:nth-last-child(2) { display: none; }
 
-body.touch #prompt, body.touch #mousehint, body.touch #start .keys, body.touch #start .k, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
-body.touch #start .t { display: inline; }
+body.touch #prompt, body.touch #mousehint, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
-body.touch #start .panel { margin: 16px; padding: 22px; }
+body.touch #start .panel { padding: 22px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
 body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
 body.touch #topright .stat { font-size: 13px; line-height: 1.35; gap: 5px; }
@@ -305,7 +315,6 @@ body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
   body.touch.phoning #job, body.touch.phoning #job-toast { left: calc(126px + var(--l)); transform: none; max-width: calc(100% - 478px - var(--l) - var(--r)); min-width: 0; }
 }
 /* the list of keys needs the room (phones show a short text instead) */
-@media (max-height: 720px) { body:not(.touch) #start .logo { display: none; } }
 
 /* ---------- conversations ---------- */
 #talk {
@@ -452,11 +461,10 @@ body.touch.phoning #touch .pad, body.touch.phoning #touch .act, body.touch.phoni
 #settings label, #settings > div { display: grid; grid-template-columns: 92px 1fr 48px; align-items: center; gap: 12px; min-height: 32px; }
 #settings input { width: 100%; accent-color: #04ecce; height: 28px; margin: 0; cursor: pointer; touch-action: pan-x; }
 #settings output { text-align: right; font-variant-numeric: tabular-nums; }
-#settings .picks { grid-column: 2 / -1; display: flex; gap: 6px; }
+#settings .picks { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 #settings button { flex: 1; appearance: none; border: 1px solid rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.07); color: inherit; border-radius: 9px; padding: 8px 4px; min-height: 36px; font: inherit; font-size: 14px; cursor: pointer; }
 #settings button[aria-pressed='true'] { background: #04ecce; border-color: #04ecce; color: #0c1a19; font-weight: 700; }
 #settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#start .panel { max-height: 100dvh; overflow-y: auto; }
 /* text size: the words grow, the boxes keep their places */
 #loc > *, #topright > *, #job > *, #menu > *, #talk > *, #card > *, #phone-note > *, #phone .screen > *, #help { zoom: var(--text, 1); }
 #job-toast, #prompt, #mousehint { font-size: calc(15px * var(--text, 1)); }
@@ -467,7 +475,7 @@ body:has(#menu.show) #job-toast, body:has(#menu.show) #phone-note, body:has(#men
 @media (max-width: 1000px) { #mousehint { left: auto; right: 18px; transform: none; white-space: normal; max-width: calc(100% - 330px); } }
 body:has(#card.show) #mousehint, body:has(#speed.show) #mousehint { visibility: hidden; }
 body:has(#job.show) #banner { top: 36%; }
-@media (max-height: 460px) { body.touch #start .logo, body.touch.playing .fingers { display: none; } body.touch #start .panel { padding: 12px 22px; } body.touch #start .sub { margin: 2px 0 10px; } #settings { margin-bottom: 4px; } }
+@media (max-height: 460px) { body.touch #start .panel { padding: 12px 22px; } #start .logo { margin-bottom: 8px; } #start .page { gap: 8px; } #start:not(:has([data-page='main']:not([hidden]))) .logo { display: none; } #settings { margin-bottom: 4px; } }
 body.touch .fingers { margin-bottom: 14px; }
 #choice { background: rgb(22, 24, 28); z-index: 9; }
 
@@ -477,7 +485,7 @@ body.touch #tip { left: calc(12px + var(--l)); top: calc(137px + var(--t)); widt
 /* a message never covers the menu, or the job at the top */
 body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
 @media (orientation: landscape) { body.touch:has(#job.show) #phone-note { top: calc(150px + var(--t)); } }
-#tip > *, #start-next { zoom: var(--text, 1); }
+#tip > *, #start .page { zoom: var(--text, 1); }
 
 /* ---- an upright phone: turning it shows more of the city ---- */
 #rotate { display: none; }
@@ -485,7 +493,7 @@ body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note,
   body.touch #rotate { display: flex; align-items: center; gap: 9px; position: fixed; left: 50%; top: 62%; transform: translateX(-50%); z-index: 21; padding: 9px 16px; border-radius: 999px; background: rgba(16, 18, 22, 0.85); color: #f4f1ea; font: 600 14px/1.2 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
   /* once he is playing it goes away by itself, and comes back when the phone is turned upright again */
   body.touch.playing #rotate { top: 53%; animation: rotate-hint 7s forwards; }
-  body.touch.talking #rotate, body.touch.phoning #rotate, body.touch:has(#touch .menu.open) #rotate { visibility: hidden; }
+  body.touch:has(#start.show) #rotate, body.touch.talking #rotate, body.touch.phoning #rotate, body.touch:has(#touch .menu.open) #rotate { visibility: hidden; }
 }
 #rotate svg { width: 20px; height: 20px; fill: none; stroke: #04ecce; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes rotate-hint { 0%, 88% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }

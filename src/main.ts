@@ -77,6 +77,7 @@ import { Emergency, STAFF } from './game/emergency';
 import { Health, HealthBars } from './game/health';
 import { Services } from './world/services';
 import { dishesOf, onVenue, prepareVenues, type Spot as VenueSpot, VenueFronts, venueFronts, venues, venueSpots } from './world/venues';
+import { PauseMenu } from './ui/pauseMenu';
 import { SettingsPanel } from './ui/settings';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
@@ -1031,7 +1032,7 @@ async function main() {
   let timeRate = DAY_RATE;
 
   // overlays
-  const start = $('start');
+  const pauseMenu = new PauseMenu();
   const loading = $('loading');
   setLoading('Setting everything up…', 0.95);
   await nextFrame();
@@ -1053,13 +1054,8 @@ async function main() {
   const setPaused = (p: boolean) => {
     paused = p;
     if (p) pausedAt = performance.now();
-    start.classList.toggle('show', p);
-    if (started) {
-      $('start-title').textContent = 'Paused';
-      $('start-sub').textContent = touch.active ? 'Tap to continue' : 'Press Esc to continue';
-      $('start-next').textContent = p ? `Next: ${nextUp()}` : '';
-      $('skip-guide').hidden = !coach.active;
-    }
+    pauseMenu.show(p);
+    $('skip-guide').hidden = !coach.active;
     const playing = !p && !bigmap.open;
     input.free = playing;
     input.wantLock = playing;
@@ -1083,7 +1079,6 @@ async function main() {
   };
   touch.onPause = () => setPaused(true);
   const look = follow.sensitivity;
-  $('attrib').addEventListener('click', (e) => e.stopPropagation());
   let ownEyes = false;
   const settings = new SettingsPanel((s) => {
     sound.setVolume(s.volume); follow.sensitivity = look * s.look; document.documentElement.style.setProperty('--text', String(s.text));
@@ -1120,7 +1115,7 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       if (!started || bigmap.open) return;
-      if (paused) { if (performance.now() - pausedAt > 250) setPaused(false); }
+      if (paused) { if (performance.now() - pausedAt > 250 && !pauseMenu.back()) setPaused(false); }
       else setPaused(true);
       return;
     }
@@ -1129,7 +1124,7 @@ async function main() {
   trains.onHorn = (x, z, long) => sound.trainHorn(Math.max(0, 1 - Math.hypot(x - player.pos.x, z - player.pos.z) / 350), long);
   traffic.onHonk = (d, type) => sound.horn(VEHICLE_TYPES[type].name, Math.max(0, 1 - d / 45) * 0.7, 0.94 + Math.random() * 0.12);
   loading.addEventListener('click', resume);
-  start.addEventListener('click', resume);
+  pauseMenu.onResume = resume;
   // left mouse also punches (F on the keyboard)
   let punchQueued = false;
   // a click while the mouse isn't captured captures it (without the lock, turning stops when the
@@ -1156,7 +1151,7 @@ async function main() {
   coach.ding = () => sound.ding();
   coach.onDone = () => wallet.toast('Now you know how it works. The city is yours.', 7);
   const nextUp = () => coach.next({ needs: life.needs(), episode: onStory() ? `${more?.on ? more.title : 'Episode 1'}. Follow the instructions at the top of the screen.` : '' });
-  $('skip-guide').addEventListener('click', (e) => { e.stopPropagation(); coach.skip(); setPaused(false); });
+  $('skip-guide').addEventListener('click', () => { coach.skip(); setPaused(false); });
   phone.onBadge = (n) => touch.badge(n);
   phone.next = nextUp;
   // the opening, one card at a time
@@ -1226,7 +1221,7 @@ async function main() {
   phone.needs = () => life.needs();
   phone.funds = () => wallet.money;
   phone.goHome = () => { if (city.home) lead(HOME_DOOR.x, HOME_DOOR.z, 'Home'); };
-  phone.startOver = () => { forget = true; startOver(); };
+  phone.startOver = pauseMenu.onStartOver = () => { forget = true; startOver(); };
   phone.special = async (digits) => {
     const what = await secretFor(digits);
     if (!what) return false;
