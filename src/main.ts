@@ -132,8 +132,10 @@ class NoGraphics extends Error {}
 // yield so the loading text can paint (setTimeout, not rAF, so a hidden tab still loads)
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
 
-const STORAGE_KEY = 'see-colombo:visited';
+const STORAGE_KEY = 'see-colombo:entered';
 function loadVisited(): Set<string> {
+  // the list from when going past was enough: everybody starts again from none, once
+  try { localStorage.removeItem('see-colombo:visited'); } catch { /* storage unavailable */ }
   try { return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')); } catch { return new Set(); }
 }
 function saveVisited(v: Set<string>) {
