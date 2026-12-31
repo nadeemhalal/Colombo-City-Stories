@@ -43,5 +43,13 @@ export class Beams {
     this.m4.set(c * w, 0, s * l, x + s * front, 0, one ? 1 : 0, 0, 0.115 + y, -s * w, 0, c * l, z + c * front, 0, 0, 0, 1);
     this.mesh.setMatrixAt(this.n++, this.m4);
   }
+  /** in front of what he drives himself, tilted with it on a ramp */
+  own(car: THREE.Object3D, front: number, one = false) {
+    if (this.n >= MAX || !this.mesh.visible) return;
+    car.updateMatrix();
+    this.m4.makeScale(6, one ? 1 : 0, 14).setPosition(0, 0.06, front).premultiply(car.matrix);
+    this.m4.elements[5] = one ? 1 : 0; // (which it is, as in add)
+    this.mesh.setMatrixAt(this.n++, this.m4);
+  }
   end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; }
 }

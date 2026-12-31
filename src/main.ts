@@ -1992,6 +1992,7 @@ async function main() {
       env.cloud = weather.cloud;
       beams.begin(THREE.MathUtils.smoothstep(env.night, 0.35, 0.8));
       for (const a of traffic.agents) if (a.edge >= 0 && Math.hypot(a.x - p.x, a.z - p.z) < 150 && VEHICLE_TYPES[a.type].name !== 'bicycle') beams.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].len / 2 + 0.2, a.y, VEHICLE_TYPES[a.type].oneLamp);
+      if (driving && driving.type.name !== 'bicycle' && !driving.fallen) beams.own(driving.group, driving.type.len / 2 + 0.2, driving.type.oneLamp);
       beams.end();
     }
     env.update(minutes, dayOfYear, player.pos, camera.position);
@@ -2045,8 +2046,9 @@ async function main() {
       driving.group.add(headlight, headlight.target);
     }
     if (!driving && headlight.parent !== scene) scene.add(headlight, headlight.target);
-    // a soft beam: enough to see the road ahead without washing out whatever is next to you
-    headlight.intensity = driving ? THREE.MathUtils.smoothstep(env.night, 0.3, 0.8) * (driving.h.leans ? 5 : driving.h.half > 2 ? 16 : 12) : 0;
+    // a soft beam: enough to see the road ahead without washing out whatever is next to you. What his
+    // lamps throw on the road is one pool or two (beams): this one only fills in round it
+    headlight.intensity = driving ? THREE.MathUtils.smoothstep(env.night, 0.3, 0.8) * (driving.h.half > 2 ? 7 : 4) : 0;
     landmarks.update(t, env.night, camera.position);
     towers.update(env.night);
     townHall.update(env.night);
