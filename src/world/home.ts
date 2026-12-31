@@ -3,7 +3,7 @@ import { BUILDING_STYLES, type CityData } from '../types';
 import type { Look } from '../people/looks';
 import { ACC, HAIR, HEAD, LOWER, TOP } from '../people/models';
 import type { Collision } from './collision';
-import { hex, type Kit } from './interiorKit';
+import { hex, type Kit, type Person } from './interiorKit';
 import { addLampLight } from './lamplight';
 import { box, frame, px, pz, rectOf, solidBuilder } from './towerKit';
 
@@ -19,6 +19,9 @@ const at = (u: number, d: number) => ({ x: px(HOME, u, d), z: pz(HOME, u, d) });
 export const HOME_DOOR = at(0, -3.4), HOME_BED = at(-0.9, 8), HOME_FLOOR = F0;
 /** where his mother rests, and where he stands on the first morning, looking at her */
 export const HOME_AMMA = { ...at(-4.3, 8.85), y: F0 }, HOME_WAKE = at(-1.6, 6.3);
+/** resting in her bed; and once her heart is mended, up and down between the kitchen and the front room */
+export const AMMA_BED: Partial<Person> & { u: number; d: number } = { u: -4.3, d: 8.85, lie: 0.56, to: undefined, turn: Math.atan2(HOME.dx, HOME.dz) };
+export const AMMA_WALK: Partial<Person> = { u: 2, d: 8.4, lie: undefined, to: [0.7, 2.4], turn: Math.atan2(-HOME.dx, -HOME.dz) };
 /** looking out of the door */
 export const HOME_OUT = Math.atan2(-HOME.dx, -HOME.dz);
 
@@ -90,7 +93,7 @@ export function homeRooms(k: Kit) {
   k.deco(3.5, 4.1, y + 0.905, y + 0.915, D - 0.52, D - 0.16, steel); k.deco(1.4, 3.4, y + 1.62, y + 1.66, D - 0.3, D - 0.03, wood);
   for (let i = 0; i < 9; i++) k.deco(1.5 + i * 0.21, 1.62 + i * 0.21, y + 1.66, y + 1.8 + (i % 3) * 0.05, D - 0.24, D - 0.1, hex([0xb5483a, 0xd8b24a, 0x5a7a4a, 0xe8e2d2][i % 4]));
   k.box(W - 0.72, W - 0.05, y, y + 1.55, 7.9, 8.6, hex(0xe6e8e6)); k.deco(W - 0.74, W - 0.72, y + 1, y + 1.02, 7.92, 8.58, dark);
-  k.person(-4.3, y, 8.85, 0, 1, undefined, 'amma', 0.56);
+  k.person(AMMA_BED.u, y, AMMA_BED.d, 0, 1, undefined, 'amma', AMMA_BED.lie);
 }
 
 /** the veranda, the blue door and the bulb over it */

@@ -566,7 +566,7 @@ async function main() {
       talk.start(nameOf(who), conversation(who, world()), () => { peds.setTalk(ped, false); facing = null; });
     } else if (interiors.guest(guest).who === 'amma') {
       facing = interiors.guest(guest); interiors.setTalk(guest, true);
-      talk.start('Amma', coach.step === 'amma' ? coach.morning() : life.amma(minutes / 60, story.done), () => { interiors.setTalk(guest, false); facing = null; coach.metAmma(); });
+      talk.start('Amma', coach.step === 'amma' ? coach.morning() : life.amma(minutes / 60, story.done, !!interiors.up), () => { interiors.setTalk(guest, false); facing = null; coach.metAmma(); });
     } else {
       const g = interiors.guest(guest), who = { id: 500 + guest, kind: g.kind, fem: g.fem, special: g.who };
       facing = g; interiors.setTalk(guest, true);
@@ -1162,7 +1162,7 @@ async function main() {
   const showCard = () => { $('fade').replaceChildren(OPENING[card], Object.assign(document.createElement('small'), { textContent: touch.active ? 'Tap to go on' : 'Press any key to go on' })); };
   if (card === 0) $('fade').classList.add('show');
   /** lying down at home: the night passes */
-  const sleep = () => fade('You sleep.', () => { body.rest(); minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
+  const sleep = () => fade('You sleep.', () => { body.rest(); life.night(); minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
   const fade = (words: string, then: () => void) => { phone.close(); talk.close(); $('fade').textContent = words; $('fade').classList.add('show'); fadeT = blackout = Math.max(3, words.length / 24); fadeGo = then; };
   const tempE = new THREE.Vector3();
   const stage: Stage = {
@@ -2132,7 +2132,10 @@ async function main() {
       story.update(dt, t);
       more?.update(dt, t);
       if (started && card < 0) {
-        life.update(dt);
+        const out = interiors.inside !== HOME_NAME && Math.hypot(player.pos.x - HOME.ox, player.pos.z - HOME.oz) > 16;
+        life.update(dt, out);
+        // Amma gets up, or goes to bed, only while nobody is looking
+        if (out || interiors.up === undefined || (fadeT > 0.9 && !fadeGo)) interiors.rise(life.well && minutes > 6 * 60 && minutes < 21.5 * 60);
         if (greet) { greet = false; greeting(); }
         if (!picked && fadeT <= 0) { picked = true; if (!story.resume()) more?.resume(); }
         if ((keepT += dt) > 5) { keepT = 0; keep(); }

@@ -1,3 +1,4 @@
+import { SMALL_TALK } from './people';
 import { read, rs, store, type Wallet } from '../game/wallet';
 import type { Line, Reply } from '../talk/talk';
 import type { Phone } from '../ui/phone';
@@ -25,6 +26,8 @@ const RING_AFTER = 600, RING_EARNED = 3000;
 export class Life {
   private s = { played: 0, earned: 0, amma: 0, way: 0, told: [] as string[] };
   private saveT = 0;
+  /** seconds out of the house since the operation was paid for */
+  private outT = 0;
   /** nothing saved at all: the opening plays */
   readonly fresh: boolean;
   /** saved money from before this story began */
@@ -35,6 +38,7 @@ export class Life {
     this.older = !old && read('seeColombo.rupees') !== null;
     this.fresh = !old && !this.older;
     try { if (old) Object.assign(this.s, JSON.parse(old)); } catch { /* start again */ }
+    this.mended();
     wallet.onEarn = (n) => { this.s.earned += n; this.save(); };
   }
   private save() { store(KEY, JSON.stringify(this.s)); }
@@ -46,9 +50,16 @@ export class Life {
   get earned() { return this.s.earned; }
   get paid() { return this.s.amma; }
 
+  /** she has had her operation and is on her feet again */
+  get well() { return this.s.told.includes('well'); }
+  /** a night has gone by */
+  night() { if (this.s.amma >= NEEDS[0].cost && !this.well) { this.s.told.push('well'); this.save(); this.mended(); } }
+  /** what she answers on the phone changes too */
+  private mended() { const t = SMALL_TALK.amma?.find((q) => q[0] === 'What did the doctor say?'); if (t && this.well) t[1] = 'He says walk every day. So I walk, and I tell everybody on the lane about my son.'; }
+
   needs() {
     return NEEDS.map((n) => ({
-      ...n, paid: this.s[n.id],
+      ...n, done: n.id === 'amma' && this.well ? 'Paid in full. She has had the operation, and she is on her feet again.' : n.done, paid: this.s[n.id],
       pay: (sum: number) => {
         const k = Math.min(sum, n.cost - this.s[n.id], this.wallet.money);
         if (k <= 0 || !this.wallet.spend(k)) return;
@@ -70,8 +81,8 @@ export class Life {
   }
 
   // ---------------------------------------------------------------- at home with Amma
-  /** after: the police have been told about the gang */
-  amma(hour: number, after: boolean): Line {
+  /** after: the police have been told about the gang; up: she is on her feet */
+  amma(hour: number, after: boolean, up: boolean): Line {
     const R = (text: string, to?: () => Line | null): Reply => ({ text, to });
     const need = () => this.needs()[0], left = () => need().cost - need().paid;
     const bye = R('I’m going out, Amma.', () => ({ say: hour > 18 || hour < 5 ? 'At this hour? Then take your phone. I won’t sleep until you’re back.' : 'Go carefully. And come home for dinner.', replies: [R('I will.')] }));
@@ -83,10 +94,11 @@ export class Life {
     const asks = (): Reply[] => [
       ...(left() > 0 ? [R(this.wallet.money > 0 ? 'I brought money for the hospital.' : 'I’ll have money for the hospital soon.', () => (this.wallet.money > 0 ? give() : more('Did I ask you for money? I asked you if you ate.')))] : []),
       R('Is there anything to eat?', () => more(hour < 11 ? 'Kiribath, and lunu miris. Sit. You’re not leaving this house on a cup of tea.' : 'Rice and parippu, and I kept the fish for you. Don’t tell me you’re not hungry.')),
-      R('How are you feeling?', () => more(left() > 0 ? 'Like an old bus. I get there. The doctor wants to open me up, and I want to see you settled first.' : 'They gave me a date! I told the nurse, my son paid this. My son.')),
+      R('How are you feeling?', () => more(this.well ? 'Like an old bus with a new engine! The doctor says walk, so I walk. Kitchen, front room, kitchen. Your father would laugh.' : left() > 0 ? 'Like an old bus. I get there. The doctor wants to open me up, and I want to see you settled first.' : 'They gave me a date! I told the nurse, my son paid this. My son.')),
       R('Tell me about Ruwan.', () => more(after ? 'The inspector came and sat where you’re standing. She asked about him like he was a person. Nobody did that before.' : 'He lit that lamp himself when your father died. Now I light it for him. He was afraid of something, Midan. He wouldn’t say.')),
     ].slice(0, 4);
     const hello = after && !this.s.told.includes('knows') ? (this.s.told.push('knows'), this.save(), 'A police car, outside my gate, in front of the whole lane! Then she told me what you did. I’m frightened, putha. And I’m proud.')
+      : up && !this.s.told.includes('stood') ? (this.s.told.push('stood'), this.save(), 'Look, putha! On my own two feet. This morning I walked to the gate and back. Your hands did this.')
       : hour < 5 || hour > 21.5 ? 'You’re late. Nilu left a plate for you, covered. Shh, the neighbours.' : hour < 10 ? 'Morning, putha. Let me see your face. The swelling has gone down.' : hour > 17 ? 'You’re home. Good. Take your shoes off, and come and sit by me.' : 'Midan! Come in from that sun.';
     return { say: hello, replies: [...asks(), bye] };
   }
@@ -95,11 +107,12 @@ export class Life {
   once(key: string, who: string, text: string) { if (!this.s.told.includes(key)) { this.s.told.push(key); this.save(); this.phone.message(who, text); } }
 
   /** things people send him while he is finding his feet */
-  update(dt: number) {
+  update(dt: number, away: boolean) {
     this.s.played += dt;
     if ((this.saveT += dt) > 10) { this.saveT = 0; this.save(); }
     const tell = (key: string, when: boolean, who: string, text: string) => { if (when && !this.s.told.includes(key)) { this.s.told.push(key); this.save(); this.phone.message(who, text); } };
     const { played, earned } = this.s;
+    if (away && this.s.amma >= NEEDS[0].cost && !this.well && (this.outT += dt) > 60) { tell('well', true, 'amma', 'It is done, putha! The doctor says my heart is good for twenty years. I am home, and I am on my feet. Come and see.'); this.mended(); }
     tell('grace1', played > 100, 'grace', 'It’s the middle of the night here and I can’t sleep. Are you eating? Is anything broken? Tell me the truth.');
     tell('first', earned > 0, 'nilu', 'First money! Don’t spend it on me. Your mother’s hospital takes small payments. Give it to her at home, or pay from Story on your phone.');
     tell('farook', played > 330, 'farook', 'I heard you are back, and I heard how. Come by when you want tea. And work only for people who tell you what is in the box.');

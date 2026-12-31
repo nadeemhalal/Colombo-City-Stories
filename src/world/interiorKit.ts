@@ -200,6 +200,9 @@ export class Interior {
   /** baked indoor surfaces, clear glass, and parts that stand outdoors in the daylight */
   mb = new MeshBuilder(true, { aTile: 1 });
   glass = new MeshBuilder(false);
+  /** cloth that is there only while somebody lies under it */
+  private cloth = new MeshBuilder(true, { aTile: 1 });
+  blanket: THREE.Mesh | null = null;
   ext = new MeshBuilder(true);
   masks: THREE.Mesh[] = [];
   private texts: { text: string; h: number; col: string; c: [number, number, number][]; back?: string }[] = [];
@@ -245,14 +248,14 @@ export class Interior {
   /** cloth lying over something: one smooth surface, y = f(u, d) */
   drape(u0: number, u1: number, d0: number, d1: number, nu: number, nd: number, f: (u: number, d: number) => number, col: RGB) {
     if (this.dry) return;
-    const base = this.mb.count, c = new THREE.Color(), e = 0.01;
+    const base = this.cloth.count, c = new THREE.Color(), e = 0.01;
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nd; j++) {
       const u = u0 + ((u1 - u0) * i) / nu, d = d0 + ((d1 - d0) * j) / nd, y = f(u, d), gu = (f(u + e, d) - f(u - e, d)) / (2 * e), gd = (f(u, d + e) - f(u, d - e)) / (2 * e), l = Math.hypot(gu, 1, gd);
       const p = this.P(u, y, d), n = [-gu / l, 1 / l, -gd / l] as const, w = this.N(...n);
-      this.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(this.shade(u, y, d, ...n)), { aTile: [0] });
+      this.cloth.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(this.shade(u, y, d, ...n)), { aTile: [0] });
     }
     const up = this.N(0, 1, 0);
-    for (let i = 0; i < nu; i++) for (let j = 0; j < nd; j++) { const q = base + i * (nd + 1) + j; this.mb.triFacing(q, q + 1, q + nd + 1, ...up); this.mb.triFacing(q + 1, q + nd + 2, q + nd + 1, ...up); }
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nd; j++) { const q = base + i * (nd + 1) + j; this.cloth.triFacing(q, q + 1, q + nd + 1, ...up); this.cloth.triFacing(q + 1, q + nd + 2, q + nd + 1, ...up); }
   }
   panel(o: [number, number, number], a: [number, number, number], b: [number, number, number], n: [number, number, number], col: RGB, glow = 0, tile = 0, sub = 2.4) {
     if (this.dry) return;
@@ -303,13 +306,14 @@ export class Interior {
       return mesh;
     };
     add(this.mb, mat, -20);
+    this.blanket = add(this.cloth, mat, -20);
     if (this.texts.length) this.buildTexts();
     for (const m of this.masks) g.add(m);
     add(this.glass, new THREE.MeshStandardMaterial({ color: 0xbfd8dc, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }), 5);
     const e = add(this.ext, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 0);
     if (e) e.castShadow = e.receiveShadow = true;
     this.space.finish();
-    this.mb = this.glass = this.ext = null!;
+    this.mb = this.glass = this.ext = this.cloth = null!;
     this.lights = [];
   }
 

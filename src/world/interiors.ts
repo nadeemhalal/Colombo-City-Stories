@@ -13,7 +13,7 @@ import { airportPlans } from './airportInside';
 import { venuePlans } from './venues';
 import { hallPlans } from './greatHalls';
 import { EXTRA } from '../story/extra';
-import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
+import { AMMA, AMMA_BED, AMMA_WALK, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
 // Lobbies, shops and lounges are imagined; only the buildings around them follow the map.
@@ -601,7 +601,7 @@ export class Interiors {
     q.h = p.turn; q.walk = 0; q.y = p.y;
     if (p.to) {
       // up and down between two spots, with a pause at each end
-      const L = Math.hypot(p.to[0] - u, p.to[1] - d), T = L / 0.9, P = 4 + (w.ph % 4), c = (this.t - w.lag + w.ph * 9) % (2 * (T + P)), back = c > T + P, s = Math.min(1, (back ? c - T - P : c) / T), f = back ? 1 - s : s;
+      const L = Math.hypot(p.to[0] - u, p.to[1] - d), T = L / (p.who === 'amma' ? 0.6 : 0.9), P = 4 + (w.ph % 4), c = (this.t - w.lag + w.ph * 9) % (2 * (T + P)), back = c > T + P, s = Math.min(1, (back ? c - T - P : c) / T), f = back ? 1 - s : s;
       const du = p.to[0] - u, dd = p.to[1] - d;
       u += du * f; d += dd * f;
       q.walk = s < 1 ? 1 : 0;
@@ -630,6 +630,16 @@ export class Interiors {
   private worn = 0;
   /** change the mayor's saree */
   wear: (n: number) => void = (n) => { this.worn = n; };
+  /** Amma on her feet, walking between the kitchen and the front room, or resting in her bed; undefined before the house is there */
+  up: boolean | undefined;
+  rise(up: boolean) {
+    const w = this.crowd?.who.find((q) => q.p.who === 'amma');
+    if (!w || up === this.up) return;
+    this.up = up;
+    Object.assign(w.p, up ? AMMA_WALK : AMMA_BED);
+    w.h = w.p.turn;
+    if (w.b.blanket) w.b.blanket.visible = !up;
+  }
   setTalk(i: number, on: boolean) { this.crowd!.who[i].hold = on; }
 
   /** press a lift button: floor number in the lift, or call it to where you stand */
