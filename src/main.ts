@@ -2090,7 +2090,7 @@ async function main() {
     if ((worthT -= dt) <= 0) {
       worthT = 0.3;
       const w = estate.worth;
-      hud.standing(rs(w.all), w.cars, trouble.count, trouble.seen);
+      hud.standing(rs(w.all), trouble.count, trouble.seen);
       if (estate.stamp !== estateSeen) { estateSeen = estate.stamp; bigmap.estate = minimap.estate = estate.places; }
     }
     taxi.short = coach.shortFare; taxi.hold = coach.holdFares;
