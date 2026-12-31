@@ -90,7 +90,7 @@ export class TouchControls {
       root.append(b);
     }
     item('Map', key('KeyM')); item('Pause: resume, settings, start over', () => this.onPause()); item('Back home', key('KeyR'));
-    item('How to play', key('KeyH')); item('An hour later', key('BracketRight')).className = 'extra'; item('Dance', key('KeyX')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
+    item('How to play', key('KeyH')); item('Dance', key('KeyX')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
     item('Jobs', key('KeyK')).className = 'jobs'; item('Stories', key('KeyL')).className = 'extra'; item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
     act.addEventListener('click', () => input.tap(this.actKey));

@@ -1547,14 +1547,12 @@ async function main() {
     if (outfitBannerT > 0 && (outfitBannerT -= dt) <= 0) $('banner').classList.remove('show');
     if (input.wasPressed('KeyY')) changeView();
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
-    if (input.wasPressed('BracketRight')) minutes += 60;
-    if (input.wasPressed('BracketLeft')) minutes -= 60;
     if (input.wasPressed('KeyR') && !trouble.stays()) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
     if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
     if (started) {
-      // (a clock that was put back an hour hasn't gone round once)
-      const gone = (minutes - clockWas + 1440) % 1440, on = !paused && card < 0 && !coach.early;
+      // (builders work on while he sleeps, but not faster because the clock is run on with T)
+      const gone = Math.max(0, (minutes - clockWas + 1440) % 1440 - (clockHeld ? 0 : dt * (timeRate - DAY_RATE))), on = !paused && card < 0 && !coach.early;
       if (on) estate.update(dt, dt * DAY_RATE, gone < 1379 ? gone : 0, player.pos.x, player.pos.z, env.night, driving, !driving && !rides.on && !flying && !sailing && !riding);
       clockWas = minutes;
     }

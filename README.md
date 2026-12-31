@@ -156,7 +156,6 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Mouse wheel | Camera distance |
 | M | Map (drag, zoom, click to fast travel; not while the police want you) |
 | T | Toggle fast time |
-| [ / ] | Back / forward one hour |
 | Enter (or E) | Get in or out of a vehicle (when nearly stopped), take one from traffic; board or leave a train when it is stopped |
 | W / S | Throttle / brake and reverse (driving) |
 | A / D | Steer (driving) |
