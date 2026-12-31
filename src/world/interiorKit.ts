@@ -173,7 +173,7 @@ export class Space {
 interface Light { u: number; y: number; d: number; i: number; y0: number; y1: number }
 interface BoxOpts { solid?: boolean; glow?: number; tile?: number; sub?: number; bottom?: boolean }
 export interface Stop { y: number; name: string }
-export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; /** in bed: how high the back rests; (u, d) is the chest, and turn the way to the head */ lie?: number; who?: 'mayor' | 'amma' | 'police' | 'doctor' | 'nurse' | 'faithful' }
+export interface Person { u: number; y: number; d: number; turn: number; to?: [number, number]; sit?: boolean; /** in bed: how high the back rests; (u, d) is the chest, and turn the way to the head */ lie?: number; /** not in the house just now */ away?: boolean; who?: 'mayor' | 'amma' | 'grace' | 'police' | 'doctor' | 'nurse' | 'faithful' }
 
 const WHITE = hex(0xffffff), METAL = hex(0x9aa0a4), DARK = hex(0x22262a), BLACK = hex(0x0d0e10);
 export const PALETTE = { WHITE, METAL, DARK, BLACK };

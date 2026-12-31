@@ -49,12 +49,14 @@ export const TIKTOKS = [
 
 // ---------------------------------------------------------------- how the people of the story look
 const man = (l: Partial<Look>): Look => ({ kind: 'casual', lower: LOWER.trousers, top: TOP.tshirt, hair: HAIR.buzz, head: HEAD.none, acc: 0, skin: 0x7c5239, topC: 0x1f1f22, lowerC: 0x2c3e5c, hairC: 0x15110e, accent: 0x1f1f22, shoe: 0x241c18, fem: 0, stoop: 0, height: 1.74, girth: 1.05, speed: 1, ...l });
+export const GRACE: Look = man({ kind: 'casual', fem: 1, lower: LOWER.trousers, top: TOP.blouse, topC: 0xb9574a, lowerC: 0x34476b, hair: HAIR.long, hairC: 0x2a1a12, skin: 0xa87452, accent: 0xb9574a, shoe: 0xe6e2da, height: 1.67, girth: 0.98 });
 const KHAKI = 0xa8946a, uniform: Partial<Look> = { kind: 'office', top: TOP.shirt, topC: KHAKI, lowerC: 0x8d7a52, shoe: 0x1a1614 };
 export const CAST: { id: string; look: Look }[] = [
   { id: 'gamini', look: man({ kind: 'elder', top: TOP.shortShirt, topC: 0xe8e3d6, lowerC: 0x3a3f4a, hair: HAIR.short, hairC: 0x8c8780, acc: ACC.moustache | ACC.watch, skin: 0x8b5d40, height: 1.7, girth: 1.25, shoe: 0x3a2618 }) },
   { id: 'blade', look: man({ acc: ACC.moustache | ACC.beard, height: 1.84, girth: 1.14 }) },
   { id: 'kite', look: man({ top: TOP.hoodie, topC: 0x5a1f24, lowerC: 0x23262c, hair: HAIR.short, acc: ACC.scruff, height: 1.72, girth: 0.95, skin: 0x9a6847 }) },
   { id: 'dilani', look: man({ ...uniform, fem: 1, hair: HAIR.bun, height: 1.66, girth: 1.02, skin: 0x8b5d40 }) },
+  { id: 'grace', look: GRACE },
   { id: 'officer1', look: man({ ...uniform, head: HEAD.cap, accent: 0x5a4a2a, acc: ACC.moustache, height: 1.76 }) },
   { id: 'officer2', look: man({ ...uniform, head: HEAD.cap, accent: 0x5a4a2a, height: 1.79, skin: 0x6b4630 }) },
 ];

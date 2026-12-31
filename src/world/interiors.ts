@@ -13,7 +13,8 @@ import { airportPlans } from './airportInside';
 import { venuePlans } from './venues';
 import { hallPlans } from './greatHalls';
 import { EXTRA } from '../story/extra';
-import { AMMA, AMMA_BED, AMMA_WALK, HOME, HOME_NAME, homeRooms } from './home';
+import { GRACE } from '../story/people';
+import { AMMA, AMMA_BED, AMMA_WALK, CUP, GRACE_KITCHEN, GRACE_ROOM, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
 // Lobbies, shops and lounges are imagined; only the buildings around them follow the map.
@@ -370,7 +371,7 @@ interface Guest { p: Interior['people'][number]; b: Interior; ph: number; k: num
 
 /** the two everybody comes to talk to */
 const ON_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), CHEST = 1.25;
-const leads = (w: Guest) => w.p.who === 'mayor' || w.p.who === 'amma';
+const leads = (w: Guest) => w.p.who === 'mayor' || w.p.who === 'amma' || w.p.who === 'grace';
 
 export interface Doorway { name: string; x: number; z: number; facing: number }
 
@@ -552,9 +553,9 @@ export class Interiors {
     const STAFF: Record<string, Look[]> = { police: [looks.officer(rand), looks.officer(rand, true)], doctor: [looks.medical(rand), looks.medical(rand)], nurse: [looks.medical(rand, true), looks.medical(rand, true)], faithful: [faithful(rand), faithful(rand)] };
     const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
     for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
-    for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe]) ci(c);
+    for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe, GRACE.skin, GRACE.topC, GRACE.lowerC, GRACE.hairC, GRACE.accent, GRACE.shoe]) ci(c);
     const who = all.map(({ p, b }, i) => {
-      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : p.who && STAFF[p.who] ? STAFF[p.who][i % 2] : closet[(i * 5 + 3) % closet.length];
+      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : p.who === 'grace' ? GRACE : p.who && STAFF[p.who] ? STAFF[p.who][i % 2] : closet[(i * 5 + 3) % closet.length];
       put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
       return old?.who[i] ?? { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
@@ -564,10 +565,10 @@ export class Interiors {
     palTex.needsUpdate = true;
     const mat = addIndoorLight(personMaterial(palTex), indoor.always);
     this.wear = (n) => { this.worn = n; const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
-    // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor or Amma (never both in sight); only people who can be seen are in them
-    const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower, AMMA.lower]), top: new Set<number>([M.top, AMMA.top]), hair: new Set<number>([M.hair, AMMA.hair]), head: new Set<number>([M.head, AMMA.head]), acc: M.acc | AMMA.acc };
+    // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor, or for Amma and Grace (two at most are ever in sight); only people who can be seen are in them
+    const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower, AMMA.lower, GRACE.lower]), top: new Set<number>([M.top, AMMA.top, GRACE.top]), hair: new Set<number>([M.hair, AMMA.hair, GRACE.hair]), head: new Set<number>([M.head, AMMA.head, GRACE.head]), acc: M.acc | AMMA.acc | GRACE.acc };
     const bodies = [1, 2, 0].map((level) => {
-      const N = level ? all.length : 1;
+      const N = level ? all.length : 2;
       const geo = personGeometry(false, Math.min(level, DETAIL_LEVELS - 1), level ? worn : hers), dyn = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
       const at = { anim: dyn(4), opt: dyn(4), ca: dyn(4), cb: dyn(4), acc: dyn(1) };
       geo.setAttribute('aAnim', at.anim); geo.setAttribute('aOpt', at.opt); geo.setAttribute('aColA', at.ca); geo.setAttribute('aColB', at.cb); geo.setAttribute('aAcc', at.acc);
@@ -591,7 +592,7 @@ export class Interiors {
   circles(x: number, y: number, z: number) {
     const out: { x: number; z: number; r: number }[] = [];
     if (!this.inside || !this.crowd) return out;
-    for (const w of this.crowd.who) { if (w.p.lie) continue; const q = this.where(w); if (Math.abs(q.y - y) < 1 && Math.hypot(q.x - x, q.z - z) < 3) out.push({ x: q.x, z: q.z, r: 0.28 }); }
+    for (const w of this.crowd.who) { if (w.p.lie || w.p.away) continue; const q = this.where(w); if (Math.abs(q.y - y) < 1 && Math.hypot(q.x - x, q.z - z) < 3) out.push({ x: q.x, z: q.z, r: 0.28 }); }
     return out;
   }
   private q = { x: 0, y: 0, z: 0, h: 0, walk: 0 };
@@ -616,7 +617,7 @@ export class Interiors {
   nearTalk(x: number, y: number, z: number, facing: number): number {
     let best = -1, bs = Infinity;
     if (this.inside) this.crowd?.who.forEach((w, i) => {
-      if (w.b.space.name !== this.inside) return;
+      if (w.b.space.name !== this.inside || w.p.away) return;
       const q = this.where(w), dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz);
       if (Math.abs(q.y - y) > 1 || d > (leads(w) ? 3 : 2.1)) return;
       const ahead = (dx * Math.sin(facing) + dz * Math.cos(facing)) / (d || 1);
@@ -626,7 +627,7 @@ export class Interiors {
     });
     return best;
   }
-  guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: leads(w) ? (w.p.who as 'mayor' | 'amma') : undefined }; }
+  guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: leads(w) ? (w.p.who as 'mayor' | 'amma' | 'grace') : undefined }; }
   private worn = 0;
   /** change the mayor's saree */
   wear: (n: number) => void = (n) => { this.worn = n; };
@@ -640,6 +641,29 @@ export class Interiors {
     w.h = w.p.turn;
     if (w.b.blanket) w.b.blanket.visible = !up;
   }
+  /** Grace in the house, in the front room or the kitchen, and his cup, once it is on the table; null: she isn't there */
+  grace(at: 'room' | 'kitchen' | null, cup = false) {
+    const w = this.crowd?.who.find((q) => q.p.who === 'grace');
+    if (this.cup) this.cup.visible = cup;
+    if (!w || at === this.graceAt) return;
+    this.graceAt = at;
+    w.p.away = !at;
+    if (at) { Object.assign(w.p, at === 'room' ? GRACE_ROOM : GRACE_KITCHEN); w.h = w.p.turn; }
+    if (at && !this.cup) {
+      const m = addIndoorLight(new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.5 }), indoor.always);
+      this.cup = new THREE.Group();
+      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 8, 16), m), mug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.1, 20), m), coffee = new THREE.Mesh(new THREE.CircleGeometry(0.039, 20).rotateX(-Math.PI / 2), addIndoorLight(new THREE.MeshStandardMaterial({ color: 0x2c1a10, roughness: 0.4 }), indoor.always));
+      mug.position.y = 0.05; ear.position.set(0.05, 0.05, 0); coffee.position.y = 0.1015;
+      this.cup.add(mug, ear, coffee);
+      this.cup.position.set(w.b.space.x(CUP.u, CUP.d), CUP.y, w.b.space.z(CUP.u, CUP.d));
+      this.group.add(this.cup);
+    }
+    if (this.cup) this.cup.visible = cup;
+  }
+  private graceAt: 'room' | 'kitchen' | null = null;
+  private cup: THREE.Group | null = null;
+  /** the number of somebody with a name, or -1 */
+  find(who: 'amma' | 'grace') { return this.crowd?.who.findIndex((q) => q.p.who === who && !q.p.away) ?? -1; }
   setTalk(i: number, on: boolean) { this.crowd!.who[i].hold = on; }
 
   /** press a lift button: floor number in the lift, or call it to where you stand */
@@ -705,6 +729,7 @@ export class Interiors {
       let spots = 0;
       for (let i = 0; i < C.who.length; i++) {
         const w = C.who[i], in_ = this.inside === w.b.space.name;
+        if (w.p.away) continue;
         // from the street only those near the door can be seen
         if (!warm && Math.hypot(c.x - w.b.f.ox, c.z - w.b.f.oz) > (in_ ? 90 : 40)) continue;
         const o = this.where(w);

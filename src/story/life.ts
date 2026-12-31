@@ -49,6 +49,11 @@ export class Life {
 
   get earned() { return this.s.earned; }
   get paid() { return this.s.amma; }
+  /** the operation, and the way back to Grace, are paid for */
+  get ammaPaid() { return this.s.amma >= NEEDS[0].cost; }
+  get wayPaid() { return this.s.way >= NEEDS[1].cost; }
+  /** what became of the way back, once it is over */
+  graceDone: () => string = () => '';
 
   /** she has had her operation and is on her feet again */
   get well() { return this.s.told.includes('well'); }
@@ -59,7 +64,7 @@ export class Life {
 
   needs() {
     return NEEDS.map((n) => ({
-      ...n, done: n.id === 'amma' && this.well ? 'Paid in full. She has had the operation, and she is on her feet again.' : n.done, paid: this.s[n.id],
+      ...n, done: n.id === 'amma' && this.well ? 'Paid in full. She has had the operation, and she is on her feet again.' : n.id === 'way' && this.graceDone() ? this.graceDone() : n.done, paid: this.s[n.id],
       pay: (sum: number) => {
         const k = Math.min(sum, n.cost - this.s[n.id], this.wallet.money);
         if (k <= 0 || !this.wallet.spend(k)) return;
@@ -113,10 +118,10 @@ export class Life {
     const tell = (key: string, when: boolean, who: string, text: string) => { if (when && !this.s.told.includes(key)) { this.s.told.push(key); this.save(); this.phone.message(who, text); } };
     const { played, earned } = this.s;
     if (away && this.s.amma >= NEEDS[0].cost && !this.well && (this.outT += dt) > 60) { tell('well', true, 'amma', 'It is done, putha! The doctor says my heart is good for twenty years. I am home, and I am on my feet. Come and see.'); this.mended(); }
-    tell('grace1', played > 100, 'grace', 'It’s the middle of the night here and I can’t sleep. Are you eating? Is anything broken? Tell me the truth.');
+    if (!this.wayPaid) tell('grace1', played > 100, 'grace', 'It’s the middle of the night here and I can’t sleep. Are you eating? Is anything broken? Tell me the truth.');
     tell('first', earned > 0, 'nilu', 'First money! Don’t spend it on me. Your mother’s hospital takes small payments. Give it to her at home, or pay from Story on your phone.');
     tell('farook', played > 330, 'farook', 'I heard you are back, and I heard how. Come by when you want tea. And work only for people who tell you what is in the box.');
-    tell('grace2', played > 420 && earned > 1000, 'grace', 'Spoke to a lawyer. It can be done, but it’s slow and it isn’t cheap. I’m not going anywhere, Midan.');
+    if (!this.wayPaid) tell('grace2', played > 420 && earned > 1000, 'grace', 'Spoke to a lawyer. It can be done, but it’s slow and it isn’t cheap. I’m not going anywhere, Midan.');
   }
 }
 

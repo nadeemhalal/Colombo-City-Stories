@@ -22,6 +22,9 @@ export const HOME_AMMA = { ...at(-4.3, 8.85), y: F0 }, HOME_WAKE = at(-1.6, 6.3)
 /** resting in her bed; and once her heart is mended, up and down between the kitchen and the front room */
 export const AMMA_BED: Partial<Person> & { u: number; d: number } = { u: -4.3, d: 8.85, lie: 0.56, to: undefined, turn: Math.atan2(HOME.dx, HOME.dz) };
 export const AMMA_WALK: Partial<Person> = { u: 2, d: 8.4, lie: undefined, to: [0.7, 2.4], turn: Math.atan2(-HOME.dx, -HOME.dz) };
+/** Grace: by the front door when she comes, and in the house from then on: in the front room, or in the kitchen of a morning */
+export const GRACE_DOOR = at(1.5, -3.05), GRACE_SIT = at(-1.5, 1.75), CUP = { u: -2.22, d: 2.62, y: F0 + 0.42 };
+export const GRACE_ROOM: Partial<Person> = { u: -1.1, d: 3.6, turn: Math.atan2(-HOME.dx, -HOME.dz) }, GRACE_KITCHEN: Partial<Person> = { u: 3.7, d: 8.35, turn: Math.atan2(HOME.dx, HOME.dz) };
 /** looking out of the door */
 export const HOME_OUT = Math.atan2(-HOME.dx, -HOME.dz);
 
@@ -94,6 +97,9 @@ export function homeRooms(k: Kit) {
   for (let i = 0; i < 9; i++) k.deco(1.5 + i * 0.21, 1.62 + i * 0.21, y + 1.66, y + 1.8 + (i % 3) * 0.05, D - 0.24, D - 0.1, hex([0xb5483a, 0xd8b24a, 0x5a7a4a, 0xe8e2d2][i % 4]));
   k.box(W - 0.72, W - 0.05, y, y + 1.55, 7.9, 8.6, hex(0xe6e8e6)); k.deco(W - 0.74, W - 0.72, y + 1, y + 1.02, 7.92, 8.58, dark);
   k.person(AMMA_BED.u, y, AMMA_BED.d, 0, 1, undefined, 'amma', AMMA_BED.lie);
+  // (not in the house until her part of the story brings her)
+  k.person(GRACE_ROOM.u!, y, GRACE_ROOM.d!, 0, -1, undefined, 'grace');
+  k.b.people[k.b.people.length - 1].away = true;
 }
 
 /** the veranda, the blue door and the bulb over it */

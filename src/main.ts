@@ -73,6 +73,7 @@ import { secretFor } from './game/secrets';
 import { Trouble } from './game/trouble';
 import { Hangar } from './game/hire';
 import { Way } from './game/way';
+import { Homecoming } from './story/grace';
 import { mendLine } from './trains/line';
 import { mendBanks } from './world/banks';
 import { Emergency, STAFF } from './game/emergency';
@@ -116,7 +117,7 @@ import { OUTFITS } from './player/character';
 import { Admirers } from './talk/admirers';
 import { Life, OPENING, startOver } from './story/life';
 import { Coach } from './story/coach';
-import { buildHome, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, prepareHome } from './world/home';
+import { buildHome, GRACE_DOOR, GRACE_SIT, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, prepareHome } from './world/home';
 import { answers, Episode1, type Stage } from './story/episode1';
 import { EXTRA } from './story/extra';
 import { Talk, type Line } from './talk/talk';
@@ -392,6 +393,8 @@ async function main() {
     parked.push(tk);
     scene.add(tk.group);
   };
+  /** where it stands */
+  let homeKerb: [number, number, number] | null = null;
   // Nilu's red one, left on the kerb by Midan's home
   if (city.home) {
     let best: [number, number, number] | null = null, bd = 1e9;
@@ -406,6 +409,7 @@ async function main() {
       }
     }
     if (best) addParked(...best);
+    homeKerb = best;
   }
   // one on Galle Face Green, pointing somewhere with a clear run
   if (gf) {
@@ -574,7 +578,8 @@ async function main() {
       facing = p; peds.setTalk(ped, true);
       if (admirers.now?.id === ped) { const { name } = admirers.now, line = admirers.line(); talk.start(name, line, () => { admirers.leave(); peds.setTalk(ped, false); facing = null; }); return; }
       talk.start(nameOf(who), conversation(who, world()), () => { peds.setTalk(ped, false); facing = null; });
-    } else if (interiors.guest(guest).who === 'amma') {
+    } else if (interiors.guest(guest).who === 'grace') homecoming.talk();
+    else if (interiors.guest(guest).who === 'amma') {
       facing = interiors.guest(guest); interiors.setTalk(guest, true);
       talk.start('Amma', coach.step === 'amma' ? coach.morning() : life.amma(minutes / 60, story.done, !!interiors.up), () => { interiors.setTalk(guest, false); facing = null; coach.metAmma(); });
     } else {
@@ -1156,7 +1161,7 @@ async function main() {
   scene.add(coach.group);
   coach.ding = () => sound.ding();
   coach.onDone = () => wallet.toast('Now you know how it works. The city is yours.', 7);
-  const nextUp = () => coach.next({ needs: life.needs(), episode: onStory() ? `${more?.on ? more.title : 'Episode 1'}. Follow the instructions at the top of the screen.` : '' });
+  const nextUp = () => coach.next({ needs: life.needs(), episode: onStory() ? `${more?.on ? more.title : 'Episode 1'}. Follow the instructions at the top of the screen.` : homecoming.next });
   $('skip-guide').addEventListener('click', () => { coach.skip(); setPaused(false); });
   phone.onBadge = (n) => touch.badge(n);
   phone.next = nextUp;
@@ -1166,7 +1171,7 @@ async function main() {
   const showCard = () => { $('fade').replaceChildren(OPENING[card], Object.assign(document.createElement('small'), { textContent: touch.active ? 'Tap to go on' : 'Press any key to go on' })); };
   if (card === 0) $('fade').classList.add('show');
   /** lying down at home: the night passes */
-  const sleep = () => fade('You sleep.', () => { body.rest(); life.night(); minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
+  const sleep = () => fade('You sleep.', () => { body.rest(); life.night(); homecoming.night(); minutes = 6 * 60 + 30; wallet.toast('Half past six in the morning.'); });
   const fade = (words: string, then: () => void) => { phone.close(); talk.close(); $('fade').textContent = words; $('fade').classList.add('show'); fadeT = blackout = Math.max(3, words.length / 24); fadeGo = then; };
   const tempE = new THREE.Vector3();
   const stage: Stage = {
@@ -1197,7 +1202,35 @@ async function main() {
     },
   }, () => story.done && story.step === 'off') ?? null;
   const onStory = () => story.step !== 'off' || !!more?.on;
-  phone.answer = (id) => id === 'ambulance' ? {
+  // ---------------------------------------------------------------- the end of the way back to Grace
+  const homecoming = new Homecoming({
+    phone, wallet, actor: peds.cast.get('grace')!, spot: { ...GRACE_DOOR, h: HOME_OUT }, door: HOME_DOOR, at: () => player.pos,
+    free: () => stage.free() && !menu.open && !phone.open,
+    idle: () => !stage.aboard() && !wallet.busy && !phone.open && !talk.open && !menu.open && !bigmap.open && !tumble.active && fadeT <= 0 && blackout <= 0 && !coach.early && !onStory() && !trouble.count && !fishing.busy,
+    wanted: () => trouble.count > 0, hasGoal: () => !!goal || busJob.active || !!trainJob.train || !!taxi.to || !!rides.on, lead, unlead: () => arrived(),
+    say: (who, name, line, done) => stage.say(who, name, line, done), fade: (words, then) => fade(words, then), ding: () => sound.ding(),
+    tell: (name, line, done) => {
+      const i = interiors.find(name === 'Amma' ? 'amma' : 'grace');
+      menu.close(); player.vel.set(0, 0);
+      if (i >= 0) { facing = interiors.guest(i); interiors.setTalk(i, true); }
+      talk.start(name, line, () => { if (i >= 0) interiors.setTalk(i, false); facing = null; done(); });
+    },
+    evening: () => { minutes = Math.max(minutes, 19 * 60); interiors.grace('room'); player.teleport(GRACE_SIT.x, GRACE_SIT.z, HOME_FLOOR); stage.look(HOME_OUT + Math.PI); },
+    amma: () => ({ paid: life.ammaPaid, well: life.well }), outings: () => admirers.outings,
+  });
+  life.graceDone = () => homecoming.done;
+  phone.together = () => homecoming.here;
+  /** what she came with */
+  const suitcase = new THREE.Group();
+  {
+    const shell = new THREE.MeshStandardMaterial({ color: 0x3d5a6e, roughness: 0.6 }), grey = new THREE.MeshStandardMaterial({ color: 0x8b8f92, roughness: 0.4 });
+    const part = (w: number, h: number, d: number, x: number, y: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, 0); b.castShadow = true; suitcase.add(b); };
+    part(0.46, 0.64, 0.26, 0, 0.42, shell); part(0.02, 0.34, 0.02, -0.12, 0.9, grey); part(0.02, 0.34, 0.02, 0.12, 0.9, grey); part(0.28, 0.03, 0.03, 0, 1.07, grey); part(0.4, 0.05, 0.2, 0, 0.08, grey);
+    suitcase.position.set(GRACE_DOOR.x + HOME.ux * 0.55, 0.04, GRACE_DOOR.z + HOME.uz * 0.55); suitcase.rotation.y = HOME_OUT; suitcase.visible = false;
+    scene.add(suitcase);
+  }
+  let graceAt: 'room' | 'kitchen' | null = null, tukCame = false;
+  phone.answer = (id) => id === 'grace' && homecoming.answer() !== undefined ? homecoming.answer()! : id === 'ambulance' ? {
     say: '1990, Suwa Seriya. What’s your emergency?',
     replies: [
       { text: 'I’m hurt. Please send somebody.', to: () => {
@@ -1605,7 +1638,7 @@ async function main() {
     const talkLabel = !someone ? '' : `Talk to ${nameOf(nearPed >= 0 ? { id: nearPed, kind: peds.peds[nearPed].kind, fem: peds.peds[nearPed].fem, special: peds.peds[nearPed].post?.name } : { id: 500 + nearGuest, kind: interiors.guest(nearGuest).kind, fem: interiors.guest(nearGuest).fem, special: interiors.guest(nearGuest).who })}`;
     const nearBay = free && !nearTuk && !interiors.inside && player.pos.y < 1 ? emergency.bay(player.pos.x, player.pos.z, 1.6) : null;
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
-    const cue = nearTrain ? null : story.prompt() ?? more?.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && !onStory() && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.4 ? { text: 'Sleep until morning', go: sleep } : free && !onStory() ? doorCue() ?? estate.cue(player.pos.x, player.pos.z, interiors.inside, !!nearTuk) : null);
+    const cue = nearTrain ? null : story.prompt() ?? more?.prompt() ?? homecoming.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && !onStory() && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.4 ? { text: 'Sleep until morning', go: sleep } : free && !onStory() ? doorCue() ?? estate.cue(player.pos.x, player.pos.z, interiors.inside, !!nearTuk) : null);
     if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
     const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
     const canDrive = nearTrain?.car === 0;
@@ -2148,6 +2181,16 @@ async function main() {
         life.update(dt, out);
         // Amma gets up, or goes to bed, only while nobody is looking
         if (out || interiors.up === undefined || (fadeT > 0.9 && !fadeGo)) interiors.rise(life.well && minutes > 6 * 60 && minutes < 21.5 * 60);
+        homecoming.update(dt, life.wayPaid, onStory());
+        suitcase.visible = homecoming.step === 'come' && homecoming.standing;
+        // she moves about the house only while nobody is looking
+        if (homecoming.here) { if (homecoming.step === 'table') graceAt = 'room'; else if (out || !graceAt) graceAt = minutes > 6 * 60 && minutes < 10 * 60 ? 'kitchen' : 'room'; interiors.grace(graceAt, homecoming.cup); }
+        // Nilu drove her from the airport
+        if (homecoming.step === 'come' && !tukCame && homeKerb && Math.hypot(player.pos.x - HOME.ox, player.pos.z - HOME.oz) > 90) {
+          tukCame = true;
+          const [x, z, h] = homeKerb, near = (v: Vehicle) => Math.hypot(v.pos.x - x, v.pos.z - z);
+          if (!parked.some((v) => near(v) < 5)) parked.filter((v) => v.type.name === 'tuktuk' && v !== driving && !v.manned && !v.mine && !v.fallen && !v.dead && v.pos.distanceTo(player.pos) > 60).sort((a, b) => near(a) - near(b))[0]?.place(x, z, h);
+        }
         if (greet) { greet = false; greeting(); }
         if (!picked && fadeT <= 0) { picked = true; if (!story.resume()) more?.resume(); }
         if ((keepT += dt) > 5) { keepT = 0; keep(); }
@@ -2159,7 +2202,7 @@ async function main() {
         traffic.wailer = wail ? { x: driving!.pos.x, z: driving!.pos.z, heading: driving!.heading } : null;
         if (wail && (wailT -= dt) <= 0) { wailT = 1.1; sound.siren(0.7, driving!.type.name === 'ambulance'); }
         if (interiors.inside !== wasIn) { wasIn = interiors.inside; const w = wasIn && WELCOME[wasIn]; if (w && t - (greeted.get(wasIn!) ?? -1e9) > 90) { greeted.set(wasIn!, t); wallet.toast(w, 5); } }
-        if (!talk.open) admirers.update(dt, free && !interiors.inside && !menu.open && !phone.open && !coach.early && !onStory() && !trouble.count && player.pos.y < 1 && !player.swimming && !onHolyGround(player.pos.x, player.pos.z), body.fit, player.pos.x, player.pos.z);
+        if (!talk.open) admirers.update(dt, free && !interiors.inside && !menu.open && !phone.open && !coach.early && !onStory() && !homecoming.on && !homecoming.here && !trouble.count && player.pos.y < 1 && !player.swimming && !onHolyGround(player.pos.x, player.pos.z), body.fit, player.pos.x, player.pos.z);
         if (flying) trouble.follow(flying.pos.x, flying.pos.z);
         trouble.update(dt, player.pos.x, player.pos.z, !!(flying || sailing || riding || rides.on) || fadeT > 0 || talk.open, () => !interiors.inside && peds.about(player.pos.x, player.pos.z, 30) > 2);
         aid.update(dt, (k) => input.wasPressed(k), player.pos.x, player.pos.z, driving ? Math.abs(driving.speed) : null, player.vel.length() < 0.5, menu.open || talk.open || phone.open || !!interiors.inLift, onStory() || fadeT > 0 || blackout > 0 || !!(flying || sailing || riding || rides.on || interiors.inside));
@@ -2178,9 +2221,9 @@ async function main() {
         if (said && !wallet.busy) wallet.panel(...said);
       } else coach.group.visible = false;
       // the gang only calls once he has lived a little: ten minutes, and some money earned
-      if (started && !story.done && story.step === 'off' && ringT > 0 && life.ready && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
+      if (started && !story.done && story.step === 'off' && !homecoming.on && ringT > 0 && life.ready && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && (ringT -= dt) <= 0) story.ring();
       // (the next episode gives him a few minutes to himself first)
-      if (started && more && story.done && !more.done && !onStory() && moreT > 0 && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && !interiors.inside && (moreT -= dt) <= 0) more.ring();
+      if (started && more && story.done && !more.done && !onStory() && !homecoming.on && moreT > 0 && !driving && !rides.on && !wallet.busy && !phone.open && !talk.open && !menu.open && !tumble.active && !interiors.inside && (moreT -= dt) <= 0) more.ring();
       if (Math.floor(t / 9) !== Math.floor((t - dt) / 9)) phone.grow();
     }
     wallet.update(dt);
@@ -2238,7 +2281,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, homecoming, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

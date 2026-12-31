@@ -42,6 +42,8 @@ export class Phone {
   /** a picture that somebody is waiting for */
   wants: { to: string; label: string; sent: (photo: number) => void } | null = null;
   needs: () => Need[] = () => [];
+  /** Grace is home */
+  together: () => boolean = () => false;
   funds: () => number = () => 0;
   estate: () => EstateView | null = () => null;
   goHome: () => void = () => {};
@@ -350,7 +352,7 @@ export class Phone {
           ...e.groups.flatMap((g) => [head(g.title), ...(g.rows.length ? [] : [el('p', 'mid', g.none)]), ...g.rows.map((r) => el('div', 'ep', '', el('b', '', r.name), el('p', '', r.note), ...(r.about ? [el('small', '', r.about)] : []),
             ...(r.does.length ? [el('div', 'sums', '', ...r.does.map(([text, go]) => this.button('go alt', text, () => { go(); if (text === 'Show the way') this.close(); else this.draw(); })))] : [])))])];
       }
-      case 'story': return [head('Midan Dias'), el('p', 'next', '', el('b', '', 'Next: '), document.createTextNode(this.next())), el('p', '', 'Deported, beaten and robbed. He landed with Rs 500. His mother needs an operation, and his wife is waiting in the US.'),
+      case 'story': return [head('Midan Dias'), el('p', 'next', '', el('b', '', 'Next: '), document.createTextNode(this.next())), el('p', '', `Deported, beaten and robbed. He landed with Rs 500. His mother needs an operation, ${this.together() ? 'and his wife used the ticket he paid for to come to him.' : 'and his wife is waiting in the US.'}`),
         ...this.needs().map((n) => {
           const bar = el('div', 'gauge', '', el('i')), money = this.funds(), left = n.cost - n.paid;
           (bar.firstChild as HTMLElement).style.width = `${(n.paid / n.cost) * 100}%`;

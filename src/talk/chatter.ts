@@ -4,7 +4,7 @@ import type { Line, Reply } from './talk';
 import { STORIES, type Story, type StoryBook } from './stories';
 
 /** who the player is talking to */
-export interface Persona { id: number; kind: Kind; fem: boolean; special?: 'manoj' | 'mayor' | 'amma' }
+export interface Persona { id: number; kind: Kind; fem: boolean; special?: 'manoj' | 'mayor' | 'amma' | 'grace' }
 export interface World {
   hour: number; x: number; z: number; night: boolean;
   book: StoryBook;
@@ -29,7 +29,7 @@ const FIRST: Record<'m' | 'f' | 'mv' | 'fv' | 'h', string[]> = {
   mv: ['Tom', 'Lukas', 'Pierre', 'Arjun', 'James', 'Marco', 'Kenji'], fv: ['Emma', 'Sofia', 'Anna', 'Claire', 'Mei', 'Olga', 'Isha'],
 };
 export const nameOf = (p: Persona) => {
-  if (p.special) return p.special === 'manoj' ? 'Manoj' : p.special === 'amma' ? 'Amma' : 'Mayor Vraîe';
+  if (p.special) return p.special === 'manoj' ? 'Manoj' : p.special === 'amma' ? 'Amma' : p.special === 'grace' ? 'Grace' : 'Mayor Vraîe';
   const l = FIRST[p.kind === 'hijabi' ? 'h' : p.kind === 'tourist' ? (p.fem ? 'fv' : 'mv') : p.fem ? 'f' : 'm'];
   return (p.kind === 'police' ? 'Constable ' : p.kind === 'medic' ? (p.fem ? 'Nurse ' : 'Doctor ') : '') + l[(p.id * 7 + 3) % l.length];
 };
