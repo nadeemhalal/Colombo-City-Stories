@@ -12,6 +12,8 @@ import { read, rs, store, worthOf, type Menu, type Option, type Wallet } from '.
 const KEY = 'seeColombo.estate', DAY = 1440;
 /** a day's rent and a day's takings, as a share of the price */
 const RENT = 0.04, TAKINGS = 0.07, SELL = 0.9, CREW = 2500;
+/** without papers nobody would buy it: all it adds to what he is worth is the scrap */
+export const SCRAP = 0.02;
 /** as many vehicles as he can keep */
 export const MOST = 10;
 /** who runs what, and what it costs to take over */
@@ -73,7 +75,7 @@ export class Estate {
   private takings(p: Shop) { return Math.round((p.price * TAKINGS) / 50) * 50; }
   owns(id: string) { return !!this.s.own[id]; }
   runs(id: string) { return this.s.shops.includes(id); }
-  carWorth(v: Vehicle) { return Math.round(worthOf(v.type.name) * (0.35 + 0.65 * v.health)); }
+  carWorth(v: Vehicle) { return Math.round(worthOf(v.type.name) * (0.35 + 0.65 * v.health) * (v.papers ? 1 : SCRAP)); }
   private mine() { return this.h.vehicles().filter((v) => v.mine); }
   get worth() {
     let property = 0, business = 0;
@@ -196,7 +198,7 @@ export class Estate {
       if (this.h.police(v)) { this.refused = v; this.h.wallet.toast('Everybody can see whose that is. It will never be yours.', 6); continue; }
       if (!this.room()) { this.refused = v; continue; }
       v.mine = true; this.h.sound();
-      this.h.wallet.toast(`The ${v.type.label} is yours now. ${this.h.worthShown() ? `${rs(this.carWorth(v))} added to your net worth.` : `It is worth ${rs(this.carWorth(v))}.`}`, 7);
+      this.h.wallet.toast(`The ${v.type.label} is yours now. Without papers it counts for only ${rs(this.carWorth(v))}.`, 7);
     }
   }
   buy(type: string) {
@@ -242,7 +244,7 @@ export class Estate {
         { title: 'Yours', none: 'Nothing yet. Start with a piece of land.', rows: [
           ...SITES.filter((s) => this.owns(s.id)).map((s) => ({ name: this.title(s), note: `${state(s)} · worth ${rs(this.value(s))}`, does: [door(s)] })),
           ...this.shops.filter((p) => this.runs(p.id)).map((p) => ({ name: p.name, note: `${rs(this.takings(p))} a day · worth ${rs(p.price)}`, does: [show(p.x, p.z, p.name)] })),
-          ...this.mine().map((v) => ({ name: v.type.label[0].toUpperCase() + v.type.label.slice(1), note: `Worth ${rs(this.carWorth(v))}${v.papers ? '' : ' · no papers, can’t be sold'}`, does: [show(v.pos.x, v.pos.z, `Your ${v.type.label}`), ...(v.papers ? [[`Sell for ${rs(this.carWorth(v) * 0.6)}`, () => { if (!this.mine().includes(v)) return; const n = Math.round(this.carWorth(v) * 0.6); this.h.scrap(v); if (this.h.vehicles().includes(v)) { this.h.wallet.toast('Get out of it first.'); return; } this.h.wallet.gift(n); this.h.wallet.toast(`Sold for ${rs(n)}.`); }] as [string, () => void]] : [['Give it up', () => { v.mine = false; this.refused = v; }] as [string, () => void]])] })),
+          ...this.mine().map((v) => ({ name: v.type.label[0].toUpperCase() + v.type.label.slice(1), note: `Worth ${rs(this.carWorth(v))}${v.papers ? '' : ' · stolen, no papers, can’t be sold'}`, does: [show(v.pos.x, v.pos.z, `Your ${v.type.label}`), ...(v.papers ? [[`Sell for ${rs(this.carWorth(v) * 0.6)}`, () => { if (!this.mine().includes(v)) return; const n = Math.round(this.carWorth(v) * 0.6); this.h.scrap(v); if (this.h.vehicles().includes(v)) { this.h.wallet.toast('Get out of it first.'); return; } this.h.wallet.gift(n); this.h.wallet.toast(`Sold for ${rs(n)}.`); }] as [string, () => void]] : [['Give it up', () => { v.mine = false; this.refused = v; }] as [string, () => void]])] })),
         ] },
         { title: 'Land for sale', none: 'All of it is yours.', rows: SITES.filter((s) => s.kind === 'land' && !this.owns(s.id)).map((s) => ({ name: s.name, note: rs(s.price), does: [door(s)] })) },
         { title: 'Houses and flats for sale', none: 'All of them are yours.', rows: SITES.filter((s) => s.kind !== 'land' && !this.owns(s.id)).sort((a, b) => a.price - b.price).map((s) => ({ name: s.name, note: `${rs(s.price)} · rent ${rs(this.rent(s))} a day`, about: s.about, does: [door(s)] })) },

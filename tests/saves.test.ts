@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Estate } from '../src/game/estate';
+import { Estate, SCRAP } from '../src/game/estate';
 import { Menu, Wallet, worthOf } from '../src/game/wallet';
 import { Life, startOver } from '../src/story/life';
 import { Vehicle } from '../src/player/vehicle';
@@ -94,8 +94,9 @@ describe('vehicles in his garage', () => {
 
   it('are his once he has left them there', () => {
     const { v, g } = garage(); expect(v.mine).toBe(true);
-    expect(g.estate.worth.vehicles).toBe(worthOf('car'));
+    expect(g.estate.worth.vehicles).toBe(worthOf('car') * SCRAP); // not a fortune for a theft
   });
+  it('count in full when he bought them', () => { const { v, g } = garage(); v.papers = true; expect(g.estate.worth.vehicles).toBe(worthOf('car')); });
   it('are not his while the police want him, or when they are police vehicles', () => {
     const v = carInGarage(), g = game([v]); g.wallet.gift(99500); g.state.wanted = true; build(g, 'garage'); g.hours(9);
     expect(v.mine).toBe(false);
