@@ -89,6 +89,7 @@ import { CIRCUIT, buildCircuit, inPits, prepareCircuit } from './world/circuit';
 import { Race } from './game/race';
 import { buildOpenRoofs } from './world/openRoofs';
 import { Places, preparePlaces, type Place } from './game/places';
+import { Entered } from './game/entered';
 import { Fishing, type Spot } from './game/fishing';
 import { BusJob, LINES } from './game/busJob';
 import { TrainJob } from './game/trainJob';
@@ -291,7 +292,7 @@ async function main() {
   const cityMap = renderCityMap(city, mask);
   const minimap = new Minimap($('minimap') as HTMLCanvasElement, cityMap.canvas, cityMap.labels, city, visited);
   const bigmap = new BigMap($('bigmap-canvas') as HTMLCanvasElement, cityMap.canvas, city, visited);
-  const hud = new Hud(city, visited, () => saveVisited(visited));
+  const hud = new Hud(city, visited, () => saveVisited(visited)), entered = new Entered(city, () => interiors.doorways);
 
   // player
   const input = new Input(canvas);
@@ -554,7 +555,7 @@ async function main() {
   const world = (): World => ({
     outfit, wear, saree, drape,
     hour: minutes / 60, night: env.night > 0.5, x: player.pos.x, z: player.pos.z, book, told, jobs: showJobs, lead,
-    unseen: () => city.landmarks.filter((l) => !visited.has(l.id)).sort((a, b) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) - Math.hypot(b.x - player.pos.x, b.z - player.pos.z))[0] ?? null,
+    unseen: () => city.landmarks.filter((l) => !visited.has(l.id)).map((l) => Entered.door(l, interiors.doorways)).sort((a, b) => Math.hypot(a.x - player.pos.x, a.z - player.pos.z) - Math.hypot(b.x - player.pos.x, b.z - player.pos.z))[0] ?? null,
   });
   const talkTo = (ped: number, guest: number) => {
     menu.close();
@@ -2081,6 +2082,7 @@ async function main() {
 
     const wet = boat || (player.swimming && free) ? player.pos : null;
     hud.water = !wet || isLand(mask, wet.x, wet.z) ? '' : wet.x > 2900 ? 'Kelani River' : wet.x > 100 && wet.z < -450 && wet.z > -3000 ? 'Colombo Harbour' : wet.x > 480 && wet.z > 200 && wet.z < 2200 ? 'Beira Lake' : 'Indian Ocean';
+    hud.entered = () => { const p = player.pos; return entered.now({ x: p.x, y: p.y, z: p.z, inside: interiors.inside, foot: !driving && !rides.on && !riding && !fly && !boat && !player.swimming && !tumble.active, air: !!fly && p.y > 3, water: hud.water, over: !isLand(mask, p.x, p.z) }, visited); };
     hud.update(dt, player.pos.x, player.pos.z, minutes);
     {
       const p = player.pos, sea = !isLand(mask, p.x, p.z);
@@ -2230,7 +2232,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 main().catch((e) => {

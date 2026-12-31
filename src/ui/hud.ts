@@ -62,6 +62,8 @@ export class Hud {
     }
   }
 
+  /** the place he has just gone into for the first time */
+  entered: () => Landmark | null = () => null;
   /** name of the water when afloat, else empty */
   water = '';
   update(dt: number, x: number, z: number, minutes: number) {
@@ -71,14 +73,8 @@ export class Hud {
       const place = this.water || this.nearestPlace(x, z);
       if ($('loc-area').textContent !== place) $('loc-area').textContent = place;
 
-      let near: Landmark | null = null;
-      let bestD = Infinity;
-      for (const l of this.city.landmarks) {
-        const radius = ['lotus', 'beiralake', 'gallefacegreen', 'viharamahadevi'].includes(l.id) ? 120 : 60;
-        const d = Math.hypot(l.x - x, l.z - z);
-        if (d < radius && d < bestD) { bestD = d; near = l; }
-      }
-      if (near && !this.visited.has(near.id)) {
+      const near = this.entered();
+      if (near) {
         this.visited.add(near.id);
         this.showCard(near);
         this.updateCount();
