@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Menu, Wallet, worthOf } from '../src/game/wallet';
+import { wardBill } from '../src/game/health';
 import { fareFor, Taxi } from '../src/game/taxi';
 import { CLASSES, Race, type RaceHost } from '../src/game/race';
 import { Life } from '../src/story/life';
@@ -160,3 +161,7 @@ it('gives every vehicle that he can order or win a price', () => {
 });
 
 it('says so when there is too little money', () => { const w = new Wallet(); w.toast('Not enough money for that.'); expect(text('job-toast')).toContain('Not enough'); });
+
+it('charges a small hospital bill, never more than half of what he has', () => {
+  expect(wardBill(100000)).toBe(500); expect(wardBill(1000)).toBe(500); expect(wardBill(500)).toBe(250); expect(wardBill(10)).toBe(0); expect(wardBill(0)).toBe(0);
+});

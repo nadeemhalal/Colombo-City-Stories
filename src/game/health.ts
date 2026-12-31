@@ -1,5 +1,8 @@
 const $ = (id: string) => document.getElementById(id)!;
 
+/** what a night on the ward costs: Rs 500 for medicine, but never more than half of what he carries */
+export const wardBill = (money: number) => Math.min(500, Math.floor(money / 20) * 10);
+
 /** Midan's own health: knocks take some away, it comes back slowly, and at nothing he passes out. */
 export class Health {
   hp = 1;
