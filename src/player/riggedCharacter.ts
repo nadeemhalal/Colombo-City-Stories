@@ -37,6 +37,9 @@ export interface RidePose {
   /** left ankle when a foot goes down at a standstill */
   prop?: [number, number, number];
   stand?: boolean;
+  /** the line the handlebars turn about (see FORKS), and how far they are turned: the hands go with them */
+  bars?: [number, number, number];
+  turn?: number;
 }
 
 export interface PlayerFigure {
@@ -643,8 +646,11 @@ export class RiggedCharacter implements PlayerFigure {
     this.model.position.add(new THREE.Vector3(...r.hip).sub(this.root.worldToLocal(hips.getWorldPosition(new THREE.Vector3()))));
     this.model.updateMatrixWorld(true);
     // lean the back, and keep the head looking ahead
+    const turn = r.turn ?? 0, bars = r.bars, bc = Math.cos(turn), bs = Math.sin(turn);
+    // turning the bars, the shoulders come round with them
+    const bow = r.lean + Math.abs(turn) * 0.3, square = turn * 0.7;
     const s0 = spine.getWorldPosition(new THREE.Vector3());
-    this.aim(spine, neck.getWorldPosition(new THREE.Vector3()), s0.addScaledVector(dir(0, Math.cos(r.lean), Math.sin(r.lean)), 1));
+    this.aim(spine, neck.getWorldPosition(new THREE.Vector3()), s0.addScaledVector(dir(0, Math.cos(bow), Math.sin(bow)), 1));
     // square the shoulders to the handlebars (the clip sits a little sideways)
     const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
     const twist = (bone: THREE.Object3D, axis: THREE.Vector3, have: THREE.Vector3, want: THREE.Vector3) => {
@@ -654,21 +660,26 @@ export class RiggedCharacter implements PlayerFigure {
       this.setWorldTurn(bone, new THREE.Quaternion().setFromAxisAngle(axis, ang).multiply(bone.getWorldQuaternion(new THREE.Quaternion())));
     };
     const sl = B('upperarm_l'), sr = B('upperarm_r');
-    if (sl && sr) twist(spine, dir(0, Math.cos(r.lean), Math.sin(r.lean)), at(sl).sub(at(sr)), dir(1, 0, 0));
+    if (sl && sr) twist(spine, dir(0, Math.cos(bow), Math.sin(bow)), at(sl).sub(at(sr)), dir(Math.cos(square), 0, -Math.sin(square)));
     this.setWorldTurn(head, this.root.getWorldQuaternion(new THREE.Quaternion()).multiply(this.restHead));
     for (const [b, q] of this.fist) b.quaternion.copy(q);
 
+    const onBars = (x: number, y: number, z: number) => {
+      if (!bars || !turn) return world(x, y, z);
+      const v = new THREE.Vector3(x, y - bars[0], z - bars[1]).applyAxisAngle(new THREE.Vector3(0, Math.cos(bars[2]), -Math.sin(bars[2])), turn);
+      return world(v.x, v.y + bars[0], v.z + bars[1]);
+    };
     const stopped = !!r.prop && Math.abs(this.rideSpeed) < 0.8;
     this.propW = damp(this.propW, stopped ? 1 : 0, stopped ? 6 : 9, dt);
     for (const [k, side] of [['l', 1], ['r', -1]] as const) {
       const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`);
-      if (ua && la && hand) this.reach(ua, la, hand, world(r.wrist[0] * side, r.wrist[1], r.wrist[2]), dir(0.75 * side, -1, -0.35));
+      if (ua && la && hand) this.reach(ua, la, hand, onBars(r.wrist[0] * side, r.wrist[1], r.wrist[2]), dir(0.75 * side, -1, -0.35));
       const mid = B(`middle_01_${k}`), idx = B(`index_01_${k}`), pinky = B(`pinky_01_${k}`);
       if (hand && mid && idx && pinky) {
         // knuckles over the grip, palm down, index finger towards the middle of the bars
-        const g = world(r.grip[0] * side, r.grip[1] + 0.03, r.grip[2]);
+        const g = onBars(r.grip[0] * side, r.grip[1] + 0.03, r.grip[2]);
         this.aim(hand, at(mid), g);
-        twist(hand, g.sub(at(hand)).normalize(), at(idx).sub(at(pinky)), dir(-side, 0.1, 0));
+        twist(hand, g.sub(at(hand)).normalize(), at(idx).sub(at(pinky)), dir(-side * bc, 0.1, side * bs));
       }
       const th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`), ball = B(`ball_${k}`);
       if (!th || !calf || !foot) continue;

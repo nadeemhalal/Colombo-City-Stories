@@ -271,11 +271,12 @@ function markWheels(parts: Part[], made: string[]): number {
   return wheels.length ? wheels[0].r : 0;
 }
 
+const RIDER = new Set(['skin', 'shirt', 'trousers', 'shoe', 'helmet', 'hair']);
 /** One geometry with the vehicle material's attributes from a Blender model. */
-async function loadModel(url: string): Promise<Part | null> {
+async function loadModel(url: string, name: string): Promise<Part | null> {
   try {
     const gltf = await new GLTFLoader().loadAsync(url);
-    const parts: Part[] = [], made: string[] = [];
+    const parts: Part[] = [], made: string[] = [], bike = !!FORKS[name];
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -296,11 +297,17 @@ async function loadModel(url: string): Promise<Part | null> {
       g.setAttribute('color', new THREE.BufferAttribute(color, 3));
       g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 3));
       g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n).fill(f.hex === HEAD ? 1 : f.hex === TAIL ? 2 : 0), 1));
+      // two-wheelers say, in the green, how much of it turns with the handlebars
+      if (bike) g.setAttribute('aFork', new THREE.BufferAttribute(Float32Array.from({ length: n }, (_, i) => (shade ? shade.getY(i) : 0)), 1));
       g.applyMatrix4(mesh.matrixWorld);
       parts.push(g); made.push((mesh.material as THREE.Material).name);
     });
-    const r = markWheels(parts, made), merged = mergeGeometries(parts);
+    const r = markWheels(parts, made);
+    // whoever sits on a two-wheeler comes last, so that it can be shown without
+    const order = parts.map((_, i) => i).sort((a, b) => Number(RIDER.has(made[a])) - Number(RIDER.has(made[b])));
+    const merged = mergeGeometries(order.map((i) => parts[i]));
     merged.userData.wheel = r;
+    if (bike) merged.userData.bare = order.reduce((n, i) => n + (RIDER.has(made[i]) ? 0 : parts[i].index!.count), 0);
     merged.computeBoundingSphere();
     return merged;
   } catch (e) {
@@ -346,9 +353,24 @@ export function helmet(): Part {
   const shell = new THREE.SphereGeometry(0.15, 18, 12).scale(0.92, 1, 1.08).translate(0, 0.86, -0.18), visor = new THREE.SphereGeometry(0.153, 14, 5, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.2).scale(0.92, 1, 1.08).translate(0, 0.86, -0.18);
   return merge([col(shell, 0xe9e9e6), col(visor, 0x14181c)]);
 }
+/** told whenever another detailed model is there; asked again each time */
+let waiting: (() => void)[] = [];
+export function whenDetailed(go: () => void) { waiting.push(go); }
+/** a light two-wheeler without the person on it */
+function unmanned(g: Part | undefined): Part | null {
+  const n = g?.userData.bare as number | undefined;
+  if (!g?.index || !n) return null;
+  const q = new THREE.BufferGeometry();
+  for (const k of Object.keys(g.attributes)) q.setAttribute(k, g.attributes[k]);
+  q.setIndex(new THREE.BufferAttribute(g.index.array.slice(0, n), 1));
+  q.userData = { wheel: g.userData.wheel }; q.computeBoundingSphere();
+  return q;
+}
 async function loadInto(into: Map<string, Part>, name: string, url: string) {
-  const g = await loadModel(url);
-  if (g) into.set(name, g);
+  const g = await loadModel(url, name);
+  if (!g) return;
+  into.set(name, g);
+  if (into === detailed) for (const go of waiting.splice(0)) go();
 }
 
 /** the shape for traffic (with a rider on the two-wheelers) */
@@ -382,8 +404,8 @@ export function drivenShape(t: VehicleType): { geo: Part; final: boolean } {
   if (plain && !detailed.has(t.name)) detailed.set(t.name, livery(t.name, plain));
   const g = detailed.get(t.name);
   if (g) return { geo: g, final: true };
-  // the light two-wheelers have a rider on them, so those fall back to the simple shape
-  return { geo: t.bare ? t.bare() : trafficShape(t), final: false };
+  // until then the light one stands in; the two-wheelers without their rider
+  return { geo: unmanned(light.get(t.name)) ?? (t.bare ? t.bare() : trafficShape(t)), final: false };
 }
 
 /** Bajaj-style three-wheeler. Seat top for the driver is at y = 0.86, z = 0.32. */
@@ -725,16 +747,19 @@ export const VEHICLE_TYPES: VehicleType[] = [
 export const typeIndex = (name: string) => VEHICLE_TYPES.findIndex((v) => v.name === name);
 
 const uVehicleNight = { value: 0 };
-const TAKES = 'attribute vec3 aWheel; attribute vec2 iRoll; uniform vec2 uRoll;';
+const TAKES = 'attribute vec3 aWheel; attribute float aFork; attribute vec2 iRoll; uniform vec2 uRoll; uniform vec3 uFork;';
+/** the line the front end of a two-wheeler turns about: height and distance forward of a point on it, and how far it leans back */
+export const FORKS: Record<string, [number, number, number]> = { moto: [0.95, 0.42, 0.384], bicycle: [0.9, 0.375, 0.245], escooter: [1.07, 0.4, 0.016] };
 /** 0 day .. 1 night: head and tail lights glow */
 export const setVehicleNight = (v: number) => (uVehicleNight.value = v);
-export const vehicleMaterial = () => {
+export const vehicleMaterial = (kind = '') => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
   // how far its wheels have turned, how far the front ones are steered, and whether it is braking (0 to 1)
   const roll = { value: new THREE.Vector2() }, brake = { value: 0 };
+  const fork = { value: new THREE.Vector3(...(FORKS[kind] ?? [0, 0, 0])) };
   m.userData.roll = roll; m.userData.brake = brake;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRoll = roll; sh.uniforms.uBrake = brake;
+    sh.uniforms.uFork = fork; sh.uniforms.uRoll = roll; sh.uniforms.uBrake = brake;
     sh.uniforms.uNight = uVehicleNight;
     sh.uniforms.uWet = wet.uWet;
     sh.vertexShader = sh.vertexShader
@@ -747,14 +772,21 @@ export const vehicleMaterial = () => {
         vec3 onWheel(vec3 v) {
           vec2 t = uRoll + iRoll;
           if (aWheel.y > 0.0) { float c = cos(t.x), s = sin(t.x); v.yz = vec2(v.y * c - v.z * s, v.y * s + v.z * c); }
-          if (aWheel.z > 0.0) { float c = cos(t.y), s = sin(t.y); v.xz = vec2(v.x * c + v.z * s, v.z * c - v.x * s); }
+          if (aWheel.z > 0.0 && aFork == 0.0) { float c = cos(t.y), s = sin(t.y); v.xz = vec2(v.x * c + v.z * s, v.z * c - v.x * s); }
           return v;
+        }
+        // handlebars, fork and front wheel of a two-wheeler turn together about the steering head
+        vec3 onFork(vec3 v) {
+          float t = (uRoll.y + iRoll.y) * aFork, c = cos(t); vec3 k = vec3(0.0, cos(uFork.z), -sin(uFork.z));
+          return v * c + cross(k, v) * sin(t) + k * dot(k, v) * (1.0 - c);
         }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-        if (aWheel.y != 0.0) objectNormal = onWheel(objectNormal);`)
+        if (aWheel.y != 0.0) objectNormal = onWheel(objectNormal);
+        if (aFork > 0.0) objectNormal = onFork(objectNormal);`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vGlow = aGlow; vSurf = aSurf; vLow = position.y;
-        if (aWheel.y != 0.0) { vec3 mid = vec3(aWheel.x, abs(aWheel.y), aWheel.z); transformed = onWheel(transformed - mid) + mid; vLow = transformed.y; }`)
+        if (aWheel.y != 0.0) { vec3 mid = vec3(aWheel.x, abs(aWheel.y), aWheel.z); transformed = onWheel(transformed - mid) + mid; vLow = transformed.y; }
+        if (aFork > 0.0) { vec3 head = vec3(0.0, uFork.x, uFork.y); transformed = onFork(transformed - head) + head; }`)
       // only the white parts take the body colour; chrome, plates, stripes keep their own
       .replace('#include <color_vertex>', `#include <color_vertex>
         vTint = step(2.99, color.r + color.g + color.b);
@@ -781,7 +813,7 @@ export const vehicleMaterial = () => {
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
         else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight + 1.5 * uBrake);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v6';
+  m.customProgramCacheKey = () => 'vehicle-glow-v7';
   addLampLight(m);
   return m;
 };

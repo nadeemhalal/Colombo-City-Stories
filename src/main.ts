@@ -1820,7 +1820,7 @@ async function main() {
     }
     const ridePose = riding?.train.pose[riding.car];
     const fly = flying as Aircraft | null, boat = sailing as Boat | null;
-    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround, down: 0 } : driving ? { heading: driving.heading, speed: driving.speed, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
+    const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround, down: 0 } : driving ? { heading: driving.heading, speed: driving.speed, lean: driving.h.leans ? driving.leaning : undefined, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
       : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
       : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0, down: trainJob.train ? 0 : 0.06 } : undefined;
     follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;

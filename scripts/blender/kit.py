@@ -19,6 +19,8 @@ PREVIEW = dict(
     amber=(0.7, 0.2, 0), plate=(0.9, 0.9, 0.85), lamp=(0.6, 0.65, 0.7), white=(0.88, 0.88, 0.88), yellow=(0.8, 0.45, 0.02), red=(0.55, 0.01, 0.03),
     led=(1, 0.35, 0.02), black=(0.008, 0.008, 0.008), skin=(0.25, 0.1, 0.05), shirt=(0.08, 0.12, 0.2), trousers=(0.03, 0.04, 0.06), helmet=(0.02, 0.02, 0.02), hair=(0.01, 0.008, 0.006), shoe=(0.015, 0.015, 0.015))
 mats = {}
+# two-wheelers: how much each part turns with the handlebars, 0 to 1, by object: a number or a function of the point
+TURNS = {}
 for _k, _c in PREVIEW.items():
     _m = bpy.data.materials.new(_k)
     _m.diffuse_color = (*_c, 1)
@@ -576,6 +578,7 @@ def export(label, out, preview=None, views=(), look=(0, 0.9, 0), reach=1.3):
     tris = 0
     for o in obs:
         me = o.data
+        turn = TURNS.get(o.name, 0)
         cn = [c.vector.copy() for c in me.corner_normals]
         if 'nrm' not in me.attributes:
             at = me.attributes.new('nrm', 'FLOAT_VECTOR', 'CORNER')
@@ -601,7 +604,8 @@ def export(label, out, preview=None, views=(), look=(0, 0.9, 0), reach=1.3):
                         hit += w * (1 - 0.6 * h[3] / reach)
                 cache[key] = 1 - hit / max(tot, 1e-6)
             k = cache[key]
-            ca.data[l.index].color = (k, k, k, 1)
+            g = (turn(G(me.vertices[l.vertex_index].co)) if callable(turn) else turn) if TURNS else k
+            ca.data[l.index].color = (k, g, k, 1)
         me.color_attributes.active_color = ca
         me.color_attributes.render_color_index = me.color_attributes.active_color_index
         tris += sum(len(p.vertices) - 2 for p in me.polygons)

@@ -189,7 +189,7 @@ export class Traffic {
       const turns = new THREE.InstancedBufferAttribute(new Float32Array(counts[ti] * 2), 2);
       turns.setUsage(THREE.DynamicDrawUsage);
       this.turns.push(turns);
-      const mesh = new THREE.InstancedMesh(this.rolling(trafficShape(t), turns), vehicleMaterial(), counts[ti]);
+      const mesh = new THREE.InstancedMesh(this.rolling(trafficShape(t), turns), vehicleMaterial(t.name), counts[ti]);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // instances move every frame: the bounds are refreshed after each update so whole types out of view are skipped
@@ -1145,7 +1145,7 @@ export class Traffic {
         const h = Math.atan2(tx, tz), dh = Math.atan2(Math.sin(h - a.heading), Math.cos(h - a.heading));
         a.heading = h;
         const leanTo = t.twoWheel ? THREE.MathUtils.clamp((dh / dt) * a.speed * -0.09, -0.4, 0.4) : 0;
-        a.wheel += (THREE.MathUtils.clamp(t.twoWheel ? 0 : Math.atan((dh / move) * wb), -0.6, 0.6) - a.wheel) * Math.min(1, 10 * dt);
+        a.wheel += (THREE.MathUtils.clamp(Math.atan((dh / move) * wb), t.twoWheel ? -0.4 : -0.6, t.twoWheel ? 0.4 : 0.6) - a.wheel) * Math.min(1, 10 * dt);
         a.roll = (a.roll + Math.min(0.45, move / ((this.meshes[a.type].geometry.userData.wheel as number) || 0.32))) % (Math.PI * 2);
         a.lean += (leanTo - a.lean) * Math.min(1, 5 * dt);
         // two vehicles never go into each other: whoever would make it worse stays where they are

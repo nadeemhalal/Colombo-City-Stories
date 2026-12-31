@@ -35,7 +35,7 @@ export class FollowCamera {
    * vehicle: when driving, pass the vehicle heading and speed; the camera swings
    * back behind the vehicle a moment after you stop moving the mouse.
    */
-  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean; /** where the eyes rest, looking ahead */ down?: number }) {
+  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean; /** a motorbike or the like: how far over it leans */ lean?: number; /** where the eyes rest, looking ahead */ down?: number }) {
     const look = input.lookAxis();
     this.yaw -= input.mouseDX * this.sensitivity + look.yaw * 2.2 * dt;
     this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
@@ -57,11 +57,13 @@ export class FollowCamera {
       // bigger vehicles: pull back and up so the whole thing is in view
       height = 1.7 + (vehicle.size ?? 0) * 0.45;
       dist = this.driveDist + (vehicle.size ?? 0) * 1.9;
+      // close behind a two-wheeler, and turning with it at once
+      if (vehicle.lean !== undefined) { dist *= 0.8; height = 1.5; }
       if (this.sinceMouse > 1.2 && (Math.abs(vehicle.speed) > 1.5 || vehicle.still)) {
         const behind = vehicle.heading + (vehicle.speed < 0 && !this.first ? 0 : Math.PI);
         let d = behind - this.yaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        this.yaw += d * (1 - Math.exp(-2.5 * dt));
+        this.yaw += d * (1 - Math.exp(-(vehicle.lean !== undefined ? 4.5 : 2.5) * dt));
         this.pitch += ((this.first ? vehicle.down ?? 0.06 : 0.22 - (vehicle.climb ?? 0)) - this.pitch) * (1 - Math.exp(-1.5 * dt));
       }
     }
@@ -96,6 +98,7 @@ export class FollowCamera {
     // (looking along the line rather than at the point, which may be right in front of the lens)
     if (!room) this.camera.lookAt(tgt);
     else this.camera.lookAt(this.camera.position.x - dx, this.camera.position.y - dy, this.camera.position.z - dz);
+    if (vehicle?.lean && !this.first) this.camera.rotateZ(-vehicle.lean * 0.1);
     const c = this.camera.position;
     this.tight = !!room && Math.hypot(c.x - hx, c.z - hz) < 0.42 && c.y < playerPos.y + 2 && c.y > playerPos.y + 0.2;
   }

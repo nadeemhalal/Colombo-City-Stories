@@ -581,66 +581,210 @@ def guard(name, z, y, r, a0, a1, w, mat, crown=.02, n=12):
     grid(name, f, n, 4, mat, flip=a1 > a0, solid=.006)
 
 
-def moto():
-    r = .3
-    F, Q = (.65, r), (-.65, r)
-    for (z, y), w in ((F, .09), (Q, .115)):
-        h = w / 2
-        lathe('tyre', [(r * .7, -h * .7), (r * .95, -h * .9), (r * .95, h * .9), (r * .7, h * .7)] if not FULL else [(r * .7, -h * .7), (r * .86, -h), (r * .96, -h * .7), (r, -h * .2), (r, h * .2), (r * .96, h * .7), (r * .86, h), (r * .7, h * .7)], 'tyre', (0, y, z), 'x', 28, cap=False)
-        lathe('ringrim', [(r * .72, -h * .72), (r * .66, -h * .5), (r * .66, h * .5), (r * .72, h * .72)], 'rim', (0, y, z), 'x', 28, cap=False)
-        lathe('hub', [(.045, -.05), (.05, 0), (.045, .05)], 'dark', (0, y, z), 'x', 12)
-        for i in range(6):
-            a = i / 6 * math.tau + .2
-            c, d = math.cos(a), math.sin(a)
-            tube('arm', [(0, y + d * .035, z + c * .035), (0, y + d * r * .69, z + c * r * .69)], [.022, .013], 'rim', 6)
-        lathe('fine', [(.115, 0), (.115, .005), (.06, .005), (.06, 0)], 'chrome', (.055, y, z), 'x', 24, cap=False)
-    guard('mudguard', *F, .328, 20, 150, .125, 'paint')
-    guard('mudguard', *Q, .332, 60, 178, .14, 'dark')
-    # fork, yokes, bars
-    for s in both:
-        tube('fork', [(s * .085, .3, .65), (s * .085, .62, .565)], .026, 'dark', 8)
-        tube('fork', [(s * .085, .6, .57), (s * .085, 1.02, .46)], .017, 'chrome', 8)
-        tube('bars', [(0, 1.05, .455), (s * .09, 1.06, .455), (s * .2, 1.1, .44), (s * .33, 1.09, .385)], .012, 'dark', 6)
-        tube('grip', [(s * .235, 1.1, .425), (s * .35, 1.088, .375)], .018, 'black', 8)
-        tube('fine', [(s * .2, 1.1, .47), (s * .31, 1.09, .45)], .006, 'chrome', 4)
-        tube('stem', [(s * .2, 1.1, .44), (s * .25, 1.24, .43), (s * .28, 1.27, .43)], .006, 'dark', 4)
-        box('mirror', .11, .065, .025, s * .3, 1.285, .43, 'dark', .012)
-        for z, y in ((.56, .93), (-.82, .82)):
-            lathe('ind', [(.026, -.035), (.028, .02), (.015, .032), (0, .034)], 'amber', (s * .15, y, z), 'z', 8, 1 if z > 0 else -1)
-            tube('fine', [(s * .05, y, z), (s * .15, y, z)], .007, 'dark', 4)
-        tube('shock', [(s * .115, .33, -.62), (s * .11, .78, -.42)], .02, 'chrome', 6)
-        tube('swing', [(s * .085, .4, -.05), (s * .09, .3, -.67)], .02, 'dark', 6)
-        tube('peg', [(s * .08, .42, -.02), (s * .21, .42, -.02)], .014, 'black', 6)
-    box('yoke', .2, .035, .06, 0, 1.0, .468, 'dark', .01)
-    lathe('dial', [(.05, -.03), (.055, .015), (.045, .022), (0, .022)], 'dark', (-.045, 1.08, .5), 'z', 14, -1)
-    # headlamp in a small cowl
-    organic('cowl', [[((-.055, .95, .53), .062), ((-.045, 1.05, .52), .045)], [((.055, .95, .53), .062), ((.045, 1.05, .52), .045)], [((-.05, .97, .57), .06), ((.05, .97, .57), .06)]], 'paint', .012, 500)
-    lathe('bezel', [(.082, -.03), (.086, .01), (.076, .02), (.07, .012), (0, .012)], 'chrome', (0, .955, .612), 'z', 18)
-    lathe('lens', [(.072, .012), (.05, .026), (0, .034)], 'head', (0, .955, .612), 'z', 18)
-    # tank, side panels, tail, seat
-    organic('tank', [[((s * .045, .87, .02), .085), ((s * .062, .905, .16), .098), ((s * .065, .915, .29), .1), ((s * .04, .9, .39), .075)] for s in both], 'paint', .012, 1200)
-    lathe('fine', [(.03, 0), (.03, .012), (0, .014)], 'chrome', (0, 1.0, .24), 'z', 12)
-    organic('panel', [[((s * .1, .72, -.05), .05), ((s * .105, .74, -.2), .055), ((s * .085, .8, -.42), .045), ((s * .06, .87, -.72), .035), ((s * .035, .9, -.86), .028)] for s in both] + [[((-.04, .89, -.8), .035), ((.04, .89, -.8), .035)]], 'paint', .011, 900)
-    organic('seat', [[((x, .9, .02), .05), ((x * 1.15, .915, -.12), .058), ((x * 1.2, .925, -.3), .06), ((x, .945, -.5), .055), ((x * .7, .955, -.72), .045)] for x in (-.075, 0, .075)], 'seat', .013, 700)
-    tube('grab', [(-.09, .9, -.6), (-.1, .955, -.82), (0, .965, -.9), (.1, .955, -.82), (.09, .9, -.6)], .012, 'dark', 6)
-    box('tail', .11, .05, .03, 0, .87, -.895, 'tail', .012)
-    box('plate', .17, .1, .008, 0, .71, -.9, 'plate', 0, rx=-.25)
-    tube('fine', [(0, .85, -.86), (0, .74, -.9)], .02, 'dark', 4)
-    # frame and engine
-    tube('frame', [(0, .98, .45), (0, .84, .2), (0, .78, -.15), (0, .8, -.5)], .022, 'dark', 6)
-    tube('frame', [(0, .92, .47), (0, .6, .36), (0, .34, .22), (0, .32, -.1), (0, .5, -.16), (0, .78, -.15)], .02, 'dark', 6)
-    organic('case', [[((x, .4, .1), .085), ((x, .42, -.08), .09)] for x in (-.075, .075)] + [[((-.1, .4, .02), .075), ((.1, .4, .02), .075)]], 'rim', .014, 500)
-    for s in both:
-        lathe('cover', [(.075, 0), (.07, .02), (.03, .028), (0, .028)], 'dark', (s * .155, .4, .02), 'x', 16, s)
-    n = 6 if FULL else 1
-    for i in range(n):
-        box('fin', .17 if FULL else .15, .012 if FULL else .2, .17, 0, .52 + i * .034 if FULL else .61, .1 + i * .008 if FULL else .12, 'rim' if FULL else 'dark', 0, rx=.25)
-    box('barrel', .13, .24, .13, 0, .61, .12, 'dark', .01, rx=.25)
-    tube('exhaust', [(-.03, .62, .2), (-.05, .52, .33), (-.08, .34, .28), (-.13, .28, .05), (-.15, .32, -.2)], .019, 'chrome', 8)
-    tube('exhaust', [(-.15, .32, -.2), (-.155, .345, -.32), (-.165, .42, -.68), (-.165, .43, -.74)], [.022, .045, .048, .035], 'chrome', 12)
-    box('chain', .02, .05, .56, .105, .36, -.36, 'dark', .008, rx=.12)
+class steered:
+    """whatever is made inside turns with the handlebars (about the line in FORKS, src/traffic/models.ts)"""
+    def __enter__(self):
+        self.had = set(kit.scene.objects)
+
+    def __exit__(self, *_):
+        for o in kit.scene.objects:
+            if o not in self.had:
+                kit.TURNS[o.name] = 1
+
+
+def on_bars(hand):
+    """a rider's arms go with the bars, the hands all the way and the elbows less"""
+    def f(p):
+        k = max(0, min(1, 1.12 - math.dist((abs(p.x), p.y, p.z), hand) / .42))
+        return k * k * (3 - 2 * k)
+    for n in ('shirt', 'skin'):
+        kit.TURNS[n] = f
+
+
+def loft(name, st, mat, n=2.6, seg=22, steps=5):
+    """a smooth shape along z: (z, middle height, half width, height above it, height below it)"""
     if not FULL:
-        rider((0, 1.05, -.3), (0, 1.5, -.12), (.3, 1.09, .4), (.19, .96, .14), (.18, .47, -.03))
+        seg, steps = 8, 1
+    P = [st[0]] + list(st) + [st[-1]]
+    rows = []
+    for i in range(1, len(P) - 2):
+        for j in range(steps):
+            t = j / steps
+            rows.append([.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for a, b, c, d in zip(P[i - 1], P[i], P[i + 1], P[i + 2])])
+    rows.append(list(st[-1]))
+    vs, fs = [], []
+    for z, y, w, up, dn in rows:
+        for k in range(seg):
+            c, q = math.cos(k / seg * math.tau), math.sin(k / seg * math.tau)
+            vs.append((math.copysign(abs(c) ** (2 / n), c) * w, y + math.copysign(abs(q) ** (2 / n), q) * (up if q > 0 else dn), z))
+    for i in range(len(rows) - 1):
+        for k in range(seg):
+            a, b = i * seg + k, i * seg + (k + 1) % seg
+            fs.append((a, b, b + seg, a + seg))
+    fs += [tuple(range(seg)), tuple((len(rows) - 1) * seg + k for k in range(seg))]
+    return mesh(name, vs, fs, mat, smooth=50)
+
+
+def cheek(name, poly, x0, x1, mat, bevel=.012, r=.02, tuck=0.0):
+    """a flat panel on both sides, seen from the side as (z, y) points; tuck: leans in towards the top"""
+    q = fillet(poly, r, 3 if FULL else 1)
+    y0 = min(y for _, y in q)
+    for s in both:
+        v, f = prism(q, 'x', lambda p: s * (x0 - tuck * (p[1] - y0)), lambda p: s * (x1 - tuck * (p[1] - y0)))
+        mesh(name, v, f, mat, bevel=bevel, smooth=45)
+
+
+def moto():
+    """a naked street bike of about 150 cc"""
+    r = .3
+    F, Q = (.70, r), (-.65, r)
+
+    def cast(z, w):
+        h = w / 2
+        prof = [(r * .7, -h * .72), (r * .82, -h * .98), (r * .91, -h * .9), (r * .975, -h * .55), (r, 0), (r * .975, h * .55), (r * .91, h * .9), (r * .82, h * .98), (r * .7, h * .72)] if FULL else [(r * .7, -h * .8), (r * .9, -h * .9), (r, 0), (r * .9, h * .9), (r * .7, h * .8)]
+        if not FULL:
+            prof = [prof[0], prof[1], prof[3], prof[4]]
+        lathe('tyre', prof, 'tyre', (0, r, z), 'x', 36, cap=False)
+        if FULL:  # grooves of the tread
+            for i in range(26):
+                for s in both:
+                    a = i / 26 * math.tau + (.06 if s > 0 else .18)
+                    pts = [(s * h * t, r + math.sin(a + t * .28) * r * q, z + math.cos(a + t * .28) * r * q) for t, q in ((.12, 1.0005), (.4, .9905), (.68, .961))]
+                    tube('fine', pts, .0032, 'black', 3)
+        lathe('ringrim', [(r * .72, -h * .74), (r * .67, -h * .6), (r * .64, 0), (r * .67, h * .6), (r * .72, h * .74)] if FULL else [(r * .72, -h * .74), (r * .64, -h * .3), (r * .64, h * .3), (r * .72, h * .74)], 'rim', (0, r, z), 'x', 36, cap=False)
+        lathe('hub', [(.036, -.055), (.052, -.03), (.052, .03), (.036, .055)], 'rim', (0, r, z), 'x', 14)
+        for i in range(5):
+            for o in ((-.17, .17) if FULL else (0,)):
+                a = i / 5 * math.tau + .2
+                p = [(0, r + math.sin(a + o * (1 - t * .3)) * q, z + math.cos(a + o * (1 - t * .3)) * q) for t, q in ((0, .04), (.5, r * .4), (1, r * .69))]
+                tube('arm', p, [.017, .013, .012] if FULL else [.024, .02, .018], 'rim', 6)
+
+    def disc(z, x, R):
+        lathe('fine', [(R, -.002), (R, .002), (R * .62, .002), (R * .62, -.002)], 'chrome', (x, r, z), 'x', 30, cap=False)
+        lathe('fine', [(R * .64, 0), (.03, .012)], 'dark', (x, r, z), 'x', 14, -1 if x > 0 else 1, cap=False)
+
+    fz = lambda y: .437 + (.95 - y) * .404  # along the fork
+    with steered():
+        cast(F[0], .105)
+        disc(F[0], .064, .13)
+        box('caliper', .034, .085, .05, .07, .335, .592, 'red', .01, rx=.35)
+        guard('mudguard', *F, .33, 28, 150, .125, 'paint', .022, 18)
+        for s in both:
+            tube('fork', [(s * .092, .275, fz(.275)), (s * .092, .3, fz(.3)), (s * .092, .62, fz(.62)), (s * .092, .66, fz(.66))], [.022, .031, .029, .027], 'dark', 12)
+            tube('fork', [(s * .092, .64, fz(.64)), (s * .092, 1.02, fz(1.02))], .02, 'chrome', 10)
+            tube('stay', [(s * .068, .6, .74), (s * .088, .45, fz(.45))], .009, 'dark', 5)
+            tube('bars', [(0, 1.045, .395), (s * .07, 1.05, .4), (s * .16, 1.1, .432), (s * .24, 1.103, .422), (s * .345, 1.089, .378)], .0125, 'dark', 8)
+            tube('grip', [(s * .235, 1.1, .424), (s * .35, 1.088, .376)], .0185, 'black', 10)
+            box('switch', .035, .038, .04, s * .212, 1.102, .43, 'black', .008)
+            tube('fine', [(s * .19, 1.1, .455), (s * .24, 1.098, .485), (s * .345, 1.085, .445)], .0055, 'chrome', 5)
+            tube('stem', [(s * .205, 1.11, .43), (s * .245, 1.2, .425), (s * .29, 1.245, .42)], .006, 'dark', 5)
+            loft_mirror = [(z, 1.262, w, h, h) for z, w, h in ((.405, .058, .032), (.415, .064, .038), (.44, .05, .028), (.45, .02, .012))]
+            m = loft('mirror', loft_mirror, 'dark', 3.2, 16, 3)
+            for v in m.data.vertices:
+                v.co.x += s * .305
+            if FULL:
+                box('fine', .092, .05, .002, s * .305, 1.262, .4035, 'chrome', 0)
+            tube('stalk', [(s * .07, .9, .5), (s * .15, .9, .505)], .008, 'dark', 5)
+            lathe('ind', [(.018, -.03), (.024, .0), (.022, .022), (0, .03)], 'amber', (s * .165, .9, .505), 'z', 10, 1)
+        for y in (.79, .99):
+            box('yoke', .235, .034, .075, 0, y, fz(y) - .012, 'dark', .012, rx=-.38)
+        # headlamp in its cowl, with a small dark screen and the clocks behind it
+        loft('cowl', [(.45, .985, .05, .05, .05), (.47, .98, .088, .085, .08), (.53, .965, .112, .09, .09), (.585, .945, .108, .078, .08), (.606, .938, .1, .066, .07)], 'paint', 2.9)
+        loft('bezel', [(.598, .938, .094, .06, .064), (.612, .936, .09, .056, .06), (.614, .936, .08, .048, .052)], 'black', 2.9, 22, 2)
+        loft('lens', [(.606, .936, .08, .048, .052), (.622, .936, .066, .038, .042), (.628, .936, .03, .016, .018)], 'head', 2.7, 20, 2)
+
+        def screen(u, v):
+            a = (u * 2 - 1)
+            return a * (.09 - .03 * v), 1.035 + .105 * v - .02 * a * a, .565 - .07 * v - .05 * a * a
+        grid('screen', screen, 10, 5, 'glass', solid=.004)
+        box('clocks', .15, .062, .045, 0, 1.085, .455, 'black', .014, rx=-.6)
+        if FULL:
+            box('fine', .115, .04, .003, 0, 1.095, .431, 'lamp', 0, rx=-.6)
+
+    # rear wheel, swing arm, chain, spring
+    cast(Q[0], .135)
+    disc(Q[0], -.078, .11)
+    for s in both:
+        tube('swing', [(s * .095, .41, -.1), (s * .1, .36, -.4), (s * .1, .3, -.67)], [.03, .027, .022], 'dark', 8)
+        lathe('axle', [(.02, 0), (.018, .012), (0, .013)], 'chrome', (s * .118, .3, -.65), 'x', 8, s)
+        tube('peg', [(s * .1, .425, -.03), (s * .22, .425, -.03)], .015, 'black', 8)
+        cheek_ = [(.03, .47), (-.1, .5), (-.16, .4), (-.03, .38)]
+        v, f = prism(fillet(cheek_, .02, 2), 'x', s * .108, s * .118)
+        mesh('heel', v, f, 'dark', bevel=.003)
+        tube('peg2', [(s * .1, .54, -.38), (s * .2, .55, -.38)], .012, 'black', 6)
+        tube('hanger', [(s * .09, .74, -.36), (s * .105, .55, -.38), (s * .1, .47, -.16)], .012, 'dark', 6)
+    tube('spring', [(0, .42, -.25), (0, .72, -.33)], .034, 'red', 10)
+    if FULL:
+        for i in range(6):
+            lathe('fine', [(.036, -.006), (.041, 0), (.036, .006)], 'dark', (0, .47 + i * .04, -.263 - i * .0107), 'z', 10)
+    box('chain', .018, .012, .56, .088, .395, -.37, 'black', 0, rx=.05)
+    box('chain', .018, .012, .56, .088, .3, -.37, 'black', 0, rx=-.08)
+    lathe('sprocket', [(.078, -.003), (.078, .003), (.04, .003)], 'chrome', (.088, .3, -.65), 'x', 24)
+    guard('hugger', *Q, .325, 50, 125, .13, 'dark', .02, 12)
+
+    # frame, seen on both sides from the steering head to the swing arm
+    for s in both:
+        tube('frame', [(s * .03, .93, .4), (s * .1, .82, .28), (s * .125, .7, .02), (s * .11, .5, -.13), (s * .1, .38, -.12)], [.028, .026, .026, .026, .024], 'dark', 8)
+        tube('frame', [(s * .03, .84, .43), (s * .06, .62, .32), (s * .075, .36, .22), (s * .08, .27, .05)], .019, 'dark', 8)
+        tube('frame', [(s * .115, .74, -.02), (s * .1, .83, -.35), (s * .07, .9, -.72)], .016, 'dark', 6)
+    tube('head', [(0, .99, .41), (0, .78, .49)], .033, 'dark', 10)
+
+    # engine: cases, covers, a finned cylinder leaning forward, its head
+    loft('case', [(-.17, .43, .07, .07, .07), (-.13, .435, .105, .1, .1), (.02, .41, .112, .11, .11), (.15, .4, .108, .1, .1), (.2, .4, .07, .06, .06)], 'rim', 3.6, 20, 3)
+    for s in both:
+        lathe('cover', [(.092, -.02), (.09, .016), (.072, .03), (.05, .032), (.046, .026), (0, .026)], 'dark', (s * .118, .405, .07 if s > 0 else .05), 'x', 24, s)
+        lathe('cover', [(.05, -.02), (.048, .012), (0, .016)], 'dark', (s * .112, .45, -.09), 'x', 16, s)
+        if FULL:
+            for i in range(6):
+                a = i / 6 * math.tau
+                lathe('nut', [(.006, 0), (.006, .005), (0, .006)], 'chrome', (s * .134, .405 + math.sin(a) * .08, (.07 if s > 0 else .05) + math.cos(a) * .08), 'x', 6, s)
+    tilt = .32
+    up = lambda t: (.49 + t * math.cos(tilt), .1 + t * math.sin(tilt))
+    n = 8 if FULL else 2
+    for i in range(n):
+        y, z = up(.0 + i * (.17 / n))
+        k = 1 if i < n - 1 else .92
+        box('fin', .19 * k, .008 if FULL else .05, .2 * k, 0, y, z, 'rim', .003, rx=tilt)
+    y, z = up(.075)
+    box('barrel', .145, .19, .15, 0, y, z, 'dark', .012, rx=tilt)
+    y, z = up(.2)
+    box('top', .15, .075, .15, 0, y, z, 'rim', .02, rx=tilt)
+    lathe('plug', [(.012, 0), (.011, .04), (0, .042)], 'black', (.072, y, z), 'x', 8)
+    box('airbox', .15, .17, .2, 0, .66, -.13, 'black', .03)
+    tube('intake', [(0, .65, -.03), (0, .66, .06)], .028, 'black', 8)
+    # exhaust, on the right
+    tube('pipe', [(-.02, .66, .24), (-.03, .6, .33), (-.06, .44, .33), (-.1, .27, .2), (-.13, .245, .0), (-.15, .27, -.18)], .021, 'chrome', 10)
+    tube('can', [(-.15, .265, -.16), (-.158, .285, -.24), (-.17, .34, -.33), (-.178, .42, -.62), (-.178, .425, -.66)], [.024, .046, .056, .054, .044], 'dark', 16)
+    tube('shield', [(-.197, .372, -.36), (-.206, .435, -.6)], [.037, .037], 'chrome', 10)
+    lathe('tip', [(.03, 0), (.028, .02), (.02, .02), (.018, -.01), (0, -.01)], 'chrome', (-.178, .426, -.66), 'z', 12, -1)
+    # belly pan
+    cheek('belly', [(.27, .4), (.31, .35), (.16, .23), (-.12, .23), (-.17, .29), (.06, .32)], .085, .125, 'paint', .012, .03)
+
+    # tank with side scoops
+    loft('tank', [(.375, .9, .045, .035, .05), (.355, .905, .095, .07, .09), (.29, .92, .132, .1, .125), (.18, .922, .145, .108, .125), (.07, .905, .125, .092, .09), (-.02, .885, .085, .062, .055), (-.055, .88, .06, .04, .035)], 'paint', 2.5, 28, 6)
+    v = [(math.cos(i / 16 * math.tau) * .034, 0, math.sin(i / 16 * math.tau) * .034) for i in range(16)]
+    mesh('fine', [(x, 1.026 - .06 * (z), z + .2) for x, _, z in v] + [(x * .8, 1.034 - .06 * z, z * .8 + .2) for x, _, z in v], [tuple(range(16)), tuple(range(31, 15, -1))] + [(i, (i + 1) % 16, 16 + (i + 1) % 16, 16 + i) for i in range(16)], 'chrome')
+    cheek('scoop', [(.43, .87), (.38, .93), (.2, .87), (.08, .8), (.12, .75), (.27, .74), (.36, .69), (.41, .77)], .118, .162, 'paint', .014, .02, .12)
+    cheek('vent', [(.405, .8), (.36, .715), (.29, .75), (.3, .79)], .15, .168, 'black', .004, .01, .12)
+    # panels under the seat, seat in two steps, tail
+    cheek('side', [(.03, .83), (-.3, .86), (-.24, .72), (-.12, .64), (-.03, .68)], .075, .128, 'dark', .014, .03, .1)
+    cheek('flash', [(-.02, .815), (-.25, .84), (-.2, .76), (-.05, .76)], .12, .134, 'paint', .006, .02, .1)
+    loft('tailpiece', [(-.22, .84, .085, .03, .035), (-.3, .855, .112, .045, .05), (-.5, .89, .11, .045, .052), (-.72, .935, .085, .035, .042), (-.87, .968, .055, .022, .026), (-.9, .972, .03, .012, .014)], 'paint', 2.8, 22, 4)
+    loft('seat', [(.015, .905, .05, .025, .03), (-.02, .91, .075, .04, .04), (-.12, .905, .115, .045, .045), (-.26, .908, .132, .046, .045), (-.35, .93, .122, .052, .05), (-.4, .96, .108, .048, .05), (-.55, .982, .105, .04, .045), (-.7, .995, .085, .032, .04), (-.765, .995, .05, .018, .025)], 'canvas', 2.9, 24, 5)
+    for s in both:
+        tube('grab', [(s * .105, .9, -.5), (s * .125, .945, -.6), (s * .1, .985, -.8), (s * .06, .99, -.84)], .011, 'dark', 8)
+        tube('stalk', [(s * .04, .87, -.84), (s * .13, .87, -.85)], .007, 'dark', 5)
+        lathe('ind', [(.018, -.03), (.024, .0), (.022, .022), (0, .03)], 'amber', (s * .145, .87, -.85), 'z', 10, -1)
+    box('tail', .1, .034, .02, 0, .955, -.895, 'tail', .008, rx=.3)
+    tube('hang', [(0, .9, -.76), (0, .82, -.86), (0, .68, -.9)], [.03, .02, .012], 'dark', 6)
+    box('plate', .2, .11, .008, 0, .7, -.91, 'plate', 0, rx=-.25)
+    if FULL:
+        for i in range(6):
+            if i != 2:
+                box('fine', .016, .055, .002, (i - 2.5) * .028, .7, -.9155, 'black', 0, rx=-.25)
+    if not FULL:
+        rider((0, 1.045, -.22), (0, 1.5, -.03), (.295, 1.09, .4), (.2, .94, .16), (.18, .47, -.05))
+        on_bars((.295, 1.1, .4))
 
 
 def bike_wheel(z, r, spokes):
@@ -657,24 +801,29 @@ def bike_wheel(z, r, spokes):
 def bicycle():
     r = .34
     zb, zf = -.52, .52
-    for z in (zb, zf):
+    def wheel_at(z):
         bike_wheel(z, r, 28 if FULL else 8)
         guard('mudguard', z, r, r + .03, 35 if z > 0 else 20, 165 if z > 0 else 175, .06, 'paint', .015, 14)
+    wheel_at(zb)
+    with steered():
+        wheel_at(zf)
     BB, ST, HT, HB = (0, .3, -.05), (0, .84, -.245), (0, .9, .375), (0, .7, .425)
     t = lambda a, c, q=.016, m='paint': tube('frame', [a, c], q, m, 8)
     t(ST, BB), t(BB, HB), t((0, .8, -.232), (0, .86, .385)), t(HT, HB, .019)
     for s in both:
         t((s * .02, .3, -.06), (s * .055, r, zb), .009)
         t((s * .02, .82, -.24), (s * .055, r, zb), .008)
-        tube('forkblade', [(s * .03, .69, .43), (s * .045, .5, .455), (s * .045, r, zf)], .01, 'chrome', 6)
-        tube('bars', [(0, .985, .35), (s * .1, .99, .36), (s * .24, 1.0, .33), (s * .27, .995, .22)], .011, 'chrome', 6)
-        tube('grip', [(s * .262, .998, .28), (s * .272, .994, .19)], .016, 'black', 8)
-        tube('fine', [(s * .1, .97, .385), (s * .25, .975, .33), (s * .265, .97, .24)], .004, 'chrome', 4)
+        with steered():
+            tube('forkblade', [(s * .03, .69, .43), (s * .045, .5, .455), (s * .045, r, zf)], .01, 'chrome', 6)
+            tube('bars', [(0, .985, .35), (s * .1, .99, .36), (s * .24, 1.0, .33), (s * .27, .995, .22)], .011, 'chrome', 6)
+            tube('grip', [(s * .262, .998, .28), (s * .272, .994, .19)], .016, 'black', 8)
+            tube('fine', [(s * .1, .97, .385), (s * .25, .975, .33), (s * .265, .97, .24)], .004, 'chrome', 4)
         # carrier stays, cranks and pedals
         tube('stay', [(s * .065, .76, -.68), (s * .058, r, zb)], .005, 'chrome', 4)
         tube('crank', [(s * .06, .3, -.05), (s * .075, .3, -.05 + s * .15)], .01, 'chrome', 5)
         box('pedal', .09, .02, .07, s * .125, .3, -.05 + s * .15, 'black', .006)
-    tube('stem', [(0, .88, .38), (0, .985, .35)], .011, 'chrome', 6)
+    with steered():
+        tube('stem', [(0, .88, .38), (0, .985, .35)], .011, 'chrome', 6)
     tube('post', [(0, .82, -.24), (0, .9, -.262)], .012, 'chrome', 6)
     organic('saddle', [[((s * .055, .925, -.36), .035), ((s * .045, .93, -.27), .03), ((s * .012, .925, -.13), .02)] for s in both] + [[((-.05, .925, -.35), .034), ((.05, .925, -.35), .034)]], 'seat', .01, 400)
     lathe('chainring', [(.09, -.003), (.09, .003), (.07, .004), (.07, -.004)], 'chrome', (-.06, .3, -.05), 'x', 24, cap=False)
@@ -684,39 +833,48 @@ def bicycle():
         tube('rackbar', [(x, .765, -.3), (x, .765, -.72)], .005, 'chrome', 4)
     for z in (-.3, -.5, -.72):
         tube('rackbar', [(-.07, .765, z), (.07, .765, z)], .005, 'chrome', 4)
-    lathe('lampshell', [(.02, -.05), (.036, -.02), (.038, .01), (0, .01)], 'chrome', (0, .84, .46), 'z', 12)
-    lathe('lens', [(.034, .01), (.02, .018), (0, .02)], 'head', (0, .84, .46), 'z', 12)
+    with steered():
+        lathe('lampshell', [(.02, -.05), (.036, -.02), (.038, .01), (0, .01)], 'chrome', (0, .84, .46), 'z', 12)
+        lathe('lens', [(.034, .01), (.02, .018), (0, .02)], 'head', (0, .84, .46), 'z', 12)
+        lathe('bell', [(.022, 0), (.02, .012), (0, .02)], 'chrome', (.12, 1.015, .355), 'z', 10)
     box('tail', .035, .035, .012, 0, .56, -.82, 'tail', .006)
-    lathe('bell', [(.022, 0), (.02, .012), (0, .02)], 'chrome', (.12, 1.015, .355), 'z', 10)
     if not FULL:
         rider((0, 1.03, -.26), (0, 1.48, -.07), (.265, 1.0, .24), (.13, .84, .1), (.125, .395, -.07), helmet=False, stride=.15)
+        on_bars((.265, 1.01, .24))
 
 
 def escooter():
     r = .115
-    for z in (.43, -.43):
+    def roll(z):
         lathe('tyre', [(r * .6, -.026), (r * .9, -.03), (r, -.016), (r, .016), (r * .9, .03), (r * .6, .026)], 'tyre', (0, r, z), 'x', 24, cap=False)
         for s in both:
             lathe('hub', [(r * .64, .018), (r * .56, .028), (r * .3, .034), (0, .034)], 'rim', (0, r, z), 'x', 18, s)
         for s in both:
             box('axle', .012, .05, .08, s * .042, r + .01, z - .02 * (1 if z > 0 else -1), 'dark', .005)
+    roll(-.43)
+    with steered():
+        roll(.43)
     organic('deck', [[((s * .05, .155, -.36), .034), ((s * .058, .155, -.1), .036), ((s * .05, .155, .24), .034)] for s in both] + [[((0, .155, -.36), .034), ((0, .155, .24), .034)], [((0, .155, .22), .034), ((0, .2, .34), .03), ((0, .27, .4), .028)]], 'paint', .011, 900)
     box('mat', .135, .008, .56, 0, .191, -.07, 'black', .003)
     guard('mudguard', -.43, r, .14, 30, 170, .07, 'dark', .012, 10)
-    guard('mudguard', .43, r, .14, 15, 130, .07, 'dark', .012, 10)
+    with steered():
+        guard('mudguard', .43, r, .14, 15, 130, .07, 'dark', .012, 10)
     for s in both:
-        tube('forkleg', [(s * .042, r, .43), (s * .04, .24, .42), (0, .29, .41)], .011, 'dark', 6)
-        tube('grip', [(s * .13, 1.075, .4), (s * .24, 1.07, .385)], .018, 'black', 8)
-        tube('fine', [(s * .1, 1.07, .425), (s * .19, 1.06, .425)], .005, 'chrome', 4)
+        with steered():
+            tube('forkleg', [(s * .042, r, .43), (s * .04, .24, .42), (0, .29, .41)], .011, 'dark', 6)
+            tube('grip', [(s * .13, 1.075, .4), (s * .24, 1.07, .385)], .018, 'black', 8)
+            tube('fine', [(s * .1, 1.07, .425), (s * .19, 1.06, .425)], .005, 'chrome', 4)
         box('strip', .006, .018, .4, s * .094, .155, -.06, 'chrome', .002)
-    tube('column', [(0, .27, .413), (0, .45, .408), (0, 1.07, .4)], [.028, .024, .021], 'paint', 10)
-    box('latch', .04, .06, .05, 0, .33, .385, 'dark', .01)
-    tube('bars', [(-.2, 1.075, .4), (.2, 1.075, .4)], .014, 'dark', 8)
-    box('display', .07, .03, .06, 0, 1.095, .395, 'black', .01, rx=-.4)
-    lathe('lens', [(.024, -.01), (.024, .012), (.014, .02), (0, .022)], 'head', (0, .98, .418), 'z', 12)
+    with steered():
+        tube('column', [(0, .27, .413), (0, .45, .408), (0, 1.07, .4)], [.028, .024, .021], 'paint', 10)
+        box('latch', .04, .06, .05, 0, .33, .385, 'dark', .01)
+        tube('bars', [(-.2, 1.075, .4), (.2, 1.075, .4)], .014, 'dark', 8)
+        box('display', .07, .03, .06, 0, 1.095, .395, 'black', .01, rx=-.4)
+        lathe('lens', [(.024, -.01), (.024, .012), (.014, .02), (0, .022)], 'head', (0, .98, .418), 'z', 12)
     box('tail', .05, .02, .02, 0, .2, -.565, 'tail', .006)
     if not FULL:
         rider((0, 1.03, -.06), (0, 1.52, -.02), (.2, 1.075, .38), (.1, .63, .04), (.075, .245, -.06))
+        on_bars((.2, 1.085, .38))
 
 
 VIEWS = {

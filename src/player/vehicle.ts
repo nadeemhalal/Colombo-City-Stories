@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Input } from './input';
 import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
-import { VEHICLE_TYPES, drivenShape, helmet, loadRare, trafficShape, vehicleMaterial, type VehicleType } from '../traffic/models';
+import { FORKS, VEHICLE_TYPES, drivenShape, helmet, loadRare, trafficShape, vehicleMaterial, whenDetailed, type VehicleType } from '../traffic/models';
 import type { Circle } from '../traffic/traffic';
 import type { RidePose } from './riggedCharacter';
 
@@ -44,7 +44,7 @@ const HANDLING: Record<string, Handling> = {
   metrobus: { wheelbase: 6.1, maxFwd: 20, maxRev: 3, accel: 2.0, brake: 7, half: 4.8, r: 1.28, seat: [-0.8, 0.05, 5.1], engine: true, closed: true },
   van: { wheelbase: 2.9, maxFwd: 26, maxRev: 5, accel: 3.6, brake: 10, half: 1.45, r: 0.9, seat: [-0.42, -0.12, 1.25], engine: true, closed: true },
   bus: { wheelbase: 6.2, maxFwd: 20, maxRev: 3, accel: 1.9, brake: 7, half: 4.25, r: 1.26, seat: [-0.75, 0.42, 4.55], engine: true, closed: true },
-  moto: { wheelbase: 1.3, maxFwd: 26, maxRev: 1.5, accel: 6.5, brake: 10, half: 0.55, r: 0.42, seat: [0, -0.05, -0.03], engine: true, leans: true },
+  moto: { wheelbase: 1.35, maxFwd: 30, maxRev: 1.5, accel: 7.4, brake: 11, half: 0.55, r: 0.42, seat: [0, -0.05, -0.03], engine: true, leans: true, gears: 5 },
   bicycle: { wheelbase: 1.05, maxFwd: 8.5, maxRev: 1, accel: 2.6, brake: 6, half: 0.45, r: 0.36, seat: [0, -0.03, -0.13], engine: false, leans: true },
   escooter: { wheelbase: 0.84, maxFwd: 7, maxRev: 1, accel: 2.8, brake: 6, half: 0.36, r: 0.34, seat: [0, 0.18, -0.12], stand: true, engine: true, leans: true },
   ferrari: { wheelbase: 2.63, maxFwd: 94.4, maxRev: 8, accel: 11.35, brake: 15, half: 1.3, r: 0.96, seat: [-0.4, -0.62, -0.05], engine: true, closed: true, grip: 30, gears: 7 }, // 340 km/h, 0 to 100 in 2.9 s
@@ -89,6 +89,8 @@ const CARE: Record<string, Care> = {
 /** e-scooters, and some of the cars */
 export const isElectric = (name: string, n: number) => name === 'escooter' || (name === 'hatch' && n % 3 === 0) || (name === 'car' && n % 4 === 0);
 
+/** the motorbike goes round a bend by leaning into it: most sideways pull (m/s²), quickest turn (rad/s), lock of the handlebars, and the pull that would lean it over by 45 degrees */
+const LEAN_PULL = 19.5, LEAN_TURN = 2.5, LEAN_LOCK = 0.62, LEAN_BARS = 0.5, LEAN_45 = 22;
 /** bicycles and e-scooters: quickest turn (rad/s), and how much that eases off with speed (per m/s) */
 const BIKE_TURN = 2, BIKE_EASE = 0.025;
 
@@ -126,6 +128,8 @@ export class Vehicle {
   /** the parts a frame's drive is split into, so that nothing is jumped over at speed */
   steps = 1;
   private turned = 0;
+  /** the motorbike: how far it has gone over to the left (1) or right (-1) */
+  private tip = 0;
   private last = new THREE.Vector3();
   private hat: THREE.Mesh | null = null;
   /** somebody else is at the wheel (see chase.ts) */
@@ -160,9 +164,10 @@ export class Vehicle {
       geo = shape.geo;
       if (shape.final) geoCache.set(typeIndex, geo);
       else if (this.type.rare) void loadRare(this.type).then((g) => { if (this.whole === geo) this.whole = this.body.geometry = g; });
+      else { this.plain = geo; const look = () => { if (!this.fit()) whenDetailed(look); }; whenDetailed(look); }
     }
     this.whole = geo;
-    const mat = vehicleMaterial();
+    const mat = vehicleMaterial(this.type.name);
     mat.color.setHex(color);
     this.body = new THREE.Mesh(geo, mat);
     this.body.castShadow = true;
@@ -171,6 +176,19 @@ export class Vehicle {
     if (this.type.name === 'f1') { this.hat = new THREE.Mesh(helmet(), mat); this.hat.visible = false; this.body.add(this.hat); }
   }
 
+  /** the simple shape it was made with, while the detailed model was still on its way */
+  private plain: THREE.BufferGeometry | null = null;
+  private asked = false;
+  /** change over to the detailed one if it is there; true once there is nothing more to wait for */
+  private fit() {
+    if (!this.plain || this.whole !== this.plain) return true;
+    const shape = drivenShape(this.type);
+    if (!shape.final) return false;
+    geoCache.set(this.typeIndex, shape.geo);
+    this.smooth();
+    this.whole = this.body.geometry = shape.geo; this.plain = null;
+    return true;
+  }
   /** a driver to be seen in it, where there is no roof to hide them */
   set driver(on: boolean) { if (this.hat) this.hat.visible = on; }
   /** as it is on the road: with its rider, for whoever isn't the player */
@@ -181,7 +199,14 @@ export class Vehicle {
   /** drawn or not: seen from the driver's own eyes, it would only be in the way */
   show(on: boolean) { this.body.visible = on; }
 
-  get ridePose(): RidePose | null { return RIDE[this.type.name] ?? null; }
+  get ridePose(): RidePose | null {
+    const p = RIDE[this.type.name];
+    if (!p) return null;
+    if (FORKS[this.type.name]) { p.bars = FORKS[this.type.name]; p.turn = this.steer; }
+    return p;
+  }
+  /** how far over it leans (radians, to the right above 0) */
+  get leaning() { return this.h.leans ? this.roll : 0; }
 
   get mass() { return this.type.mass; }
   /** rough radius for "is the player next to it" and for the crowd */
@@ -256,7 +281,7 @@ export class Vehicle {
     this.heading = heading;
     this.speed = 0;
     this.fallen = this.sliding = this.rolling = false;
-    this.roll = this.pitch = this.steer = this.slip = 0;
+    this.roll = this.pitch = this.steer = this.slip = this.tip = 0;
     this.last.copy(this.pos);
     this.sync();
   }
@@ -275,6 +300,8 @@ export class Vehicle {
   coast(dt: number, collision: Collision, mask: LandMask) {
     const v = Math.hypot(this.slideX, this.slideZ), flat = 1.36;
     this.hurtT -= dt;
+    // nobody on it: it stands straight
+    if (this.h.leans && !this.fallen && !this.sliding && Math.abs(this.roll) + Math.abs(this.steer) > 1e-3) { const k = Math.exp(-7 * dt); this.roll *= k; this.steer *= k; this.pitch *= k; this.tip = 0; this.sync(); }
     if (this.sliding && v < 0.05) this.sliding = this.rolling = false;
     if (!this.sliding && (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat))) return;
     if (this.fallen) this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
@@ -322,6 +349,8 @@ export class Vehicle {
   /** returns impact strength (0 = none) for sound/feedback */
   drive(dt: number, input: Pick<Input, 'isDown'> & { axis(): { f: number; r: number } }, collision: Collision, mask: LandMask, obstacles: Circle[]): number {
     const { wheelbase, maxFwd, maxRev, accel, brake, half: HALF, r: R } = this.h;
+    // whoever drives it sees it from close by: its detailed model doesn't wait for the others
+    if (this.plain && !this.asked) { this.asked = true; void loadRare(this.type.service ? VEHICLE_TYPES.find((t) => t.name === this.type.service)! : this.type); }
     const axis = input.axis(), r = axis.r, dead = this.dead;
     // nothing happens when you press the pedal of a dead one, but the brakes work
     const f = dead && (axis.f > 0 || this.speed < 0.3) ? 0 : axis.f, weak = this.health < 0.2 ? 0.6 + this.health * 2 : 1;
@@ -330,15 +359,16 @@ export class Vehicle {
     if (this.care.tank && !dead) this.fuel = Math.max(0, this.fuel - (Math.abs(this.speed) * (f > 0 ? 1.15 : 0.5) * dt) / this.care.range - dt * 0.00012);
     const brakeKey = input.isDown('Space');
 
-    // throttle / brake / reverse
+    const moto = this.type.name === 'moto', ratio = Math.max(0, this.speed) / (maxFwd * weak);
+    // throttle / brake / reverse. (A motorbike pulls hard until near its top speed, with a short break at each change of gear)
     if (f > 0) {
-      this.speed += (this.speed < 0 ? brake : accel * weak * (1 - Math.max(0, this.speed) / (maxFwd * weak))) * dt;
+      this.speed += (this.speed < 0 ? brake : accel * weak * (moto ? (1 - ratio * ratio) * (this.shiftT > 0.04 ? 0.2 : 1) * Math.min(1, f) : 1 - ratio)) * dt;
     } else if (f < 0) {
       if (this.speed > 0.3) this.speed -= brake * dt;
       else this.speed = Math.max(-maxRev, this.speed - accel * 0.6 * dt);
     } else {
       // engine braking and rolling resistance
-      const drag = 0.9 + Math.abs(this.speed) * 0.05;
+      const drag = moto ? 1.5 + Math.abs(this.speed) * 0.08 : 0.9 + Math.abs(this.speed) * 0.05;
       this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), drag * dt);
     }
     if (brakeKey) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), brake * 1.3 * dt);
@@ -347,17 +377,30 @@ export class Vehicle {
     const v = Math.abs(this.speed);
     let maxSteer = 0.62 / (1 + v * 0.09);
     // a bicycle or scooter would spin round on that much lock: hold it to a quick but steady turn.
-    // The motorbike answers the handlebars directly, as it first did
-    const held = this.h.leans && this.type.name !== 'moto';
+    const held = this.h.leans && !moto;
     if (held && v > 0.5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * (BIKE_TURN / (1 + BIKE_EASE * v))) / v));
     // fast cars hold the road, but not more than their tyres can
     if (this.h.grip && v > 5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * this.h.grip) / (v * v)));
-    const target = -r * maxSteer;
-    this.steer += (target - this.steer) * (1 - Math.exp(-(held ? 6 : 8) * dt));
-    const yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
+    let yawRate: number;
+    if (moto) {
+      // it leans, and the lean takes it round: quickly at town speed, in wider and wider bends the faster it goes
+      const go = Math.sign(this.speed || 1), most = v < 0.05 ? 0 : Math.min(LEAN_TURN, (v * Math.tan(LEAN_LOCK)) / wheelbase, LEAN_PULL / v) * (brakeKey && v > 5 ? 1.3 : 1);
+      this.tip += (-r - this.tip) * (1 - Math.exp(-(Math.abs(r) > 0.05 ? 8.5 : 11) * dt));
+      yawRate = this.tip * most * go;
+      // the bars: well over when walking pace, hardly at all at speed, but always enough to be seen
+      const bars = this.tip * LEAN_BARS * Math.max(0.18, 1 / (1 + v * v * 0.045));
+      this.steer += (bars - this.steer) * (1 - Math.exp(-14 * dt));
+    } else {
+      const target = -r * maxSteer;
+      this.steer += (target - this.steer) * (1 - Math.exp(-(held ? 6 : 8) * dt));
+      yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
+    }
+    const wasX = Math.sin(this.heading), wasZ = Math.cos(this.heading);
     this.heading += yawRate * dt;
 
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
+    // on two wheels the back one follows in the track of the front one, instead of the tail swinging out
+    if (this.h.leans) { this.pos.x += (hx - wasX) * wheelbase * 0.5; this.pos.z += (hz - wasZ) * wheelbase * 0.5; }
     const nx = this.pos.x + hx * this.speed * dt;
     const nz = this.pos.z + hz * this.speed * dt;
     const lead = Math.sign(this.speed || 1) * (HALF + R);
@@ -407,15 +450,16 @@ export class Vehicle {
     }
 
     this.climb(dt, collision);
-    const side = Math.abs(yawRate * this.speed), hold = this.h.grip ?? 18;
+    const side = Math.abs(yawRate * this.speed), hold = this.h.grip ?? (moto ? 27 : 18);
     this.braking = (f < 0 && this.speed > 0.3) || brakeKey;
     this.slip = this.type.name === 'bicycle' ? 0 : brakeKey && v > 7 ? 1 : Math.max(v > 9 ? THREE.MathUtils.clamp((side - hold * 0.8) / (hold * 0.5), 0, 0.8) : 0, f < 0 && this.speed > 18 ? 0.45 : 0, f > 0 && accel > 9 && v > 0.5 && v < 9 ? 0.7 : 0);
     this.shiftGear(dt, f > 0);
 
     // body roll in corners (two-wheelers lean in), pitch under braking, for feel
-    const lateral = yawRate * this.speed;
-    this.lean(dt, lateral);
-    const pitchT = this.h.leans ? 0 : f > 0 && this.speed < maxFwd * 0.6 ? -0.025 : (f < 0 || brakeKey) && this.speed > 1 ? 0.04 : 0;
+    // (the motorbike is already going over while it is still turning in; at a stand it rests on his left foot)
+    const lateral = moto ? this.tip * Math.min(LEAN_PULL, v * LEAN_TURN) * Math.min(1, v / 6) - r * 1.5 * Math.min(1, v / 8) : yawRate * this.speed;
+    this.lean(dt, this.h.leans && v < 0.6 ? 1.2 : lateral);
+    const pitchT = moto ? ((f < 0 || brakeKey) && this.speed > 1.5 ? 0.024 : f > 0 && ratio < 0.7 && this.shiftT <= 0.04 ? -0.02 : 0) : this.h.leans ? 0 : f > 0 && this.speed < maxFwd * 0.6 ? -0.025 : (f < 0 || brakeKey) && this.speed > 1 ? 0.04 : 0;
     this.pitch += (pitchT - this.pitch) * (1 - Math.exp(-5 * dt));
     this.sync();
     return impact;
@@ -424,9 +468,9 @@ export class Vehicle {
   /** how far it leans or rolls with this much sideways pull */
   lean(dt: number, lateral: number) {
     const rollT = this.h.leans
-      ? THREE.MathUtils.clamp(lateral * 0.07, -0.55, 0.55)
-      : THREE.MathUtils.clamp(-lateral * 0.025 * (this.h.grip ? 0.35 : this.h.half > 2 ? 0.5 : 1), -0.12, 0.12);
-    this.roll += (rollT - this.roll) * (1 - Math.exp(-6 * dt));
+      ? -Math.atan(lateral / LEAN_45)
+      : THREE.MathUtils.clamp(lateral * 0.025 * (this.h.grip ? 0.35 : this.h.half > 2 ? 0.5 : 1), -0.12, 0.12);
+    this.roll += (rollT - this.roll) * (1 - Math.exp(-(this.h.leans ? 12 : 6) * dt));
   }
 
   /** which gear, and how fast that lets the engine turn */
@@ -448,7 +492,7 @@ export class Vehicle {
     // (no further than this in one picture, or they would seem to stand still or go backwards)
     const most = 0.45 / this.steps;
     if (Math.abs(by) < 40) this.turned = (this.turned + THREE.MathUtils.clamp(by, -most, most)) % (Math.PI * 2);
-    roll.set(this.turned, this.h.leans ? 0 : this.steer);
+    roll.set(this.turned, this.steer);
   }
 
   /** up and down the raised roads: everywhere else the ground is flat */
