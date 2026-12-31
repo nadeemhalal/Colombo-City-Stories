@@ -67,6 +67,12 @@ export class Episode1 {
   constructor(private s: Stage) {}
 
   get done() { return Number(read(STORY_KEY) ?? 0) >= 1; }
+  /** from the moment he meets them until it is over he can't travel off by the map or the way home; says so */
+  stays() {
+    if (this.step === 'off' || this.step === 'go') return false;
+    this.s.wallet.toast('Not in the middle of this. To leave it, open Story on your phone and stop the episode.', 6);
+    return true;
+  }
   private actor(id: string) { return this.s.peds.cast.get(id)!; }
   private far(a: { x: number; z: number }) { return Math.hypot(a.x - this.s.player.pos.x, a.z - this.s.player.pos.z); }
 

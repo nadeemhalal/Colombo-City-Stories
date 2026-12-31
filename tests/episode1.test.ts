@@ -118,3 +118,12 @@ describe('closing the game in the middle', () => {
     const again = setup(); expect(again.ep.resume()).toBe(false); expect(again.ep.done).toBe(true); expect(localStorage.getItem(STORY_KEY)).toBe('1');
   });
 });
+
+it('lets him travel to the meeting, but not away from it until it is over', () => {
+  const g = setup(); expect(g.ep.stays()).toBe(false);
+  g.ep.begin(); expect(g.ep.stays()).toBe(false);
+  meeting(g); expect(g.ep.stays()).toBe(true); expect(text('job-toast')).toContain('stop the episode');
+  callPolice(g); expect(g.ep.stays()).toBe(true); photo(g); expect(g.ep.step).toBe('hold'); expect(g.ep.stays()).toBe(true);
+  holdOut(g); expect(g.ep.stays()).toBe(true); report(g); expect(g.ep.stays()).toBe(false);
+  g.ep.begin(); meeting(g); g.ep.stop(); expect(g.ep.stays()).toBe(false);
+});
