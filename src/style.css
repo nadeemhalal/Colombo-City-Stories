@@ -532,17 +532,18 @@ body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card
 #gauges b { font-weight: 700; min-width: 62px; }
 #gauges i { flex: 1; height: 11px; box-sizing: border-box; border: 2px solid #14171b; background: rgba(20, 23, 27, 0.7); overflow: hidden; }
 #gauges u { display: block; height: 100%; transform-origin: left; background: #e9ecef; }
-/* bottom left, beside the small map: where he is */
-#loc { position: absolute; left: 242px; bottom: 26px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 4px rgba(0, 0, 0, 0.8); }
+/* bottom right, with the speed above it: where he is */
+#loc { position: absolute; right: 22px; bottom: 26px; text-align: right; text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 4px rgba(0, 0, 0, 0.8); }
 #loc-area { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
 body.talking #loc, body.touch.phoning #loc, body:has(#lift.show) #loc { visibility: hidden; }
+body:not(.touch) #speed { bottom: 72px; }
 #speed .drive-keys:empty { display: none; }
 /* how well he knows the city, on the card for a place he has just found */
 #fam { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; }
 #fam span, #fam b { font-weight: 700; color: #04ecce; white-space: nowrap; }
 #fam i { flex: 1; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
 #fam u { display: block; height: 100%; transform-origin: left; border-radius: 5px; background: #04ecce; transition: transform 1.4s 0.6s ease-out; }
-/* on a phone: beside the small map at the top, and the place under the thumb stick */
+/* on a phone: beside the small map at the top, and the place under the buttons */
 body.touch #vitals { left: calc(126px + var(--l)); top: calc(10px + var(--t)); width: min(140px, 21vw); zoom: 1; }
 body.touch #vitals .row { gap: 8px; }
 body.touch #weapon { width: 40px; height: 40px; }
@@ -553,7 +554,7 @@ body.touch #money { margin-top: 4px; }
 body.touch #gauges { margin-top: 5px; gap: 3px; font-size: 10.5px; }
 body.touch #gauges b { min-width: 51px; }
 body.touch #gauges i { height: 8px; border-width: 1.5px; }
-body.touch #loc { left: calc(16px + var(--l)); bottom: calc(5px + var(--b)); display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+body.touch #loc { right: calc(16px + var(--r)); bottom: calc(5px + var(--b)); display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 body.touch #loc-area, body.touch #loc-height { font-size: 11px; margin: 0; }
 body.touch #fam { margin-top: 5px; font-size: 11.5px; }
 @media (orientation: landscape) {
