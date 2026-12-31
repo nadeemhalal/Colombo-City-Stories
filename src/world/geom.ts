@@ -47,9 +47,9 @@ export class MeshBuilder {
 
   /** the same as build, cut into squares `size` metres across that share their points, so that only those in view are drawn */
   tiles(size: number): THREE.BufferGeometry[] {
-    const p = this.pos, idx = this.idx, wide = this.count > 65535, whole = this.build(), by = new Map<string, number[]>();
+    const p = this.pos, idx = this.idx, wide = this.count > 65535, whole = this.build(), by = new Map<number, number[]>();
     for (let i = 0; i < idx.length; i += 3) {
-      const a = idx[i], k = `${Math.floor(p[a * 3] / size)},${Math.floor(p[a * 3 + 2] / size)}`;
+      const a = idx[i], k = Math.floor(p[a * 3] / size) * 1000000 + Math.floor(p[a * 3 + 2] / size);
       let l = by.get(k);
       if (!l) by.set(k, (l = []));
       l.push(a, idx[i + 1], idx[i + 2]);

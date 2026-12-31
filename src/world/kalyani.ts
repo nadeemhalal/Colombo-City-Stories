@@ -252,8 +252,13 @@ export function buildKalyani(city: CityData, decks: Decks, collision: Collision)
   // ---------------------------------------------------------------- piers
   const boxes = roads.map((l) => [Math.min(...l.x) - 60, Math.max(...l.x) + 60, Math.min(...l.z) - 60, Math.max(...l.z) + 60]);
   const below = city.roads.filter((r) => !r.up).map((r) => ({ p: r.p, w: r.w / 2 + (r.t < 6 ? 1.9 : 0.4) })).concat(city.rails.map((p) => ({ p, w: 2.6 }))).filter(({ p }) => boxes.some((b) => { for (let i = 0; i < p.length; i += 2) if (p[i] > b[0] && p[i] < b[1] && p[i + 1] > b[2] && p[i + 1] < b[3]) return true; return false; }));
+  // every piece of them, by the squares it may matter in
+  const SQ = 40, squares = new Map<number, [Flat, number, number][]>(), sq = (a: number, b: number) => (a + 5000) * 10000 + b + 5000;
+  for (const { p, w } of below) for (let i = 0; i + 3 < p.length; i += 2)
+    for (let a = Math.floor((Math.min(p[i], p[i + 2]) - 12) / SQ); a <= Math.floor((Math.max(p[i], p[i + 2]) + 12) / SQ); a++)
+      for (let b = Math.floor((Math.min(p[i + 1], p[i + 3]) - 12) / SQ); b <= Math.floor((Math.max(p[i + 1], p[i + 3]) + 12) / SQ); b++) { const k = sq(a, b), l = squares.get(k); if (l) l.push([p, w, i]); else squares.set(k, [[p, w, i]]); }
   const clear = (x: number, z: number, r: number) => {
-    for (const { p, w } of below) for (let i = 0; i + 3 < p.length; i += 2) {
+    for (const [p, w, i] of squares.get(sq(Math.floor(x / SQ), Math.floor(z / SQ))) ?? []) {
       const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
       if (Math.min(p[i], p[i + 2]) > x + 12 || Math.max(p[i], p[i + 2]) < x - 12 || Math.min(p[i + 1], p[i + 3]) > z + 12 || Math.max(p[i + 1], p[i + 3]) < z - 12) continue;
       const t = THREE.MathUtils.clamp(((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);

@@ -258,9 +258,17 @@ function raise(city: CityData, decks: Decks | null, streets: RoadIndex, up: Set<
     const a = Math.max(0, i - 1), b = Math.min(l.x.length - 1, i + 1), d = Math.hypot(l.x[b] - l.x[a], l.z[b] - l.z[a]) || 1;
     return [(l.x[b] - l.x[a]) / d, (l.z[b] - l.z[a]) / d];
   };
+  // (most pieces of two roads are nowhere near each other: whole stretches of the second are passed over at once)
+  const PART = 16, parts = new Map(lines.map((l) => {
+    const b: number[] = [];
+    for (let i = 0; i < l.x.length; i += PART) { const x = l.x.slice(i, i + PART), z = l.z.slice(i, i + PART); b.push(Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)); }
+    return [l, b] as const;
+  }));
+  const apart = (b: number[], j: number, x: number, z: number, m: number) => { const k = (j / PART) * 4; return b[k] - x > m || x - b[k + 1] > m || b[k + 2] - z > m || z - b[k + 3] > m; };
   const cross = (a: typeof lines[0], b: typeof lines[0]): number[] => {
-    const out: number[] = [];
+    const out: number[] = [], far = parts.get(b)!;
     for (let i = 0; i + 1 < a.x.length; i++) for (let j = 0; j + 1 < b.x.length; j++) {
+      if (!(j % PART) && apart(far, j, a.x[i], a.z[i], 14)) { j += PART - 1; continue; }
       if (a.ids[i] === b.ids[j] || a.ids[i + 1] === b.ids[j] || a.ids[i] === b.ids[j + 1] || a.ids[i + 1] === b.ids[j + 1]) continue;
       if (Math.abs(a.x[i] - b.x[j]) > 14 || Math.abs(a.z[i] - b.z[j]) > 14) continue;
       const rx = a.x[i + 1] - a.x[i], rz = a.z[i + 1] - a.z[i], sx = b.x[j + 1] - b.x[j], sz = b.z[j + 1] - b.z[j], D = rx * sz - rz * sx;
@@ -275,8 +283,9 @@ function raise(city: CityData, decks: Decks | null, streets: RoadIndex, up: Set<
   const top = plain.filter((l) => named.some((q) => cross(l, q).length));
   for (const l of top) for (const q of lines) if (!top.includes(q)) for (const i of cross(l, q)) over.push({ id: l.ids[i], w: q.half + 3 });
   for (let a = 0; a < lines.length; a++) for (let b = a + 1; b < lines.length; b++) {
-    const A = lines[a], B = lines[b], reach = A.half + B.half;
+    const A = lines[a], B = lines[b], reach = A.half + B.half, far = parts.get(B)!;
     for (let i = 0; i < A.x.length; i++) for (let j = 0; j < B.x.length; j++) {
+      if (!(j % PART) && apart(far, j, A.x[i], A.z[i], reach)) { j += PART - 1; continue; }
       if (A.ids[i] === B.ids[j] || Math.abs(A.x[i] - B.x[j]) > reach || Math.abs(A.z[i] - B.z[j]) > reach) continue;
       if (Math.hypot(A.x[i] - B.x[j], A.z[i] - B.z[j]) > reach) continue;
       const [ux, uz] = dir(A, i), [vx, vz] = dir(B, j);
@@ -341,9 +350,15 @@ function clearAway(city: CityData, decks: Decks, changed: Set<Road>) {
   };
   const xs = nodes.map((n) => n.x), zs = nodes.map((n) => n.z), x0 = Math.min(...xs) - 60, x1 = Math.max(...xs) + 60, z0 = Math.min(...zs) - 60, z1 = Math.max(...zs) + 60;
   const far = (x: number, z: number) => x < x0 || x > x1 || z < z0 || z > z1;
+  // the squares of 128 m these streets pass through or close by: hardly any building is in one
+  const by = new Set<number>(), square = (i: number, j: number) => (i + 5000) * 10000 + j + 5000;
+  for (const r of city.roads) if (!r.up && (changed.has(r) || r.t === 0)) for (let i = 0; i + 3 < r.p.length; i += 2) {
+    const m = r.w + 5, x0 = Math.min(r.p[i], r.p[i + 2]) - m, x1 = Math.max(r.p[i], r.p[i + 2]) + m, z0 = Math.min(r.p[i + 1], r.p[i + 3]) - m, z1 = Math.max(r.p[i + 1], r.p[i + 3]) + m;
+    for (let a = x0 >> 7; a <= x1 >> 7; a++) for (let c = z0 >> 7; c <= z1 >> 7; c++) by.add(square(a, c));
+  }
   city.buildings = city.buildings.filter((b) => {
     const p = b.p;
-    if (far(p[0], p[1])) { for (let i = 0; i < p.length; i += 2) if (streets.on(p[i], p[i + 1], 0.3)) return false; return true; }
+    if (far(p[0], p[1])) { for (let i = 0; i < p.length; i += 2) if (by.has(square(p[i] >> 7, p[i + 1] >> 7)) && streets.on(p[i], p[i + 1], 0.3)) return false; return true; }
     for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
       const n = Math.ceil(Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) / 3) || 1;
       for (let k = 0; k < n; k++) {

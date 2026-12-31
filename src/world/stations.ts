@@ -197,10 +197,18 @@ export class Stations {
       // the longest stretch clear of roads, buildings and every track, stepping outwards past a track in the way
       let o1 = base, D = 0, pts: P[] = [];
       for (const depth of [6, 4.4, 2.8]) for (let o = base; o <= base + 9 && pts.length < all.length; o += 0.5) {
-        let run: P[] = [];
-        for (const q of all) {
-          if ([0, 0.25, 0.5, 0.75, 1].every((u) => this.open(q.x + q.nx * (o + depth * u) * side, q.z + q.nz * (o + depth * u) * side))) run.push(q); else run = [];
-          if (run.length > pts.length + (D > depth ? 6 : 0)) { pts = run.slice(); o1 = o; D = depth; }
+        const clear = (q: P) => [0, 0.25, 0.5, 0.75, 1].every((u) => this.open(q.x + q.nx * (o + depth * u) * side, q.z + q.nz * (o + depth * u) * side));
+        // looking back from as far on as a better one would have to reach: whatever is in the way there rules out all before it
+        for (let from = 0; ;) {
+          const least = from + pts.length + (D > depth ? 6 : 0);
+          if (least >= all.length) break;
+          let i = least;
+          while (i >= from && clear(all[i])) i--;
+          if (i >= from) { from = i + 1; continue; }
+          let end = least + 1;
+          while (end < all.length && clear(all[end])) end++;
+          pts = all.slice(from, end); o1 = o; D = depth;
+          from = end + 1;
         }
       }
       if (pts.length < (built.length || side > 0 ? 13 : 8)) continue; // no room for even 25 m (15 where it would be the only one)

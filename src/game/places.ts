@@ -53,13 +53,26 @@ export function preparePlaces(city: CityData): Place[] {
   // every piece of street: from, to, half its width, kind
   const all: [number, number, number, number, number, number][] = [];
   for (const r of city.roads) if (r.t <= 6) for (let i = 0; i + 3 < r.p.length; i += 2) all.push([r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3], r.w / 2, r.t]);
+  // both by squares of 256 m, as every shop asks for what is near it
+  const squares = (l: number, box: (i: number) => [number, number, number, number]) => {
+    const m = new Map<number, number[]>();
+    for (let i = 0; i < l; i++) { const [x0, x1, z0, z1] = box(i); for (let a = x0 >> 8; a <= x1 >> 8; a++) for (let b = z0 >> 8; b <= z1 >> 8; b++) { const k = a * 100000 + b, c = m.get(k); if (c) c.push(i); else m.set(k, [i]); } }
+    // those that may be within R of a place, in the order they came
+    return (x: number, z: number, R: number) => {
+      const s = new Set<number>();
+      for (let a = (x - R) >> 8; a <= (x + R) >> 8; a++) for (let b = (z - R) >> 8; b <= (z + R) >> 8; b++) for (const i of m.get(a * 100000 + b) ?? []) s.add(i);
+      return [...s].sort((p, q) => p - q);
+    };
+  };
+  const boxesBy = squares(boxes.length, (i) => [boxes[i].x0, boxes[i].x1, boxes[i].z0, boxes[i].z1]);
+  const allBy = squares(all.length, (i) => { const q = all[i]; return [Math.min(q[0], q[2]), Math.max(q[0], q[2]), Math.min(q[1], q[3]), Math.max(q[1], q[3])]; });
   for (const key of KEYS) BRANDS[key].at.forEach(([lat, lon], n) => {
     const B = BRANDS[key], [px, pz] = placeXZ(city, lat, lon);
     let best: (Place & { b: Building }) | null = null;
     // the nearest building that will do; further off if there is none close by
     for (let R = 90; R <= 270 && !best; R += 90) {
-    const near = boxes.filter((q) => q.x0 < px + R && q.x1 > px - R && q.z0 < pz + R && q.z1 > pz - R);
-    const roads = all.filter((q) => Math.max(q[0], q[2]) > px - R - 40 && Math.min(q[0], q[2]) < px + R + 40 && Math.max(q[1], q[3]) > pz - R - 40 && Math.min(q[1], q[3]) < pz + R + 40);
+    const near = boxesBy(px, pz, R).map((i) => boxes[i]).filter((q) => q.x0 < px + R && q.x1 > px - R && q.z0 < pz + R && q.z1 > pz - R);
+    const roads = allBy(px, pz, R + 40).map((i) => all[i]).filter((q) => Math.max(q[0], q[2]) > px - R - 40 && Math.min(q[0], q[2]) < px + R + 40 && Math.max(q[1], q[3]) > pz - R - 40 && Math.min(q[1], q[3]) < pz + R + 40);
     const gap = (x: number, z: number) => {
       let d = Infinity;
       for (const [ax, az, bx, bz, w, t] of roads) {

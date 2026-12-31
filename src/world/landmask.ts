@@ -132,7 +132,7 @@ export function waterBlocks(w: number, h: number, data: Uint8Array) {
 }
 
 /** paint piers / breakwaters / bridges as land */
-function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: number; p: Flat }[]) {
+export function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: number; p: Flat }[]) {
   // blocks of 16 x 16 cells with water in or beside them: most roads are nowhere near any
   if (!piers.length) return;
   const { bw, near } = waterBlocks(w, h, data);

@@ -37,10 +37,24 @@ function trace(): Track {
   return t;
 }
 export const TRACK = trace();
+/** the box round every stretch of so many points: x from, to, z from, to */
+const STRETCH = 32, BOXES = new Float64Array(Math.ceil(TRACK.n / STRETCH) * 4);
+for (let b = 0; b * STRETCH < TRACK.n; b++) {
+  const x = TRACK.x.subarray(b * STRETCH, (b + 1) * STRETCH), z = TRACK.z.subarray(b * STRETCH, (b + 1) * STRETCH);
+  BOXES.set([Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)], b * 4);
+}
 /** the nearest point of the track to (x, z), looking `span` points either way from `from` (everywhere without it) */
 export function nearest(x: number, z: number, from = 0, span = TRACK.n >> 1) {
   let best = from, bd = Infinity;
-  for (let j = -span; j <= span; j++) { const i = (from + j + TRACK.n) % TRACK.n, d = (TRACK.x[i] - x) ** 2 + (TRACK.z[i] - z) ** 2; if (d < bd) { bd = d; best = i; } }
+  for (let j = -span; j <= span; j++) {
+    const i = (from + j + TRACK.n) % TRACK.n;
+    // a whole stretch at a time where none of it can be nearer
+    if (!(i % STRETCH) && j + STRETCH - 1 <= span && i + STRETCH <= TRACK.n) {
+      const b = (i / STRETCH) * 4, ex = Math.max(0, BOXES[b] - x, x - BOXES[b + 1]), ez = Math.max(0, BOXES[b + 2] - z, z - BOXES[b + 3]);
+      if (ex * ex + ez * ez >= bd) { j += STRETCH - 1; continue; }
+    }
+    const d = (TRACK.x[i] - x) ** 2 + (TRACK.z[i] - z) ** 2; if (d < bd) { bd = d; best = i; }
+  }
   return { i: best, d: Math.sqrt(bd) };
 }
 /** the track as the map draws a road */

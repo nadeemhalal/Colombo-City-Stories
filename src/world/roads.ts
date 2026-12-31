@@ -97,7 +97,7 @@ export function mendRoads(city: CityData) {
   };
 
   // ---- streets that stop just short of another one are joined to it
-  let m = meet(drivable);
+  const m = meet(drivable);
   const index = new RoadIndex(city.roads, drivable);
   const joints = new Map<Road, { i: number; u: number; x: number; z: number }[]>();
   for (const r of city.roads) {
@@ -119,13 +119,23 @@ export function mendRoads(city: CityData) {
   }
   for (const [r, l] of joints) for (const j of l.sort((p, q) => q.i - p.i || q.u - p.u)) r.p.splice(j.i + 2, 0, j.x, j.z);
 
+  // (from here on no street changes its course: each point gets a number, and they are only counted again)
+  const number = new Map<string, number>(), points = new Map<Road, Int32Array>();
+  for (const r of city.roads) points.set(r, Int32Array.from({ length: r.p.length / 2 }, (_, i) => { const k = key(r.p, i * 2); let n = number.get(k); if (n === undefined) number.set(k, (n = number.size)); return n; }));
+  const count = new Int32Array(number.size), recount = (ok: (r: Road) => boolean) => {
+    count.fill(0);
+    for (const r of city.roads) if (ok(r)) { const l = points.get(r)!, e = l.length - 1; for (let i = 0; i <= e; i++) count[l[i]] += i === 0 || i === e ? 1 : 2; }
+  };
+  /** nothing else meets the first (or the last) point of a street */
+  const alone = (r: Road, last: boolean) => { const l = points.get(r)!; return count[l[last ? l.length - 1 : 0]] === 1; };
+
   // ---- short stubs into nowhere
   for (let pass = 0; pass < 2; pass++) {
-    m = meet((r) => !r.up);
+    recount((r) => !r.up);
     const before = city.roads.length;
     city.roads = city.roads.filter((r) => {
       if (r.up || r.t < RESIDENTIAL) return true;
-      const p = r.p, a = m.get(key(p, 0)) === 1, c = m.get(key(p, p.length - 2)) === 1;
+      const p = r.p, a = alone(r, false), c = alone(r, true);
       if (!a && !c) return true;
       if (outside(p[0], p[1]) || outside(p[p.length - 2], p[p.length - 1])) return true;
       return long(p) > (r.t === RESIDENTIAL ? (r.n ? 0 : 32) : r.t === SERVICE ? 55 : 30);
@@ -136,25 +146,25 @@ export function mendRoads(city: CityData) {
   // ---- lanes that nobody uses: they lead off a street, serve nothing with a name, and stop
   const kept: [number, number, number][] = [...city.landmarks.map((l): [number, number, number] => [l.x, l.z, 110]), ...(city.busStations ?? []).map((q): [number, number, number] => [q.x, q.z, 90])];
   for (let pass = 0; pass < 4; pass++) {
-    m = meet((r) => !r.up && r.t !== FOOTWAY);
+    recount((r) => !r.up && r.t !== FOOTWAY);
     const before = city.roads.length;
     city.roads = city.roads.filter((r) => {
       if (r.up || r.n || r.t !== SERVICE) return true;
       const p = r.p, e = p.length - 2;
-      if (m.get(key(p, 0)) !== 1 && m.get(key(p, e)) !== 1) return true;
+      if (!alone(r, false) && !alone(r, true)) return true;
       return outside(p[0], p[1]) || outside(p[e], p[e + 1]) || kept.some(([x, z, d]) => Math.hypot(p[0] - x, p[1] - z) < d || Math.hypot(p[e] - x, p[e + 1] - z) < d);
     });
     stats.unused += before - city.roads.length;
     if (before === city.roads.length) break;
   }
   // and footpaths left hanging where such a lane was
-  m = meet((r) => !r.up);
-  city.roads = city.roads.filter((r) => r.up || r.n || r.t !== FOOTWAY || m.get(key(r.p, 0)) !== 1 || m.get(key(r.p, r.p.length - 2)) !== 1 || long(r.p) > 60);
+  recount((r) => !r.up);
+  city.roads = city.roads.filter((r) => r.up || r.n || r.t !== FOOTWAY || !alone(r, false) || !alone(r, true) || long(r.p) > 60);
 
   // ---- what is left: lanes that really do end
-  m = meet((r) => !r.up && r.t !== FOOTWAY);
+  recount((r) => !r.up && r.t !== FOOTWAY);
   const ends: Flat = [];
-  for (const r of city.roads) if (r.t === RESIDENTIAL) for (const e of [0, r.p.length - 2]) if (m.get(key(r.p, e)) === 1 && !outside(r.p[e], r.p[e + 1])) ends.push(r.p[e], r.p[e + 1], r.w);
+  for (const r of city.roads) if (r.t === RESIDENTIAL) for (const e of [0, r.p.length - 2]) if (alone(r, e > 0) && !outside(r.p[e], r.p[e + 1])) ends.push(r.p[e], r.p[e + 1], r.w);
   city.ends = ends;
   stats.ends = ends.length / 3;
   // no trees on the new pieces

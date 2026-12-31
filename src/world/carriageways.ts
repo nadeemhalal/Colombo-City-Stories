@@ -22,7 +22,7 @@ interface Chain {
   closed: boolean;
 }
 /** convex piece of asphalt: a x + b z <= c on every side */
-interface Slab { chain: number; seg: number; service: boolean; a: number[]; b: number[]; c: number[]; x0: number; x1: number; z0: number; z1: number }
+interface Slab { chain: number; seg: number; service: boolean; a: number[]; b: number[]; c: number[]; x0: number; x1: number; z0: number; z1: number; /** the last search it was met in */ met: number }
 interface Arm { ux: number; uz: number; half: number; len: number; r: Road }
 type Gap = [number, number];
 
@@ -128,7 +128,7 @@ export function layStreets(city: CityData, decks: Decks | null, out: Paint) {
   // ---------------------------------------------------------------- all the asphalt, by place
   const grid = new Map<number, Slab[]>();
   const slab = (pts: Flat, chain: number, seg: number, service: boolean) => {
-    const n = pts.length / 2, q: Slab = { chain, seg, service, a: [], b: [], c: [], x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    const n = pts.length / 2, q: Slab = { chain, seg, service, a: [], b: [], c: [], x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, met: 0 };
     let mx = 0, mz = 0;
     for (let i = 0; i < n; i++) { const x = pts[i * 2], z = pts[i * 2 + 1]; mx += x / n; mz += z / n; q.x0 = Math.min(q.x0, x); q.x1 = Math.max(q.x1, x); q.z0 = Math.min(q.z0, z); q.z1 = Math.max(q.z1, z); }
     for (let i = 0; i < n; i++) {
@@ -234,13 +234,15 @@ export function layStreets(city: CityData, decks: Decks | null, out: Paint) {
   }
 
   // ---------------------------------------------------------------- kerbs and paint, cut away on other streets
+  let search = 0;
   /** the parts of a line that lie on asphalt other than its own */
   const covered = (ax: number, az: number, bx: number, bz: number, chain: number, seg: number, n: number, grow: number, ok?: (q: Slab) => boolean): Gap[] => {
-    const gaps: Gap[] = [], seen = new Set<Slab>(), x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), z0 = Math.min(az, bz), z1 = Math.max(az, bz);
+    const gaps: Gap[] = [], x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), z0 = Math.min(az, bz), z1 = Math.max(az, bz);
+    search++;
     for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) for (const q of grid.get((i + 5000) * 10000 + j + 5000) ?? []) {
-      if (q.x0 > x1 || q.x1 < x0 || q.z0 > z1 || q.z1 < z0 || seen.has(q)) continue;
+      if (q.x0 > x1 || q.x1 < x0 || q.z0 > z1 || q.z1 < z0 || q.met === search) continue;
       if (q.chain === chain && (Math.abs(q.seg - seg) < 2 || (chains[chain].closed && Math.abs(q.seg - seg) >= n - 2))) continue;
-      seen.add(q);
+      q.met = search;
       if (ok && !ok(q)) continue;
       let t0 = 0, t1 = 1;
       for (let k = 0; k < q.a.length && t0 < t1; k++) {
