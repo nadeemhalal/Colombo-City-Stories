@@ -700,6 +700,8 @@ export interface VehicleType {
   majorOnly?: boolean;
   /** tonnes, for crashes */
   mass: number;
+  /** one headlamp, in the middle */
+  oneLamp?: boolean;
   /** two-wheelers fall over when hit */
   twoWheel?: boolean;
   /** a police car or ambulance: the vehicle it is made from, in other colours (livery.ts) */
@@ -709,7 +711,7 @@ export interface VehicleType {
 }
 
 export const VEHICLE_TYPES: VehicleType[] = [
-  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45,
+  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45, oneLamp: true,
     colors: [0xb3201e, 0x1f7a3a, 0x1b4f9c, 0xe0b400, 0x5a1a1a, 0x1c1c1c, 0x3c8fd6, 0x7a1f6b] },
   { name: 'car', label: 'car', geo: car, len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.09, mass: 1.25,
     colors: [0xf2f2f2, 0xb8bcc0, 0x1a1a1a, 0x5d6166, 0x8c1c1c, 0x1f3f75, 0xe8e2d0] },
@@ -723,11 +725,11 @@ export const VEHICLE_TYPES: VehicleType[] = [
     colors: [0xb3201e, 0xb3201e, 0x2b6cb0, 0xe58e1a, 0x6b2fa0, 0x1f7a5c] },
   { name: 'metrobus', label: 'metro bus', geo: metroBus, len: 12.1, width: 2.55, maxSpeed: 10, weight: 0.03, majorOnly: true, mass: 12,
     colors: [0xffffff] },
-  { name: 'moto', label: 'motorbike', geo: moto, bare: () => moto(false), len: 2.0, width: 0.8, maxSpeed: 13, weight: 0.17, mass: 0.22, twoWheel: true,
+  { name: 'moto', label: 'motorbike', geo: moto, bare: () => moto(false), len: 2.0, width: 0.8, maxSpeed: 13, weight: 0.17, mass: 0.22, twoWheel: true, oneLamp: true,
     colors: [0x9c1c1c, 0x1a1a1a, 0x1f4f9c, 0xb8bcc0, 0xd8d8d8] },
   { name: 'bicycle', label: 'bicycle', geo: bicycle, bare: () => bicycle(false), len: 1.75, width: 0.6, maxSpeed: 5, weight: 0.06, mass: 0.09, twoWheel: true,
     colors: [0x1a1a1a, 0x9c1c1c, 0x1f4f9c, 0x2f7a3a, 0xb8bcc0] },
-  { name: 'escooter', label: 'e-scooter', geo: eScooter, bare: () => eScooter(false), len: 1.2, width: 0.55, maxSpeed: 6.5, weight: 0.04, mass: 0.09, twoWheel: true,
+  { name: 'escooter', label: 'e-scooter', geo: eScooter, bare: () => eScooter(false), len: 1.2, width: 0.55, maxSpeed: 6.5, weight: 0.04, mass: 0.09, twoWheel: true, oneLamp: true,
     colors: [0x1a1a1a, 0x2a9d8f, 0xe0b400, 0xe76f51] },
   { name: 'policecar', label: 'police car', geo: () => livery('policecar', car()), service: 'car', len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.0143, mass: 1.35, colors: [0xffffff] },
   { name: 'policejeep', label: 'police jeep', geo: () => livery('policejeep', suv()), service: 'suv', len: 4.9, width: 1.9, maxSpeed: 13, weight: 0.0143, mass: 2.1, colors: [0xffffff] },

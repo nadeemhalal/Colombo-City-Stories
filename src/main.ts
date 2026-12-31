@@ -1991,7 +1991,7 @@ async function main() {
       sound.rain(paused || camera.position.y < 0 ? 0 : damp.uRain.value, roofed || !!driving);
       env.cloud = weather.cloud;
       beams.begin(THREE.MathUtils.smoothstep(env.night, 0.35, 0.8));
-      for (const a of traffic.agents) if (a.edge >= 0 && Math.hypot(a.x - p.x, a.z - p.z) < 150 && VEHICLE_TYPES[a.type].name !== 'bicycle') beams.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].len / 2 + 0.2, a.y);
+      for (const a of traffic.agents) if (a.edge >= 0 && Math.hypot(a.x - p.x, a.z - p.z) < 150 && VEHICLE_TYPES[a.type].name !== 'bicycle') beams.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].len / 2 + 0.2, a.y, VEHICLE_TYPES[a.type].oneLamp);
       beams.end();
     }
     env.update(minutes, dayOfYear, player.pos, camera.position);
