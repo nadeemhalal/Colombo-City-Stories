@@ -155,7 +155,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Shift (or C, Ctrl) | Hold to walk; in the water, Shift swims slowly, C dives and Space comes up |
 | Space | Jump (hold into a low wall to climb it) |
 | Mouse wheel | Camera distance |
-| M | Map (drag, zoom, click to fast travel; not while the police want you) |
+| M | Map (drag, zoom, click to fast travel; not while the police want you, or in the middle of Episode 1) |
 | T | Toggle fast time |
 | Enter (or E) | Get in or out of a vehicle (when nearly stopped), take one from traffic; board or leave a train when it is stopped |
 | W / S | Throttle / brake and reverse (driving) |
@@ -176,7 +176,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | B | Driving: at a station, fill up, charge or repair; elsewhere, find the nearest one or call roadside help |
 | B | Start fishing or pack up. Space strikes when the float dips; hold it to reel, let go when the line is about to snap |
 | N | Mute sound |
-| R | Back home, to Amma's door in Maradana (not while the police want you) |
+| R | Back home, to Amma's door in Maradana (not while the police want you, or in the middle of Episode 1) |
 | O | Change outfit |
 | V | Hail a tuk-tuk, wait for a bus, or choose where to on a ride |
 | G | Graphics quality: High or Low (Low is picked automatically on integrated graphics) |
