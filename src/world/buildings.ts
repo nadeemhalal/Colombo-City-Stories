@@ -258,6 +258,8 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         if (yf < y0 || yf + H > h + 0.05) continue;
         for (let k = 0; k < n; k++) {
           const a = (k + (win[0] + win[1]) / 2) * step, w = (win[1] - win[0]) * step;
+          // (no window where the front door of the home is)
+          if (city.home && !f && Math.hypot(ax + tx * a - city.home.x, az + tz * a - city.home.z) < w / 2 + 0.9) continue;
           trim.push(ax + tx * a + nx * 0.07, yf + win[2] * H - 0.045, az + tz * a + nz * 0.07, tx, tz, w + 0.24, 0.09, 0.2, 0, pale);
           if (st === 0 && hash(ax * 3.1 + az * 1.7 + k * 5.3 + f * 9.7) > 0.74) {
             const q = (k + 0.5) * step;

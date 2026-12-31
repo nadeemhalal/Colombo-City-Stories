@@ -2063,7 +2063,7 @@ async function main() {
     hotel.update(env.night);
     kalyani.update(t, env.night);
     portCity.update(env.night);
-    home.update(env.night);
+    home.update(env.night, dt, player.pos);
     places.update(env.night);
     venueWalls.update(player.pos.x, player.pos.z, env.night);
     itc.update(env.night, camera.position.x, camera.position.z);

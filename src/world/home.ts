@@ -88,7 +88,7 @@ export function homeRooms(k: Kit) {
 export function buildHome(city: CityData, collision: Collision) {
   const group = new THREE.Group();
   group.name = 'home';
-  if (!city.home) return { group, update(_night: number) {} };
+  if (!city.home) return { group, update(_night: number, _dt: number, _p: { x: number; z: number }) {} };
   const F = HOME, L = { ...F, ox: 0, oz: 0 }, mb = solidBuilder(), white = new THREE.Color(0xf0ead8), red = new THREE.Color(0x8a3a2c), tile = new THREE.Color(0xa5533a), blue = new THREE.Color(0x2463a8), clay = new THREE.Color(0xa8623e), green = new THREE.Color(0x3f6d34);
   const bx = (u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, c: THREE.Color) => box(mb, L, u0, u1, y0, y1, d0, d1, c);
   bx(-5, 5, 0, 0.13, -2.4, 0, red);
@@ -102,17 +102,26 @@ export function buildHome(city: CityData, collision: Collision) {
     mb.triFacing(b, b + 1, b + 2, ...q); mb.triFacing(b, b + 2, b + 3, ...q);
   }
   bx(-5.3, 5.3, slope(-2.75) - 0.08, slope(-2.75) + 0.07, -2.8, -2.72, tile);
-  // the blue door, standing open, and a shoe rack's worth of life beside it
-  bx(-0.72, -0.66, 0.16, 2.34, -1.62, -0.42, blue); for (const y of [0.4, 1.3]) bx(-0.655, -0.645, y, y + 0.75, -1.5, -0.54, blue.clone().multiplyScalar(0.75));
+  // a shoe rack's worth of life beside the door
   bx(-4.4, -2.4, 0.5, 0.58, -0.62, -0.12, new THREE.Color(0x6b4a2c)); for (const u of [-4.3, -2.5]) bx(u - 0.05, u + 0.05, 0.1, 0.5, -0.58, -0.16, new THREE.Color(0x4a3220));
   for (const [u, r] of [[-3.9, 0.3], [-2.4, 0.24], [2.3, 0.26], [3.3, 0.32], [4.2, 0.25]]) { bx(u - 0.13, u + 0.13, 0.78, 1, -2.32, -2.08, clay); bx(u - r / 2, u + r / 2, 1, 1 + r * 1.3, -2.2 - r / 2, -2.2 + r / 2, green); }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, emissive: 0xffd9a0, emissiveIntensity: 0 });
   addLampLight(mat);
   const m = new THREE.Mesh(mb.build(), mat);
   m.position.set(F.ox, 0, F.oz); m.castShadow = m.receiveShadow = true;
+  // the blue door, the only one: it fills the doorway, and swings out onto the veranda for whoever comes near
+  const lb = solidBuilder(), part = (u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, c: THREE.Color) => box(lb, L, u0, u1, y0, y1, d0, d1, c), inset = blue.clone().multiplyScalar(0.75), brass = new THREE.Color(0xb98a3a);
+  part(0, 1.38, 0.17, 2.39, -0.025, 0.025, blue);
+  for (const y of [0.36, 1.38]) for (const s of [-1, 1]) part(0.16, 1.22, y, y + 0.82, s * 0.028 - 0.006, s * 0.028 + 0.006, inset);
+  part(1.25, 1.31, 1.16, 1.3, -0.07, 0.07, brass);
+  const door = new THREE.Mesh(lb.build(), mat);
+  door.position.set(px(F, -0.69, -0.45), 0, pz(F, -0.69, -0.45)); door.castShadow = door.receiveShadow = true;
+  group.add(door);
+  const way = at(0, -0.4);
+  let open = 0;
   const glow = new THREE.MeshBasicMaterial({ color: 0x8a8272, toneMapped: false }), bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), glow);
   bulb.position.set(px(F, 1.1, -0.7), 2.85, pz(F, 1.1, -0.7));
   group.add(m, bulb);
   const off = new THREE.Color(0x8a8272), on = new THREE.Color(0xffd08a);
-  return { group, update(night: number) { mat.emissiveIntensity = night * 0.1; glow.color.lerpColors(off, on, night); } };
+  return { group, update(night: number, dt: number, p: { x: number; z: number }) { open = THREE.MathUtils.clamp(open + (Math.hypot(p.x - way.x, p.z - way.z) < 3.6 ? 2.2 : -1.6) * dt, 0, 1); door.rotation.y = open * open * (3 - 2 * open) * 2.95; mat.emissiveIntensity = night * 0.1; glow.color.lerpColors(off, on, night); } };
 }
