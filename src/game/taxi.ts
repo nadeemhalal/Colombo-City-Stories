@@ -118,6 +118,8 @@ export class Taxi {
   }
 
   get stage(): '' | 'pickup' | 'ride' { return this.state.kind === 'pickup' || this.state.kind === 'ride' ? this.state.kind : ''; }
+  /** where the passenger on board wants to go */
+  get to(): { x: number; z: number } | null { return this.state.kind === 'ride' ? this.state : null; }
   /** markers for the minimap: where to go next */
   markers(): { x: number; z: number; color: string }[] {
     const s = this.state;
@@ -189,7 +191,7 @@ export class Taxi {
     const par = (dist * 1.35) / 7 + 25;
     this.state = { kind: 'ride', ped, to, x: stop.x, z: stop.z, dist, par, t: 0, knocks: 0, worst: 0 };
     this.beam.position.set(stop.x, 0, stop.z);
-    this.toast(`"${to.n}, please." Follow the yellow beam. Fare about Rs ${fareFor(dist * 1.35).toLocaleString()}.`);
+    this.toast(`"${to.n}, please." Follow the blue line on the map to the yellow beam. Fare about Rs ${fareFor(dist * 1.35).toLocaleString()}.`);
   }
 
   private arrive(s: Extract<State, { kind: 'ride' }>) {

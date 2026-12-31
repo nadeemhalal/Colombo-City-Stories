@@ -72,6 +72,7 @@ import { Beacon, km, Menu, read, rs, store, Wallet, worthOf, type Option } from 
 import { secretFor } from './game/secrets';
 import { Trouble } from './game/trouble';
 import { Hangar } from './game/hire';
+import { Way } from './game/way';
 import { mendLine } from './trains/line';
 import { mendBanks } from './world/banks';
 import { Emergency, STAFF } from './game/emergency';
@@ -493,6 +494,8 @@ async function main() {
     goal = { x, z, label }; guide.put(x, z); goalT = 0;
     goalWay = busJob.guide(player.pos.x, player.pos.z, x, z);
   };
+  /** the way to where his passenger is going */
+  const fareWay = new Way((x, z, tx, tz) => busJob.guide(x, z, tx, tz));
   const garage = new Garage(stations, wallet, menu, lead, () => sound.ding());
   const arrived = () => { goal = goalWay = null; guide.hide(); };
   /** the marker he has put on the map: he is led there, and to it again after anything that leads elsewhere */
@@ -2106,6 +2109,7 @@ async function main() {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,
       px: player.pos.x, pz: player.pos.z,
     });
+    fareWay.update(dt, player.pos.x, player.pos.z, taxi.to);
     busJob.update(dt, driving, player.pos.x, player.pos.z);
     if (!paused) rides.update(dt);
     garage.update(paused || bigmap.open ? 0 : dt, driving);
@@ -2167,7 +2171,7 @@ async function main() {
         const said = coach.update({
           dt, touch: touch.active, x: player.pos.x, y: player.pos.y, z: player.pos.z, episode: onStory(), home: interiors.inside === HOME_NAME,
           quiet: !phone.open && !talk.open && !menu.open && blackout <= 0 && fadeT <= 0 && !$('card').classList.contains('show') && !$('help').classList.contains('show'),
-          earned: life.earned, paid: life.paid, unread: phone.waiting('grace'), phoneOpen: phone.open, amma: HOME_AMMA, tuk: tuk ? tuk.pos : null,
+          earned: life.earned, paid: life.paid, unread: phone.waiting('grace'), phoneOpen: phone.open, amma: HOME_AMMA, door: { x: HOME_DOOR.x, y: HOME_FLOOR, z: HOME_DOOR.z }, tuk: tuk ? tuk.pos : null,
           driving: driving ? driving.type.name : '', speed: driving ? Math.abs(driving.speed) : 0, fuel: driving && driving.care.tank ? driving.fuel : 1, condition: driving ? driving.health : 1, hp: health.hp, wanted: trouble.count > 0,
           swimming: player.swimming && free, flying: flying ? flying.kind : '', sailing: !!sailing, fare: taxi.stage,
         });
@@ -2186,8 +2190,8 @@ async function main() {
       headV.applyMatrix4(camera.projectionMatrix);
       return Math.abs(headV.x) < 1 && Math.abs(headV.y) < 1 ? [{ x: headV.x / 2 + 0.5, y: 0.5 - headV.y / 2, hp: p.hp }] : [];
     }));
-    minimap.route = bigmap.route = busJob.route?.path ?? goalWay;
-    bigmap.goal = busJob.active ? busJob.beacon : goal;
+    minimap.route = bigmap.route = busJob.route?.path ?? (taxi.to ? fareWay.path : goalWay);
+    bigmap.goal = busJob.active ? busJob.beacon : taxi.to ?? goal;
     if (bigmap.open) bigmap.follow(...whereabouts());
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal && goal.label !== MARKER ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];
     minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers().concat(coach.marker);

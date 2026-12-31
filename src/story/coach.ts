@@ -26,6 +26,8 @@ export interface Scene {
   unread: boolean;
   phoneOpen: boolean;
   amma: { x: number; y: number; z: number } | null;
+  /** the front door at home */
+  door: { x: number; y: number; z: number };
   tuk: { x: number; y: number; z: number } | null;
   driving: string; speed: number; fuel: number; condition: number; hp: number; wanted: boolean;
   swimming: boolean; flying: string; sailing: boolean;
@@ -75,6 +77,7 @@ export class Coach {
   private moved = 0;
   private lastX = NaN; private lastZ = 0;
   private payT = 0;
+  private payD = Infinity;
   private gap = 0;
   private up: { t: number } | null = null;
   /** seconds until the net worth is shown to him, once Episode 1 is over */
@@ -256,9 +259,11 @@ export class Coach {
         if (!s.fare) return say('Drive', s.touch ? 'Left thumb: up to go, sideways to steer · Brake stops' : 'W: go · A and D: steer · Space: stop');
         return null;
       case 'pay':
-        this.group.visible = false;
+        // he may do something else with it: after four minutes without coming any nearer to home he is left alone
+        if (s.home || far(s.door) < this.payD - 5) { this.payT = 0; this.payD = far(s.door); }
         if ((this.payT += s.dt) > 240) { this.to('done'); return null; }
-        return say('Your first money!', 'Take some home to Amma, or pay the hospital from Story on your phone');
+        this.pin(s.home ? s.amma : s.door, s, s.home ? 1.75 : 2.3);
+        return say('Your first money!', !s.home ? `Take some home to Amma. Follow the yellow marker · ${km(far(s.door))}` : far(s.amma) > 3 ? 'Give some to Amma, at the yellow marker' : s.touch ? 'Tap the yellow button to talk to Amma' : 'Press Enter to talk to Amma');
     }
     return null;
   }
