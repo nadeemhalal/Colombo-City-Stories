@@ -524,7 +524,7 @@ async function main() {
     let best = -1;
     for (const s of [1, -1]) {
       // as far out as there is room for
-      let r = 0.6;
+      let r = 0.2;
       for (; r < far; r += 0.2) if (collision.pointBlocked(p.x + fz * s * (r + 0.4) - fx * (r + 0.4) * 0.45, p.y + 1.6, p.z - fx * s * (r + 0.4) - fz * (r + 0.4) * 0.45)) break;
       if (r <= best + 0.1) continue;
       best = r;
@@ -1854,7 +1854,7 @@ async function main() {
     character.posed = workout.pose && afoot ? workout.pose : workout.task ? null : afoot && fishing.pose === null ? moves.pose(paused ? 0 : dt, { swim: player.swimming ? Math.min(1, player.vel.length() / 2.9) : null, under: player.depth > 0.35, climb: player.climb, crouch: player.crouching, speed: player.vel.length(), onGround: player.onGround }) : null;
     character.rod = fishing.pose;
     character.phone = !phone.open || fly || driving || rides.on || boat || riding ? null : phone.app === 'camera' ? 'selfie' : phone.calling ? 'call' : 'look';
-    if (!fly && !driving) character.root.visible = !trainJob.train && !(phone.app === 'camera' && !phone.selfie);
+    if (!fly && !driving) character.root.visible = !trainJob.train && !(phone.app === 'camera' && !phone.selfie) && !(follow.tight && phone.app !== 'camera' && shot.k <= 0);
     kneel.up = aid.kneeling ? Math.max(0.52, kneel.up - dt * 1.6) : Math.min(1, kneel.up + dt * 1.8);
     character.fall = tumble.active ? tumble.pose : kneel.up < 1 && free ? kneel : null;
     if (fly) character.root.visible = false;

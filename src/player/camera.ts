@@ -15,12 +15,21 @@ export class FollowCamera {
   first = false;
   private was: number | null = null;
   private cur = 4.6;
+  private side = 0.35;
+  /** squeezed in so tight against a wall that it would look through his head */
+  tight = false;
   sensitivity = 0.0024;
   invertY = false;
   private target = new THREE.Vector3();
   private sinceMouse = 10;
 
   constructor(public camera: THREE.PerspectiveCamera, private collision: Collision) {}
+
+  /** room for the camera itself at this point: r to every side, so that no corner of the picture reaches into a wall or a ceiling */
+  private free(x: number, y: number, z: number, r: number) {
+    const c = this.collision;
+    return !(y < 0.25 || c.pointBlocked(x, y, z) || c.pointBlocked(x + r, y, z) || c.pointBlocked(x - r, y, z) || c.pointBlocked(x, y, z + r) || c.pointBlocked(x, y, z - r) || c.pointBlocked(x, y + r, z) || c.pointBlocked(x, y - r, z));
+  }
 
   /**
    * vehicle: when driving, pass the vehicle heading and speed; the camera swings
@@ -58,6 +67,15 @@ export class FollowCamera {
     }
 
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    // on foot: how much room there is around his head, and how far out over the shoulder it goes
+    const hx = playerPos.x, hy = playerPos.y + height, hz = playerPos.z;
+    const room = vehicle || this.under ? 0 : [0.2, 0.12, 0.05].find((r) => this.free(hx, hy, hz, r)) ?? 0;
+    if (room) {
+      let out = 0;
+      while (out < shoulder && this.free(hx + rx * (out + 0.05), hy, hz + rz * (out + 0.05), room)) out += 0.05;
+      this.side = out < this.side ? out : this.side + (out - this.side) * (1 - Math.exp(-6 * dt));
+      shoulder = this.side;
+    }
     const tgt = this.target.set(playerPos.x + rx * shoulder, playerPos.y + height, playerPos.z + rz * shoulder);
     const dx = Math.sin(this.yaw) * Math.cos(this.pitch);
     const dy = Math.sin(this.pitch);
@@ -65,7 +83,9 @@ export class FollowCamera {
 
     // march out from the target until something blocks the view
     let allowed = dist;
-    for (let d = 0.3; d <= dist; d += 0.25) {
+    if (room) {
+      for (let d = 0.1; d <= dist; d += 0.1) if (!this.free(tgt.x + dx * d, tgt.y + dy * d, tgt.z + dz * d, room)) { allowed = Math.max(0.02, d - 0.1); break; }
+    } else for (let d = 0.3; d <= dist; d += 0.25) {
       const x = tgt.x + dx * d, y = tgt.y + dy * d, z = tgt.z + dz * d;
       if ((this.under ? y > this.under.top - 0.2 || y < this.under.floor(x, z) + 0.3 : y < 0.25) || this.collision.pointBlocked(x, y, z)) { allowed = Math.max(0.6, d - 0.35); break; }
     }
@@ -73,6 +93,10 @@ export class FollowCamera {
     this.cur = allowed < this.cur ? allowed : this.cur + (allowed - this.cur) * (1 - Math.exp(-4 * dt));
 
     this.camera.position.set(tgt.x + dx * this.cur, this.under ? Math.min(this.under.top - 0.15, tgt.y + dy * this.cur) : Math.max(tgt.y + dy * this.cur, 0.3), tgt.z + dz * this.cur);
-    this.camera.lookAt(tgt);
+    // (looking along the line rather than at the point, which may be right in front of the lens)
+    if (!room) this.camera.lookAt(tgt);
+    else this.camera.lookAt(this.camera.position.x - dx, this.camera.position.y - dy, this.camera.position.z - dz);
+    const c = this.camera.position;
+    this.tight = !!room && Math.hypot(c.x - hx, c.z - hz) < 0.42 && c.y < playerPos.y + 2 && c.y > playerPos.y + 0.2;
   }
 }
