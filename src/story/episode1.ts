@@ -43,7 +43,7 @@ const TITLE = 'Episode 1 · No Business';
 /** the lane in Pettah: a spot on the road, the way it runs, and the pavement on its west side, by closed shutters */
 const LANE = { x: 879, z: -262, h: 0.13 }, dx = Math.sin(LANE.h), dz = Math.cos(LANE.h);
 const spot = (along: number, left: number) => ({ x: LANE.x + dx * along + dz * left, z: LANE.z + dz * along - dx * left });
-const GANG = ['gamini', 'blade', 'kite'] as const, PLACE = { gamini: spot(0, -3.7), blade: spot(1.7, -3.5), kite: spot(-1.6, -3.6) }, TOUGH = 7;
+const GANG = ['gamini', 'blade', 'kite'] as const, AWAY = 70, PLACE = { gamini: spot(0, -3.7), blade: spot(1.7, -3.5), kite: spot(-1.6, -3.6) }, TOUGH = 7;
 
 export class Episode1 {
   step: Step = 'off';
@@ -344,10 +344,17 @@ export class Episode1 {
         break;
       }
       case 'hold': {
-        this.eta -= dt; this.cd -= dt;
-        const here = this.drive(dt);
-        if (here) { this.arrive(); break; }
-        wallet.panel(`Police in ${Math.max(1, Math.ceil(this.eta))} s`, this.s.aboard() ? 'Stay close, they need you here' : `Run, or fight back${document.body.classList.contains('touch') ? '' : ' with F'}. Don’t let them corner you.`, this.hurt / TOUGH);
+        this.cd -= dt;
+        // the police only come to where he can point them out: no waiting it out streets away, or in a vehicle
+        const away = at > AWAY || this.s.aboard();
+        if (away) {
+          wallet.panel(TITLE, this.s.aboard() ? 'Get out. The police need you there on foot' : `Go back, or they will get away · ${Math.round(at)} m`, this.hurt / TOUGH);
+          if (!this.s.aboard()) lead('Back to the lane', AWAY);
+        } else {
+          this.eta -= dt;
+          if (this.drive(dt)) { this.arrive(); break; }
+          wallet.panel(`Police in ${Math.max(1, Math.ceil(this.eta))} s`, `Run, or fight back${document.body.classList.contains('touch') ? '' : ' with F'}. Don’t let them corner you.`, this.hurt / TOUGH);
+        }
         GANG.forEach((id, i) => {
           const a = this.actor(id), p = a.ped, d = this.far(p);
           a.watch = true;

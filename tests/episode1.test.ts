@@ -16,9 +16,10 @@ function setup() {
   const phone = { open: false, selfie: false, wants: null as null | { sent: () => void }, ring: vi.fn(), message: vi.fn(), after: (_: number, go: () => void) => go() };
   const spoken: string[] = [];
   let answer = 0;
+  const g = { aboard: false };
   const stage = {
     player: { pos, teleport: (x: number, z: number) => { pos.x = x; pos.z = z; } }, peds: { cast }, collision: { pointBlocked: () => false }, phone, wallet, camera, scene: new THREE.Scene(),
-    free: () => true, aboard: () => false, look: () => {}, hasGoal: () => false, lead: () => {}, unlead: () => {},
+    free: () => !g.aboard, aboard: () => g.aboard, look: () => {}, hasGoal: () => false, lead: () => {}, unlead: () => {},
     say: (_: Actor, __: string, line: Line, done?: () => void) => { spoken.push(...talk(line, answer)); done?.(); },
     fade: (_: string, then: () => void) => then(), hour: () => {}, way: () => null, banner, sfx: () => {},
   } as unknown as Stage;
@@ -27,7 +28,7 @@ function setup() {
   const run = (secs: number) => { for (let i = 0; i < secs * 20; i++) ep.update(0.05, (t += 0.05)); };
   const go = (x: number, z: number) => { pos.x = x; pos.z = z; run(0.1); };
   const near = (id: string, off = 1) => { const p = cast.get(id)!.ped; go(p.x + off, p.z); };
-  return { ep, wallet, pos, cast, camera, phone, banner, spoken, run, go, near, reply: (n: number) => { answer = n; } };
+  return { g, ep, wallet, pos, cast, camera, phone, banner, spoken, run, go, near, reply: (n: number) => { answer = n; } };
 }
 type Game = ReturnType<typeof setup>;
 
@@ -81,6 +82,22 @@ describe('on the way', () => {
     for (let i = 0; i < 20 * 20 && g.ep.step === 'hold'; i++) { for (const id of ['blade', 'kite']) Object.assign(g.cast.get(id)!.ped, { x: g.pos.x + 1, z: g.pos.z }); g.run(0.05); }
     expect(g.ep.step).toBe('photo'); expect(g.phone.wants).not.toBeNull(); expect(g.ep.done).toBe(false);
     photo(g); holdOut(g); report(g); expect(g.ep.done).toBe(true);
+  });
+});
+
+describe('the fight', () => {
+  const fight = () => { const g = setup(); meeting(g); callPolice(g); photo(g); return g; };
+
+  it('is not won by waiting far away', () => {
+    const g = fight(); g.go(LANE.x, LANE.z + 110); g.run(120);
+    expect(g.ep.step).toBe('hold'); expect(text('job-info')).toContain('Go back');
+    holdOut(g); report(g); expect(g.ep.done).toBe(true);
+  });
+
+  it('is not won by sitting in a vehicle', () => {
+    const g = fight(); g.go(LANE.x, LANE.z + 40); g.g.aboard = true; g.run(120);
+    expect(g.ep.step).toBe('hold'); expect(text('job-info')).toContain('Get out');
+    g.g.aboard = false; holdOut(g); expect(g.ep.step).toBe('after');
   });
 });
 
