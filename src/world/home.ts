@@ -27,6 +27,16 @@ export const GRACE_DOOR = at(1.5, -3.05), GRACE_SIT = at(-1.5, 1.75), CUP = { u:
 export const GRACE_ROOM: Partial<Person> = { u: -1.1, d: 3.6, turn: Math.atan2(-HOME.dx, -HOME.dz) }, GRACE_KITCHEN: Partial<Person> = { u: 3.7, d: 8.35, turn: Math.atan2(HOME.dx, HOME.dz) };
 /** looking out of the door */
 export const HOME_OUT = Math.atan2(-HOME.dx, -HOME.dz);
+/** would a vehicle put down at (x, z), `half` its length, stand on the veranda or in front of the way up to the blue door? */
+export function onVeranda(x: number, z: number, heading: number, half: number): boolean {
+  if (Math.hypot(x - HOME.ox, z - HOME.oz) > half + 9) return false;
+  const s = Math.sin(heading), c = Math.cos(heading);
+  for (let f = -half; f <= half + 0.2; f += 0.25) for (let e = -1.3; e <= 1.3; e += 0.26) {
+    const X = x + s * f + c * e - HOME.ox, Z = z + c * f - s * e - HOME.oz, u = Math.abs(X * HOME.ux + Z * HOME.uz), d = X * HOME.dx + Z * HOME.dz;
+    if (d < 0.3 && ((u < 5.1 && d > -2.6) || (u < 1.6 && d > -4.2))) return true;
+  }
+  return false;
+}
 
 export const AMMA: Look = { kind: 'saree', lower: LOWER.sareeSkirt, top: TOP.saree, hair: HAIR.bun, head: HEAD.none, acc: ACC.sandals, skin: 0x8b5d40, topC: 0xd9cfb4, lowerC: 0x6f8f86, hairC: 0x9a948c, accent: 0x3f6a60, shoe: 0x3a2618, fem: 1, stoop: 0.3, height: 1.53, girth: 1.08, speed: 0.7 };
 

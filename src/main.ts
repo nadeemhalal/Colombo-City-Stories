@@ -117,7 +117,7 @@ import { OUTFITS } from './player/character';
 import { Admirers } from './talk/admirers';
 import { Life, OPENING, startOver } from './story/life';
 import { Coach } from './story/coach';
-import { buildHome, GRACE_DOOR, GRACE_SIT, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, prepareHome } from './world/home';
+import { buildHome, GRACE_DOOR, GRACE_SIT, HOME, HOME_AMMA, HOME_BED, HOME_DOOR, HOME_FLOOR, HOME_NAME, HOME_OUT, HOME_WAKE, onVeranda, prepareHome } from './world/home';
 import { answers, Episode1, type Stage } from './story/episode1';
 import { EXTRA } from './story/extra';
 import { Talk, type Line } from './talk/talk';
@@ -811,6 +811,7 @@ async function main() {
       const a = (i / 16) * Math.PI * 2, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r;
         if (inShowroom(X, Z)) continue;
       for (const h of [player.facing, player.facing + Math.PI / 2]) {
+        if (onVeranda(X, Z, h, L)) continue;
         const s = Math.sin(h), c = Math.cos(h);
         if (![-L, 0, L].every((f) => [-1.1, 0, 1.1].every((e) => { const u = X + s * f + c * e, w = Z + c * f - s * e; return isLand(mask, u, w) && !collision.pointBlocked(u, 0.5, w); }))) continue;
         if (parked.some((v) => Math.hypot(v.pos.x - X, v.pos.z - Z) < L + v.type.len / 2 + 0.5) || traffic.nearest(X, Z, 5, 0)) continue;
