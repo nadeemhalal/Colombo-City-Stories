@@ -1,4 +1,7 @@
 /** Keyboard + mouse state. Movement keys use KeyboardEvent.code so they work on any layout. */
+/** keys that do nothing in a quiet moment */
+const HUSHED = new Set(['Space', 'KeyF', 'KeyX', 'KeyC', 'KeyP', 'KeyO']);
+
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -66,7 +69,9 @@ export class Input {
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
   isDown(code: string) { return this.down.has(code); }
-  wasPressed(code: string) { return this.pressed.has(code); }
+  wasPressed(code: string) { return this.pressed.has(code) && !(this.calm && HUSHED.has(code)); }
+  /** a quiet moment: he only walks and looks */
+  calm = false;
 
   /** WASD: move (or throttle and steer when driving) */
   axis() {
@@ -77,6 +82,7 @@ export class Input {
 
   /** on foot: walk instead of running */
   get walking() {
+    if (this.calm) return true;
     if (['ShiftLeft', 'ShiftRight', 'ControlLeft'].some((k) => this.isDown(k))) return true;
     const s = Math.hypot(this.stick.f, this.stick.r);
     return s > 0 && s < 0.6;

@@ -12,6 +12,7 @@ import { TOWN_HALL } from './townHall';
 import { airportPlans } from './airportInside';
 import { venuePlans } from './venues';
 import { hallPlans } from './greatHalls';
+import { EXTRA } from '../story/extra';
 import { AMMA, HOME, HOME_NAME, homeRooms } from './home';
 
 // The places you can walk into: One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and the big hotels.
@@ -488,7 +489,7 @@ export class Interiors {
       add('Lotus Tower', face(lt.x + Math.cos(a) * 34.4, lt.z + Math.sin(a) * 34.4, -Math.cos(a), -Math.sin(a)), lotus);
     }
 
-    out.push(...airportPlans(), ...venuePlans(), ...hallPlans());
+    out.push(...airportPlans(), ...venuePlans(), ...hallPlans(), ...(EXTRA?.plans() ?? []));
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
     if (city.home) add(HOME_NAME, HOME, homeRooms);
 
