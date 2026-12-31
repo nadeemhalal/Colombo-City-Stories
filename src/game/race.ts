@@ -172,7 +172,7 @@ export class Race {
     this.state = 'after'; this.t = 0;
     this.circuit.signal(0);
     if (prize) this.wallet.earn(prize);
-    this.wallet.toast(`${this.alone ? '' : prize ? `${nth(place)} place: ${rs(prize)}. ` : 'No prize this time. The first three are paid. '}Best lap ${clock(this.best)}.${this.lent ? ' Get out when you are done: the car goes back to the circuit.' : ''}`, 9);
+    this.wallet.toast(`${this.alone ? '' : prize ? `${nth(place)} place: ${rs(prize)}. ` : 'No prize this time. The first three are paid. '}Best lap ${clock(this.best)}.${this.lent ? ` Get ${this.lent.type.twoWheel ? 'off' : 'out'} when you are done: it goes back to the circuit.` : ''}`, 9);
     this.host.won(this.alone ? 0 : place);
   }
 
@@ -285,7 +285,7 @@ export class Race {
     }
   }
 
-  circles(out: Circle[]) { for (const r of this.rivals) r.v.circles(out); }
+  circles(out: Circle[]) { for (const r of this.rivals) { const n = out.length; r.v.circles(out); for (let i = n; i < out.length; i++) { out[i].vx = Math.sin(r.v.heading) * r.v.speed; out[i].vz = Math.cos(r.v.heading) * r.v.speed; } } }
   /** where the others are, for the small map */
   get dots() { return this.rivals.map((r) => ({ x: r.v.pos.x, z: r.v.pos.z })); }
 }

@@ -1694,7 +1694,8 @@ async function main() {
         // in short steps at speed, so that nothing thin is jumped over
         const steps = driving.steps = Math.min(9, Math.max(1, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y);
         let impact = 0, sideways = 0, along = 0;
-        if (circuitRace.holding) driving.speed = 0;
+        // waiting for the lights: no going anywhere, but the handlebars and wheels turn
+        if (circuitRace.holding) { driving.speed = 0; driving.drive(dt, { isDown: () => false, axis: () => ({ f: 0, r: input.axis().r }) }, collision, mask, []); driving.speed = 0; }
         else for (let i = 0; i < steps; i++) {
         sp = driving.speed; hx = Math.sin(driving.heading); hz = Math.cos(driving.heading);
         if (Math.abs(sp) > 2 && !calm) {

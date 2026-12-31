@@ -14,7 +14,7 @@ export function roofOf(type: number): number {
   return roofs[type];
 }
 
-export interface Circle { x: number; z: number; r: number; y?: number }
+export interface Circle { x: number; z: number; r: number; y?: number; /** moving along, at this speed: a knock from behind is only as hard as the difference */ vx?: number; vz?: number }
 /** further apart in height than this, two things pass over and under each other */
 export const STOREY = 2.5;
 /** a vehicle's outline: middle, direction, half its length and width */
@@ -1145,7 +1145,7 @@ export class Traffic {
         const h = Math.atan2(tx, tz), dh = Math.atan2(Math.sin(h - a.heading), Math.cos(h - a.heading));
         a.heading = h;
         const leanTo = t.twoWheel ? THREE.MathUtils.clamp((dh / dt) * a.speed * -0.09, -0.4, 0.4) : 0;
-        a.wheel += (THREE.MathUtils.clamp(Math.atan((dh / move) * wb), t.twoWheel ? -0.4 : -0.6, t.twoWheel ? 0.4 : 0.6) - a.wheel) * Math.min(1, 10 * dt);
+        a.wheel += (THREE.MathUtils.clamp(Math.atan((dh / move) * wb) * (t.twoWheel ? 2 : 1), t.twoWheel ? -0.45 : -0.6, t.twoWheel ? 0.45 : 0.6) - a.wheel) * Math.min(1, 10 * dt);
         a.roll = (a.roll + Math.min(0.45, move / ((this.meshes[a.type].geometry.userData.wheel as number) || 0.32))) % (Math.PI * 2);
         a.lean += (leanTo - a.lean) * Math.min(1, 5 * dt);
         // two vehicles never go into each other: whoever would make it worse stays where they are
