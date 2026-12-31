@@ -501,3 +501,27 @@ body.touch #tip { left: calc(12px + var(--l)); top: calc(124px + var(--t)); widt
 body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
 @media (orientation: landscape) { body.touch:has(#job.show) #phone-note { top: calc(150px + var(--t)); } }
 #tip > *, #start-next { zoom: var(--text, 1); }
+
+/* ---- an upright phone: turning it shows more of the city ---- */
+#rotate { display: none; }
+@media (orientation: portrait) {
+  body.touch #rotate { display: flex; align-items: center; gap: 9px; position: fixed; left: 50%; top: 62%; transform: translateX(-50%); z-index: 21; padding: 9px 16px; border-radius: 999px; background: rgba(16, 18, 22, 0.85); color: #f4f1ea; font: 600 14px/1.2 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+  /* once he is playing it goes away by itself, and comes back when the phone is turned upright again */
+  body.touch.playing #rotate { top: 53%; animation: rotate-hint 7s forwards; }
+  body.touch.talking #rotate, body.touch.phoning #rotate, body.touch:has(#touch .menu.open) #rotate { visibility: hidden; }
+}
+#rotate svg { width: 20px; height: 20px; fill: none; stroke: #04ecce; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes rotate-hint { 0%, 88% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+
+/* ---- nothing over the open menu on a phone, and nothing under it ---- */
+body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card, #tip, #banner), #touch:has(.menu.open) :is(.act, .pad, .view, .tilt, .phone) { visibility: hidden; }
+#touch .menu { background: rgba(16, 18, 22, 0.95); }
+@media (orientation: landscape) {
+  #touch .menu { max-height: calc(100dvh - 72px); }
+  @media (max-height: 460px) { #touch .menu button { padding: 11px 14px; } }
+  /* speed, fuel and condition beside the vehicle instead of on it */
+  body.touch #speed { left: calc(154px + var(--l)); bottom: calc(22px + var(--b)); transform: none; text-align: left; max-width: calc(50vw - 230px - var(--l)); min-width: 160px; }
+  body.touch #gauges { align-items: flex-start; }
+  body.touch #gauges b { min-width: 52px; }
+  body.touch #gauges i { width: 84px; }
+}
