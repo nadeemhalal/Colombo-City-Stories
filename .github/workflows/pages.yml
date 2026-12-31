@@ -1,4 +1,4 @@
-# Builds the game and publishes it on GitHub Pages after every push to main.
+# Checks the game, builds it and publishes it on GitHub Pages after every push to main.
 name: Publish
 on:
   push:
@@ -24,6 +24,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # a failed check stops here, and the live game stays as it was
+      - run: npm test
       - run: npm run build -- --base=/${{ github.event.repository.name }}/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

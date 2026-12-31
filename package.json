@@ -17,7 +17,8 @@
     "scenery": "tsx scripts/build-scenery.ts",
     "textures": "tsx scripts/build-textures.ts",
     "signs": "tsx scripts/build-signs.ts",
-    "posters": "tsx scripts/build-posters.ts"
+    "posters": "tsx scripts/build-posters.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "three": "^0.187.0"
@@ -28,9 +29,11 @@
     "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^26.6.6",
     "@types/three": "^0.187.0",
+    "happy-dom": "^21.0.4",
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   }
 }
