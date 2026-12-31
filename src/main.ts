@@ -126,6 +126,8 @@ import { Sound } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 const setLoading = (msg: string, done?: number) => {
+  // (gone already when a key was pressed before the first picture was ready)
+  if (!$('loading-msg')) return;
   $('loading-msg').textContent = msg;
   if (done !== undefined) $('loading-bar').style.transform = `scaleX(${done})`;
 };
