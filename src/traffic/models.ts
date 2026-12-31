@@ -715,7 +715,7 @@ export const VEHICLE_TYPES: VehicleType[] = [
     colors: [0xb3201e, 0x1f7a3a, 0x1b4f9c, 0xe0b400, 0x5a1a1a, 0x1c1c1c, 0x3c8fd6, 0x7a1f6b] },
   { name: 'car', label: 'car', geo: car, len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.09, mass: 1.25,
     colors: [0xf2f2f2, 0xb8bcc0, 0x1a1a1a, 0x5d6166, 0x8c1c1c, 0x1f3f75, 0xe8e2d0] },
-  { name: 'hatch', label: 'car', geo: hatch, len: 3.7, width: 1.5, maxSpeed: 12.5, weight: 0.07, mass: 0.85,
+  { name: 'hatch', label: 'hatchback', geo: hatch, len: 3.7, width: 1.5, maxSpeed: 12.5, weight: 0.07, mass: 0.85,
     colors: [0xf2f2f2, 0xb8bcc0, 0x8c1c1c, 0x2a5fa8, 0xd8c9a0, 0x1a1a1a, 0x3e7a52] },
   { name: 'suv', label: 'SUV', geo: suv, len: 4.9, width: 1.9, maxSpeed: 13, weight: 0.04, mass: 2.1,
     colors: [0xf2f2f2, 0x1a1a1a, 0x5d6166, 0xb8bcc0, 0x3a3226] },

@@ -99,7 +99,7 @@ import { BusJob, LINES } from './game/busJob';
 import { TrainJob } from './game/trainJob';
 import { RoadGraph } from './traffic/roadGraph';
 import { Traffic, HARD_HIT, STOREY, roofOf, trafficShare, type Agent, type Box, type Circle } from './traffic/traffic';
-import { TukTuk, Vehicle, isElectric } from './player/vehicle';
+import { getsIn, TukTuk, Vehicle, isElectric } from './player/vehicle';
 import { Boat, Fleet, prepareHarbour, SEA } from './player/boat';
 import { Aircraft, flownLike, type AircraftKind } from './player/aircraft';
 import { setCabinLight } from './player/airliners';
@@ -1676,7 +1676,7 @@ async function main() {
     if (interiors.inLift && !paused) for (let i = 0; i < interiors.inLift.stops.length; i++) if (input.wasPressed(`Digit${i + 1}`) || input.wasPressed(`Numpad${i + 1}`)) interiors.press(i);
     if (!paused && input.wasPressed('KeyV') && (free || rides.on) && !interiors.inside && !player.swimming && blackout <= 0) { if (menu.open) menu.close(); else rides.key(); }
     const ridePrompt = rides.on || free ? rides.prompt() : '';
-    const promptText = workout.task ? (workout.task === 'eat' ? '' : 'Stop') : cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Buy or steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : 'Get on'} the ${nearTuk.type.label}`
+    const promptText = workout.task ? (workout.task === 'eat' ? '' : 'Stop') : cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Buy or steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : getsIn(nearTuk.type)} the ${nearTuk.type.label}`
       : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearBay ? `Take the ${VEHICLE_TYPES[nearBay.type].label}` : nearCar ? `Take the ${carLabel}` : free && circuitRace.desk ? 'Enter a race' : trainStopped ? 'Get off the train' : riding ? 'Jump off' : driving && !stepOut() ? 'Jump out' : talkLabel || '';
     const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;

@@ -104,6 +104,9 @@ const RIDE: Record<string, RidePose> = {
 
 const geoCache = new Map<number, THREE.BufferGeometry>();
 
+/** people get in a car or a tuk-tuk, and on a bicycle or a bus */
+export const getsIn = (t: { len: number; twoWheel?: boolean }) => (t.twoWheel || t.len > 6 ? 'Get on' : 'Get in');
+
 /** A vehicle the player can get into. Parked ones sit still; the one being driven uses arcade physics. */
 export class Vehicle {
   group = new THREE.Group();
