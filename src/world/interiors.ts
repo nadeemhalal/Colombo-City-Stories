@@ -7,6 +7,8 @@ import type { Collision } from './collision';
 import { frame, px, pz, type Frame } from './towerKit';
 import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
+import { gone, next, urgent, type Spot } from './nearby';
+import { PHONE } from '../ui/device';
 import { dress, faithful, looks, MAYOR_OUTFITS, soloLook, type Look } from '../people/looks';
 import { TOWN_HALL } from './townHall';
 import { airportPlans } from './airportInside';
@@ -383,7 +385,7 @@ export class Interiors {
   private crowd: {
     bodies: { mesh: THREE.InstancedMesh; at: Record<'anim' | 'opt' | 'ca' | 'cb' | 'acc', THREE.InstancedBufferAttribute> }[];
     who: Guest[];
-    spots: THREE.InstancedMesh; look: Record<'opt' | 'ca' | 'cb' | 'acc', Float32Array>;
+    spots: THREE.InstancedMesh; /** how many there is room for */ room: number; look: Record<'opt' | 'ca' | 'cb' | 'acc', Float32Array>;
   } | null = null;
   private m4 = new THREE.Matrix4();
   private quat = new THREE.Quaternion();
@@ -405,19 +407,33 @@ export class Interiors {
   private rest: Plan[] = [];
   private lamps: { p: Plan; lights: Interior['lights'] } | null = null;
 
-  /** Only what is near `at` is built now. Call `more` until it says no for the others; whoever comes near one before that gets it at once. */
-  constructor(city: CityData, private collision: Collision, at: THREE.Vector3) {
+  /** on a phone: every one of them, there or not (null: they are all built and stay) */
+  private spots: (Spot & { p: Plan })[] | null = null;
+  /** the looks of the people in the ones that are gone, for when they are back */
+  private faces = new Map<string, Look[]>();
+  private from = { x: 0, z: 0 };
+  private stepT = 0;
+  private sampled = false;
+
+  /** Only what is near `at` is built now. Call `more` until it says no for the others; whoever comes near one before that gets it at once.
+   * few: only those near him are kept (phones) */
+  constructor(city: CityData, private collision: Collision, at: THREE.Vector3, few = PHONE) {
+    if (few) this.spots = [];
     this.group.name = 'interiors';
     for (const p of this.plans(city, collision)) {
       this.doorways.push({ name: p.name, x: p.f.ox - p.f.dx * 6, z: p.f.oz - p.f.dz * 6, facing: Math.atan2(p.f.dx, p.f.dz) });
+      this.note(p);
       if (Math.hypot(p.f.ox - at.x, p.f.oz - at.z) < NEAR) this.furnish(p); else this.rest.push(p);
     }
     this.people();
   }
 
+  private note(p: Plan) { this.spots?.push({ name: p.name, x: p.f.ox, z: p.f.oz, built: false, keep: p.name === HOME_NAME, p }); }
   private gather(p: Plan) {
     const first = new Interior(p.name, p.f, true);
     p.draw(first.kit());
+    const spot = this.spots?.find((s) => s.p === p);
+    if (spot && !spot.reach) { first.space.finish(); spot.reach = first.space.centre; }
     return (this.lamps = { p, lights: first.lights });
   }
   private furnish(p: Plan) {
@@ -430,21 +446,98 @@ export class Interiors {
     this.collision.spaces.push(b.space);
     this.group.add(b.group);
     this.list.push({ b, near: true });
+    const spot = this.spots?.find((s) => s.p === p);
+    if (spot) spot.built = true;
+  }
+
+  // ---- phones: only the ones near him
+  /** has whatever stands at (x, z) there before he is put down in it */
+  ensure(x: number, z: number) { if (this.spots) this.build(urgent(this.spots, [{ x, z }])); }
+  private build(l: { p: Plan }[]) {
+    if (!l.length) return;
+    this.rest = this.rest.filter((q) => !l.some((s) => s.p === q));
+    for (const s of l) this.furnish(s.p);
+    this.people();
+  }
+  private drop(s: Spot & { p: Plan }) {
+    s.built = false;
+    const l = this.crowd?.who.filter((w) => w.b.space.name === s.name && w.b.space.f === s.p.f);
+    if (l?.length) this.faces.set(s.name, l.map((w) => w.look));
+    this.let(s.name);
+    this.rest.push(s.p);
+    this.people();
+  }
+  /** one small step at a time, so that nothing is felt of it */
+  private keepNear(dt: number, p: THREE.Vector3, c: THREE.Vector3, indoors: boolean) {
+    const list = this.spots!, at = [p, c], moved = Math.hypot(p.x - this.from.x, p.z - this.from.z);
+    this.from.x = p.x; this.from.z = p.z;
+    // (in the air, say; a jump across the city isn't speed)
+    const fast = moved < 60 && moved / Math.max(dt, 1e-3) > 45;
+    if (!fast) this.build(urgent(list, at));
+    if ((this.stepT -= dt) > 0) return;
+    this.stepT = 0.15;
+    if (this.warm >= 0) return;
+    const old = gone(list, at, indoors || !!this.crowd?.who.some((w) => w.hold));
+    if (old) return this.drop(old);
+    const n = next(list, at, fast);
+    if (!n) return;
+    if (this.lamps?.p !== n.p) { this.gather(n.p); return; }
+    this.build([n]);
+    // drawn once while it is still out of sight
+    this.warm = this.list.length - 1;
+  }
+  /** one of each kind of surface, never shown: it has their shaders worked out before the first of them is needed, and keeps them */
+  private sample() {
+    const b = new Interior('sample', this.spots![0].p.f), k = b.kit();
+    b.known = true;
+    k.entrance('A', 3, 3, 1, F0); k.sub(0, 8).lift([{ y: F0, name: 'A' }, { y: 5, name: 'B' }], {}); k.sub(6, 8).lift([{ y: F0, name: 'A' }, { y: 5, name: 'B' }], { glass: true }); k.sub(-6, 8).escalator(F0, 5, true);
+    k.pane(-1, 1, F0, 3, 4, 0); k.text('A', 0, 1, 1, 2, 1, '#ffffff');
+    b.build();
+    b.group.visible = false;
+    this.group.add(b.group);
+  }
+  private moreNear(): boolean {
+    const home = this.spots!.find((s) => s.keep && !s.built);
+    if (home) { if (this.lamps?.p !== home.p) this.gather(home.p); else this.build([home]); return true; }
+    // how far the others reach
+    const s = this.spots!.find((q) => !q.reach);
+    if (s) { this.gather(s.p); return true; }
+    if (!this.sampled) { this.sampled = true; this.sample(); }
+    return false;
   }
   /** one that can be walked into from now on, and one that can't any more */
   add(p: Plan) {
     this.doorways.push({ name: p.name, x: p.f.ox - p.f.dx * 6, z: p.f.oz - p.f.dz * 6, facing: Math.atan2(p.f.dx, p.f.dz) });
     this.rest.push(p);
+    this.note(p);
   }
   remove(name: string) {
+    if (this.spots) this.spots = this.spots.filter((s) => s.name !== name);
+    this.faces.delete(name);
     this.rest = this.rest.filter((p) => p.name !== name);
     if (this.lamps?.p.name === name) this.lamps = null;
     const i = this.doorways.findIndex((d) => d.name === name); if (i >= 0) this.doorways.splice(i, 1);
+    this.let(name);
+  }
+  private let(name: string) {
     this.collision.spaces = this.collision.spaces.filter((s) => s.name !== name);
-    this.list = this.list.filter(({ b }) => { if (b.space.name !== name) return true; this.group.remove(b.group); b.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); return false; });
+    this.list = this.list.filter(({ b }) => {
+      if (b.space.name !== name) return true;
+      this.group.remove(b.group);
+      // (the materials aren't told: their shaders would go with the last of them)
+      b.group.traverse((o) => {
+        const m = o as THREE.InstancedMesh;
+        if (!m.isMesh) return;
+        m.geometry.dispose();
+        if (m.isInstancedMesh) m.dispose();
+        for (const q of [m.material].flat() as THREE.MeshBasicMaterial[]) { q.map?.dispose(); const i = indoor.mats.indexOf(q); if (i >= 0) indoor.mats.splice(i, 1); }
+      });
+      return false;
+    });
   }
   /** a little more of the rest: true while there is any left */
   more(): boolean {
+    if (this.spots) return this.moreNear();
     const p = this.rest[0];
     if (!p) return false;
     if (this.lamps?.p !== p) { this.gather(p); return true; }
@@ -537,14 +630,14 @@ export class Interiors {
   /** everyone indoors: guests, staff and shoppers, drawn as one mesh */
   private people() {
     const all = this.list.flatMap(({ b }) => b.people.map((p) => ({ p, b })));
-    if (!all.length) return;
-    // (built once more when there are more of them: whoever was there already keeps their number)
-    const old = this.crowd;
-    if (old) for (const m of [...old.bodies.map((q) => q.mesh), old.spots]) { this.group.remove(m); m.geometry.dispose(); m.dispose(); }
+    if (!all.length) { if (this.crowd) this.crowd.who = []; return; }
+    // (built once more when there are more of them: whoever was there already stays as they are)
+    const old = this.crowd, was = new Map(old?.who.map((w) => [w.p, w]));
+    const clear = () => { if (old) for (const m of [...old.bodies.map((q) => q.mesh), old.spots]) { this.group.remove(m); m.geometry.dispose(); m.dispose(); } };
     let s = 7;
     const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     const KINDS = [() => looks.officeMan(rand), () => looks.officeWoman(rand), () => looks.sareeLady(rand), () => looks.casualMan(rand), () => looks.dressLady(rand), () => looks.tourist(rand, rand() < 0.5), () => soloLook(rand)];
-    const pal = new Float32Array(256 * 4), idx = new Map<number, number>(), c = new THREE.Color();
+    const palTex = this.palette, pal = palTex.image.data as Float32Array, idx = new Map<number, number>(), c = new THREE.Color();
     const ci = (h: number) => { let i = idx.get(h); if (i === undefined) { i = idx.size % 256; idx.set(h, i); c.setHex(h); pal.set([c.r, c.g, c.b, 1], i * 4); } return i; };
     const worn = { lower: new Set<number>(), top: new Set<number>(), hair: new Set<number>(), head: new Set<number>(), acc: 0 };
     const N = all.length, opt = new Float32Array(N * 4), ca = new Float32Array(N * 4), cb = new Float32Array(N * 4), acc = new Float32Array(N);
@@ -554,21 +647,27 @@ export class Interiors {
     const put = (i: number, l: Look) => { opt.set([l.lower, l.top, l.hair, l.head], i * 4); ca.set([ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC)], i * 4); cb.set([ci(l.accent), ci(l.shoe), l.fem, l.stoop], i * 4); acc[i] = l.acc; };
     for (const { look: l } of MAYOR_OUTFITS) { ci(l.topC); ci(l.lowerC); }
     for (const c of [AMMA.skin, AMMA.topC, AMMA.lowerC, AMMA.hairC, AMMA.accent, AMMA.shoe, GRACE.skin, GRACE.topC, GRACE.lowerC, GRACE.hairC, GRACE.accent, GRACE.shoe]) ci(c);
+    const nth = new Map<Interior, number>();
     const who = all.map(({ p, b }, i) => {
-      const l = p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : p.who === 'grace' ? GRACE : p.who && STAFF[p.who] ? STAFF[p.who][i % 2] : closet[(i * 5 + 3) % closet.length];
+      const j = nth.get(b) ?? 0; nth.set(b, j + 1);
+      const l = was.get(p)?.look ?? this.faces.get(b.space.name)?.[j] ?? (p.who === 'mayor' ? MAYOR_OUTFITS[0].look : p.who === 'amma' ? AMMA : p.who === 'grace' ? GRACE : p.who && STAFF[p.who] ? STAFF[p.who][i % 2] : closet[(i * 5 + 3) % closet.length]);
       put(i, l);
       worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc;
-      return old?.who[i] ?? { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
+      return was.get(p) ?? { p, b, ph: i * 1.7, k: l.height / 1.73, look: l, hold: false, lag: 0, h: p.turn };
     });
     // (staff wear what goes with the job)
-    const palTex = new THREE.DataTexture(pal, 256, 1, THREE.RGBAFormat, THREE.FloatType);
     palTex.needsUpdate = true;
-    const mat = addIndoorLight(personMaterial(palTex), indoor.always);
+    const mat = (this.skin ??= addIndoorLight(personMaterial(palTex), indoor.always));
     this.wear = (n) => { this.worn = n; const i = all.findIndex(({ p }) => p.who === 'mayor'); if (i >= 0 && MAYOR_OUTFITS[n]) put(i, MAYOR_OUTFITS[n].look); };
+    // on a phone people come and go with the buildings: bodies that everybody fits, with places to spare
+    const room = this.spots ? Math.max(120, Math.ceil(N * 1.4)) : N;
+    if (this.spots) for (const l of [...closet, ...Object.values(STAFF).flat(), ...MAYOR_OUTFITS.map((o) => o.look), AMMA, GRACE]) { worn.lower.add(l.lower); worn.top.add(l.top); worn.hair.add(l.hair); worn.head.add(l.head); worn.acc |= l.acc; }
+    if (old && this.spots && old.room >= N) { this.crowd = { ...old, who, look: { opt, ca, cb, acc } }; this.wear(this.worn); return; }
+    clear();
     // two bodies, a good one for whoever is close and a light one for the rest, and the best one for the mayor, or for Amma and Grace (two at most are ever in sight); only people who can be seen are in them
     const M = MAYOR_OUTFITS[0].look, hers = { lower: new Set<number>([M.lower, AMMA.lower, GRACE.lower]), top: new Set<number>([M.top, AMMA.top, GRACE.top]), hair: new Set<number>([M.hair, AMMA.hair, GRACE.hair]), head: new Set<number>([M.head, AMMA.head, GRACE.head]), acc: M.acc | AMMA.acc | GRACE.acc };
     const bodies = [1, 2, 0].map((level) => {
-      const N = level ? all.length : 2;
+      const N = level ? room : 2;
       const geo = personGeometry(false, Math.min(level, DETAIL_LEVELS - 1), level ? worn : hers), dyn = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
       const at = { anim: dyn(4), opt: dyn(4), ca: dyn(4), cb: dyn(4), acc: dyn(1) };
       geo.setAttribute('aAnim', at.anim); geo.setAttribute('aOpt', at.opt); geo.setAttribute('aColA', at.ca); geo.setAttribute('aColB', at.cb); geo.setAttribute('aAcc', at.acc);
@@ -582,9 +681,9 @@ export class Interiors {
     const g2 = cv.getContext('2d')!, gr = g2.createRadialGradient(32, 32, 2, 32, 32, 32);
     gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
-    const spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }), N + 1);
+    const spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }), room + 1);
     spots.frustumCulled = false; spots.renderOrder = 1;
-    this.crowd = { bodies, who, spots, look: { opt, ca, cb, acc } };
+    this.crowd = { bodies, who, spots, room, look: { opt, ca, cb, acc } };
     this.wear(this.worn);
     this.group.add(spots);
   }
@@ -629,6 +728,8 @@ export class Interiors {
   }
   guest(i: number) { const w = this.crowd!.who[i], q = this.where(w); return { x: q.x, z: q.z, kind: w.look.kind, fem: w.look.fem > 0, who: leads(w) ? (w.p.who as 'mayor' | 'amma' | 'grace') : undefined }; }
   private worn = 0;
+  private palette = new THREE.DataTexture(new Float32Array(256 * 4), 256, 1, THREE.RGBAFormat, THREE.FloatType);
+  private skin: THREE.MeshStandardMaterial | null = null;
   /** change the mayor's saree */
   wear: (n: number) => void = (n) => { this.worn = n; };
   /** Amma on her feet, walking between the kitchen and the front room, or resting in her bed; undefined before the house is there */
@@ -683,10 +784,12 @@ export class Interiors {
       this.warm = turn < this.list.length ? turn + 1 : -1;
     }
     indoor.expose(this.exposure);
+    const indoors = !!this.inside;
     this.inLift = null; this.atLift = null; this.inside = null;
     const p = player.pos, c = camera.position;
     // here before its turn came
-    const early = this.rest.filter((q) => Math.min(Math.hypot(q.f.ox - c.x, q.f.oz - c.z), Math.hypot(q.f.ox - p.x, q.f.oz - p.z)) < NEAR);
+    if (this.spots) this.keepNear(dt, p, c, indoors);
+    const early = this.spots ? [] : this.rest.filter((q) => Math.min(Math.hypot(q.f.ox - c.x, q.f.oz - c.z), Math.hypot(q.f.ox - p.x, q.f.oz - p.z)) < NEAR);
     if (early.length) { this.rest = this.rest.filter((q) => !early.includes(q)); for (const q of early) this.furnish(q); this.people(); }
     for (const it of this.list) {
       const { b } = it, m = b.space.centre;

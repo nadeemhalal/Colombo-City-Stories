@@ -353,6 +353,8 @@ async function main() {
   await nextFrame();
   const interiors = new Interiors(city, collision, startPos);
   scene.add(interiors.group);
+  // (a phone has only the insides near him: the one he is put down in must be there first)
+  if (PHONE) { const put = player.teleport.bind(player); player.teleport = (x, z, y) => { interiors.ensure(x, z); put(x, z, y); }; }
   // (a pause after each big piece lets the browser clear away what it was made from)
   await nextFrame();
   const trains = new Trains(city);
