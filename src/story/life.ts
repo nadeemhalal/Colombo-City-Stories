@@ -122,6 +122,6 @@ export class Life {
 
 /** back to the first morning. Landmarks, photos, outfit and Colombo's stories stay. */
 export function startOver() {
-  for (const k of ['rupees', 'life', 'phone', 'story', 'fishPermit', 'fishOwed', 'catch', 'place', 'episode', 'guide', 'body', 'love']) try { localStorage.removeItem(`seeColombo.${k}`); } catch { /* storage blocked */ }
+  for (const k of ['rupees', 'life', 'phone', 'story', 'fishPermit', 'fishOwed', 'catch', 'place', 'episode', 'guide', 'worth', 'body', 'love']) try { localStorage.removeItem(`seeColombo.${k}`); } catch { /* storage blocked */ }
   location.reload();
 }

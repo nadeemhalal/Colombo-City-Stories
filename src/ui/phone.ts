@@ -346,7 +346,7 @@ export class Phone {
       case 'estate': {
         const e = this.estate();
         if (!e) return [];
-        return [head('Net worth'), el('div', 'worth', e.total), ...e.parts.map(([a, b]) => el('div', 'part', '', el('span', '', a), el('b', '', b))), el('p', 'mid', e.day),
+        return [head(e.total ? 'Net worth' : 'What you have'), ...(e.total ? [el('div', 'worth', e.total)] : []), ...e.parts.map(([a, b]) => el('div', 'part', '', el('span', '', a), el('b', '', b))), el('p', 'mid', e.day),
           ...e.groups.flatMap((g) => [head(g.title), ...(g.rows.length ? [] : [el('p', 'mid', g.none)]), ...g.rows.map((r) => el('div', 'ep', '', el('b', '', r.name), el('p', '', r.note), ...(r.about ? [el('small', '', r.about)] : []),
             ...(r.does.length ? [el('div', 'sums', '', ...r.does.map(([text, go]) => this.button('go alt', text, () => { go(); if (text === 'Show the way') this.close(); else this.draw(); })))] : [])))])];
       }

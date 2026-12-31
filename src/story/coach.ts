@@ -43,7 +43,7 @@ const NEWS: Tip[] = [
   { id: 'train', title: 'New job: train driver', keys: 'Press K. Board the front car when the train stops.', touch: 'Tap ☰, then Jobs. Board the front car when the train stops.', opens: ['train'], when: (s, c) => s.earned > 6000 || c.free > 720 },
   { id: 'race', title: 'The race track', keys: 'Look for the chequered flag on the map, in Port City.', touch: 'Look for the chequered flag on the map, in Port City.', opens: ['race'], when: (s, c) => s.earned > 8000 || c.free > 960 },
   { id: 'fly', title: 'The sky and the sea', keys: 'Helicopters, planes and boats are on the map too. Walk up to one and press Enter.', touch: 'Helicopters, planes and boats are on the map too. Walk up to one and tap the yellow button.', opens: ['fly', 'more'], when: (s, c) => s.earned > 10000 || c.free > 1200 },
-  { id: 'estate', title: 'Land and houses', keys: 'Open Property on your phone to see what is for sale. What you own is your net worth.', touch: 'Open Property on your phone to see what is for sale. What you own is your net worth.', when: (s, c) => s.earned > 12000 || c.free > 1500 },
+  { id: 'estate', title: 'Land and houses', keys: 'Open Property on your phone to see what is for sale. What you buy is yours to keep, live in or let.', touch: 'Open Property on your phone to see what is for sale. What you buy is yours to keep, live in or let.', when: (s, c) => s.earned > 12000 || c.free > 1500 },
 ];
 /** said the first time it matters */
 const FIRSTS: Tip[] = [
@@ -56,6 +56,10 @@ const FIRSTS: Tip[] = [
   { id: 'fuel', title: 'Running low', keys: 'Press B and you will be led to the nearest pump.', touch: 'Tap Fuel and you will be led to the nearest pump.', opens: ['garage'], when: (s) => !!s.driving && s.fuel < 0.35 },
   { id: 'dents', title: 'It is badly damaged', keys: 'Press B at a filling station to have it repaired.', touch: 'Tap Fuel at a filling station to have it repaired.', opens: ['garage'], when: (s) => !!s.driving && s.condition < 0.5 },
 ];
+
+/** at the end of Episode 1 the number of all he owns comes on the screen */
+const WORTH: Tip = { id: 'worth', title: 'Your net worth', keys: 'The new number at the top right is everything you own: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', touch: 'Everything you own, added together: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', when: () => true };
+const WORTH_KEY = 'seeColombo.worth';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -73,6 +77,11 @@ export class Coach {
   private payT = 0;
   private gap = 0;
   private up: { t: number } | null = null;
+  /** seconds until the net worth is shown to him, once Episode 1 is over */
+  private worthT = read(WORTH_KEY) === 'soon' ? 6 : -1;
+  /** the net worth has still to be introduced */
+  get worthWaits() { return this.worthT >= 0; }
+  introduceWorth() { this.worthT = 11; store(WORTH_KEY, 'soon'); }
   private saveT = 0;
   private bob = 0;
   /** what the panel says now */
@@ -176,6 +185,7 @@ export class Coach {
   private tip(t: Tip, s: Scene) {
     this.seen.push(t.id);
     this.unlock(...(t.opens ?? []));
+    $('tip').dataset.tip = t.id;
     $('tip-title').textContent = t.title;
     $('tip-text').textContent = s.touch ? t.touch : t.keys;
     this.up = { t: 11 };
@@ -184,8 +194,9 @@ export class Coach {
 
   /** once a frame while he plays. What it returns goes in the panel at the top */
   update(s: Scene): [string, string] | null {
-    if (!this.began) return null;
     const { dt } = s;
+    if (this.worthWaits && s.quiet && !s.episode && !this.up && (this.worthT -= dt) < 0) { store(WORTH_KEY, 'shown'); this.tip(WORTH, s); }
+    if (!this.began) { this.card(s); return null; }
     this.bob += dt;
     if (isFinite(this.lastX)) this.moved += Math.min(1, Math.hypot(s.x - this.lastX, s.z - this.lastZ));
     this.lastX = s.x; this.lastZ = s.z;
@@ -195,13 +206,12 @@ export class Coach {
     if (!words) this.group.visible = false;
 
     // the card: it waits while something else has the screen
-    if (this.up && s.quiet && (this.up.t -= dt) <= 0) { this.up = null; this.gap = 35; }
-    $('tip').classList.toggle('show', !!this.up && s.quiet);
+    this.card(s);
     if (!this.early) {
       this.free += dt;
       if (this.gap > 0) this.gap -= dt;
     }
-    if (!this.up && s.quiet) {
+    if (!this.up && s.quiet && !this.worthWaits) {
       const first = FIRSTS.find((t) => !this.seen.includes(t.id) && t.when(s, this));
       if (first) this.tip(first, s);
       else if (!this.early && !s.episode && this.gap <= 0 && !s.fare && s.speed < 3 && !s.flying && !s.sailing) {
@@ -210,6 +220,11 @@ export class Coach {
       }
     }
     return words;
+  }
+
+  private card(s: Scene) {
+    if (this.up && s.quiet && (this.up.t -= s.dt) <= 0) { this.up = null; this.gap = 35; }
+    $('tip').classList.toggle('show', !!this.up && s.quiet);
   }
 
   private lesson(s: Scene): [string, string] | null {
