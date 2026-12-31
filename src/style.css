@@ -42,7 +42,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
   background: rgba(8, 10, 14, 0.45);
 }
 #start.show { display: flex; }
-#start .panel { box-sizing: border-box; overflow-x: hidden; width: min(440px, calc(100% - 32px)); max-height: 100dvh; overflow-y: auto; touch-action: pan-y; background: var(--panel); padding: 28px 34px; border-radius: 14px; text-align: center; backdrop-filter: blur(6px); }
+#start .panel { box-sizing: border-box; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.35) transparent; width: min(440px, calc(100% - 32px)); max-height: 100dvh; overflow-y: auto; touch-action: pan-y; background: var(--panel); padding: 28px 34px; border-radius: 14px; text-align: center; backdrop-filter: blur(6px); }
 #start .panel.wide { width: min(940px, calc(100% - 32px)); }
 #start .page { display: grid; gap: 10px; }
 #start .page[hidden], #skip-guide[hidden] { display: none; }
