@@ -23,12 +23,13 @@ export interface RaceHost {
 }
 
 interface Class { id: string; name: string; entry: number; prizes: number[]; laps: number; rivals: string[]; /** lent to those who come without */ loan?: string; /** sideways hold and braking the others use, in m/s² */ hold: number; brake: number }
-const CLASSES: Record<string, Class> = {
-  super: { id: 'super', name: 'Supercar race', entry: 1000, prizes: [10000, 5000, 2500], laps: 2, rivals: ['ferrari', 'lamborghini', 'porsche', 'mclaren', 'gtr', 'audi', 'mercedes'], loan: 'porsche', hold: 17, brake: 11 },
-  f1: { id: 'f1', name: 'F1 race', entry: 2000, prizes: [20000, 10000, 5000], laps: 3, rivals: ['f1'], loan: 'f1', hold: 30, brake: 20 },
-  bike: { id: 'bike', name: 'Motorbike race', entry: 300, prizes: [3000, 1500, 700], laps: 2, rivals: ['moto'], loan: 'moto', hold: 11, brake: 8 },
-  street: { id: 'street', name: 'Street car race', entry: 300, prizes: [3000, 1500, 700], laps: 2, rivals: ['car', 'hatch', 'suv'], loan: 'car', hold: 10.5, brake: 8 },
-  tuk: { id: 'tuk', name: 'Tuk-tuk race', entry: 200, prizes: [2000, 1000, 500], laps: 1, rivals: ['tuktuk'], loan: 'tuktuk', hold: 8, brake: 7 },
+/** a win is worth about twice as much of his time as taxi fares, and the entry is lost by whoever comes in behind the first three */
+export const CLASSES: Record<string, Class> = {
+  super: { id: 'super', name: 'Supercar race', entry: 600, prizes: [2000, 1200, 700], laps: 2, rivals: ['ferrari', 'lamborghini', 'porsche', 'mclaren', 'gtr', 'audi', 'mercedes'], loan: 'porsche', hold: 17, brake: 11 },
+  f1: { id: 'f1', name: 'F1 race', entry: 1000, prizes: [3000, 1800, 1100], laps: 3, rivals: ['f1'], loan: 'f1', hold: 30, brake: 20 },
+  bike: { id: 'bike', name: 'Motorbike race', entry: 300, prizes: [1200, 700, 400], laps: 2, rivals: ['moto'], loan: 'moto', hold: 11, brake: 8 },
+  street: { id: 'street', name: 'Street car race', entry: 300, prizes: [1200, 700, 400], laps: 2, rivals: ['car', 'hatch', 'suv'], loan: 'car', hold: 10.5, brake: 8 },
+  tuk: { id: 'tuk', name: 'Tuk-tuk race', entry: 200, prizes: [1000, 600, 300], laps: 1, rivals: ['tuktuk'], loan: 'tuktuk', hold: 8, brake: 7 },
 };
 /** which race a vehicle belongs in; none for buses and bicycles */
 const classOf = (v: Vehicle): Class | null => {

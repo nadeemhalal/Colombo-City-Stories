@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Menu, Wallet, worthOf } from '../src/game/wallet';
 import { fareFor, Taxi } from '../src/game/taxi';
-import { Race, type RaceHost } from '../src/game/race';
+import { CLASSES, Race, type RaceHost } from '../src/game/race';
 import { Life } from '../src/story/life';
 import { GAP, TRACK, type Circuit } from '../src/world/circuit';
 import { typeIndex } from '../src/traffic/models';
@@ -106,9 +106,9 @@ describe('races', () => {
     await vi.waitFor(() => expect(q.r.rivals.length).toBe(5));
     expect(drive(q, 60)).toBe(true);
     expect(q.won).toHaveBeenCalledExactlyOnceWith(1);
-    expect(q.w.money).toBe(3200);
+    expect(q.w.money).toBe(1400);
     for (let i = 0; i < 100; i++) q.r.update(0.1);
-    expect(q.w.money).toBe(3200);
+    expect(q.w.money).toBe(1400);
   });
 
   it('pays nothing for coming last', async () => {
@@ -117,6 +117,14 @@ describe('races', () => {
     expect(drive(q, 8)).toBe(true);
     expect(q.won).toHaveBeenCalledExactlyOnceWith(6);
     expect(q.w.money).toBe(200);
+  });
+
+  it('are worth more than a fare to the winner, but not a fortune', () => {
+    for (const c of Object.values(CLASSES)) {
+      const [first, second, third] = c.prizes;
+      expect(first > second && second > third && third > c.entry, c.name).toBe(true);
+      expect(first - c.entry, c.name).toBeGreaterThan(fareFor(1500)); expect(first - c.entry, c.name).toBeLessThanOrEqual(2000);
+    }
   });
 
   it('lets him practise for nothing, and pays nothing', async () => {
