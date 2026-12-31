@@ -116,9 +116,9 @@ export class Beacon {
   update(px: number, pz: number) { const k = this.r * Math.max(1, Math.hypot(this.x - px, this.z - pz) / 220); this.mesh.scale.set(k, 1, k); }
 }
 
-/** what a vehicle would fetch, in rupees */
+/** what a vehicle would fetch, in rupees: scaled down to what he can earn here, like the prices of land and houses */
 const WORTH: Record<string, number> = {
-  bicycle: 25_000, escooter: 90_000, moto: 450_000, tuktuk: 1_200_000, hatch: 4_500_000, car: 7_500_000, van: 9_000_000, suv: 18_000_000, bus: 12_000_000, metrobus: 30_000_000,
-  mercedes: 95_000_000, audi: 90_000_000, porsche: 110_000_000, gtr: 85_000_000, ferrari: 190_000_000, lamborghini: 180_000_000, mclaren: 175_000_000, rolls: 220_000_000, bugatti: 1_100_000_000, f1: 2_400_000_000,
+  bicycle: 600, escooter: 2_500, moto: 9_000, tuktuk: 24_000, hatch: 90_000, car: 150_000, van: 180_000, suv: 360_000, bus: 240_000, metrobus: 600_000,
+  mercedes: 1_900_000, audi: 1_800_000, porsche: 2_200_000, gtr: 1_700_000, ferrari: 3_800_000, lamborghini: 3_600_000, mclaren: 3_500_000, rolls: 4_400_000, bugatti: 22_000_000, f1: 48_000_000,
 };
 export const worthOf = (name: string) => WORTH[name] ?? 0;

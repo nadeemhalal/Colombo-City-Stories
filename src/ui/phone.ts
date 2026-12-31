@@ -5,13 +5,15 @@ import { CONTACTS, contact, FEED, SMALL_TALK, TIKTOKS, type Contact } from '../s
 // Midan's smartphone: calls, messages, a camera with a gallery, and made-up Facebook and TikTok feeds.
 // Nothing leaves the game: the posts, the people and the likes are all invented.
 
-type App = 'home' | 'dial' | 'contacts' | 'contact' | 'messages' | 'thread' | 'camera' | 'gallery' | 'photo' | 'facebook' | 'tiktok' | 'story' | 'call';
+type App = 'home' | 'dial' | 'contacts' | 'contact' | 'messages' | 'thread' | 'camera' | 'gallery' | 'photo' | 'facebook' | 'tiktok' | 'story' | 'estate' | 'call';
 interface Msg { me?: boolean; text?: string; photo?: number; t: number }
 interface Photo { id: number; src: string; where: string; t: number }
 interface Post { photo: number; text: string; likes: number; to: 'facebook' | 'tiktok' }
 interface Saved { threads: Record<string, Msg[]>; unread: Record<string, number>; posts: Post[]; liked: string[]; recent: { id: string; in?: boolean; missed?: boolean; t: number }[] }
 export interface Need { title: string; about: string; done: string; cost: number; paid: number; pay(sum: number): void }
 export interface Episode { title: string; about: string; state: 'play' | 'on' | 'done' | 'soon'; start?: () => void; stop?: () => void }
+/** what he owns and what he could buy, for the app */
+export interface EstateView { total: string; day: string; parts: [string, string][]; groups: { title: string; none: string; rows: { name: string; note: string; about?: string; does: [string, () => void][] }[] }[] }
 interface Call { who: Contact; state: 'in' | 'out' | 'on' | 'over'; t: number; line: Line | null; begin: () => Line | null; missed?: () => void; nobody?: boolean }
 
 const KEY = 'seeColombo.phone', PHOTOS = 'seeColombo.photos', KEEP = 10;
@@ -21,7 +23,7 @@ const time = (m: number) => { const t = Math.floor(((m % 1440) + 1440) % 1440); 
 const many = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}K`);
 const APPS: [App, string, string, string][] = [
   ['dial', '📞', 'Phone', '#2fae5a'], ['messages', '💬', 'Messages', '#2b8ae6'], ['contacts', '👤', 'Contacts', '#8a7a68'], ['camera', '📷', 'Camera', '#50555e'],
-  ['gallery', '🖼️', 'Photos', '#c9553d'], ['facebook', '👥', 'Facebook', '#1877f2'], ['tiktok', '🎵', 'TikTok', '#101014'], ['story', '🎬', 'Story', '#a3701a'],
+  ['gallery', '🖼️', 'Photos', '#c9553d'], ['facebook', '👥', 'Facebook', '#1877f2'], ['tiktok', '🎵', 'TikTok', '#101014'], ['estate', '🏠', 'Property', '#0b8f5a'], ['story', '🎬', 'Story', '#a3701a'],
 ];
 
 export class Phone {
@@ -41,6 +43,7 @@ export class Phone {
   wants: { to: string; label: string; sent: (photo: number) => void } | null = null;
   needs: () => Need[] = () => [];
   funds: () => number = () => 0;
+  estate: () => EstateView | null = () => null;
   goHome: () => void = () => {};
   startOver: () => void = () => {};
   private sure = false;
@@ -339,6 +342,13 @@ export class Phone {
         const list = this.clips(), c = list[Math.min(this.tik, list.length - 1)];
         const art = c.photo ? [this.pic(c.photo)] : ['bg', 'fg'].map((k) => { const i = el('img', k) as HTMLImageElement; i.src = `${import.meta.env.BASE_URL}loading/${c.art}-${k}.webp`; i.alt = ''; return i; });
         return [el('div', 'clip', '', ...art), el('div', 'words', '', el('b', '', c.by), el('p', '', c.text)), el('div', 'side', '', this.like(c.id, c.likes), this.button('', '▲', () => this.swipe(-1)), this.button('', '▼', () => this.swipe(1)))];
+      }
+      case 'estate': {
+        const e = this.estate();
+        if (!e) return [];
+        return [head('Net worth'), el('div', 'worth', e.total), ...e.parts.map(([a, b]) => el('div', 'part', '', el('span', '', a), el('b', '', b))), el('p', 'mid', e.day),
+          ...e.groups.flatMap((g) => [head(g.title), ...(g.rows.length ? [] : [el('p', 'mid', g.none)]), ...g.rows.map((r) => el('div', 'ep', '', el('b', '', r.name), el('p', '', r.note), ...(r.about ? [el('small', '', r.about)] : []),
+            ...(r.does.length ? [el('div', 'sums', '', ...r.does.map(([text, go]) => this.button('go alt', text, () => { go(); if (text === 'Show the way') this.close(); else this.draw(); })))] : [])))])];
       }
       case 'story': return [head('Midan Dias'), el('p', 'next', '', el('b', '', 'Next: '), document.createTextNode(this.next())), el('p', '', 'Deported, beaten and robbed. He landed with Rs 500. His mother needs an operation, and his wife is waiting in the US.'),
         ...this.needs().map((n) => {

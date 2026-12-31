@@ -114,6 +114,8 @@ export class Vehicle {
   readonly h: Handling;
   /** taken from traffic (rather than one of the hand-placed tuk-tuks) */
   taken = false;
+  /** his own, bought or kept in his garage (see estate.ts); papers: it can be sold again */
+  mine = false; papers = false;
   /** on display in a showroom (see showrooms.ts) */
   shown = false;
   /** lent for a race (see race.ts) */

@@ -17,6 +17,8 @@ export class Minimap {
   /** a line to follow: x, z pairs */
   route: number[] | null = null;
   shops: { x: number; z: number; kind: string }[] = [];
+  /** what he owns, and what is for sale */
+  estate: { x: number; z: number; kind: string }[] = [];
 
   /** the label up for each street: one at a time, and the same one for as long as it is in view */
   private bounds: CityData['bounds'];
@@ -70,6 +72,7 @@ export class Minimap {
       if (been) { ctx.beginPath(); ctx.arc(6, -6, 3, 0, Math.PI * 2); ctx.fillStyle = '#23a455'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = '#fff'; ctx.stroke(); }
       ctx.restore();
     };
+    for (const q of this.estate) sign(q.x, q.z, q.kind as MapKind);
     for (const q of this.shops) {
       sign(q.x, q.z, q.kind as MapKind);
     }

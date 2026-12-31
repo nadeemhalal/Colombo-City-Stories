@@ -525,3 +525,8 @@ body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card
   body.touch #gauges b { min-width: 52px; }
   body.touch #gauges i { width: 84px; }
 }
+
+/* ---- the property app ---- */
+#phone .worth { font-size: 27px; font-weight: 800; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+#phone .part { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 14px; font-variant-numeric: tabular-nums; }
+#phone .estate .ep b { display: block; }

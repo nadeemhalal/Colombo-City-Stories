@@ -22,6 +22,8 @@ export class BigMap {
   private bounds: CityData['bounds'];
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private player = { x: 0, z: 0, facing: 0 };
+  /** what he owns, and what is for sale */
+  estate: MapPlace[] = [];
   onTravel: (x: number, z: number) => void = () => {};
   /** the player's own marker, and what to do when they set or remove it */
   pin: { x: number; z: number; name: string } | null = null;
@@ -214,7 +216,7 @@ export class BigMap {
     }
 
     this.all ??= mapPlaces(this.city, this.shops, this.stands, this.pads).sort((a, b) => a.rank - b.rank);
-    this.key(new Set(['boat' as MapKind, ...this.all.map((p) => p.kind)]));
+    this.key(new Set<MapKind>(['boat', 'estate', 'sale', ...this.all.map((p) => p.kind)]));
     // nothing on top of anything else. Worked out for the whole city, not just what is on the screen, so that
     // nothing comes and goes while the map is dragged
     const taken: number[][] = [];
@@ -246,6 +248,7 @@ export class BigMap {
     }
 
     for (const p of this.all) if (p.rank > 0 && p !== this.card && (p.rank < 5 || this.scale > 0.22)) put(p);
+    for (const p of this.estate) if ((p.rank < 5 || this.scale > 0.22) && p.name !== this.card?.name) put(p);
     this.sea ??= this.boats.map((b) => ({ x: 0, z: 0, name: b.spec ? b.spec.label[0].toUpperCase() + b.spec.label.slice(1) : 'Boat', kind: 'boat', rank: 4 }));
     this.sea.forEach((p, i) => { p.x = this.boats[i].pos.x; p.z = this.boats[i].pos.z; if (p !== this.card) put(p); });
     for (const { p, x, y } of this.seen) {

@@ -429,6 +429,18 @@ export class Interiors {
     this.group.add(b.group);
     this.list.push({ b, near: true });
   }
+  /** one that can be walked into from now on, and one that can't any more */
+  add(p: Plan) {
+    this.doorways.push({ name: p.name, x: p.f.ox - p.f.dx * 6, z: p.f.oz - p.f.dz * 6, facing: Math.atan2(p.f.dx, p.f.dz) });
+    this.rest.push(p);
+  }
+  remove(name: string) {
+    this.rest = this.rest.filter((p) => p.name !== name);
+    if (this.lamps?.p.name === name) this.lamps = null;
+    const i = this.doorways.findIndex((d) => d.name === name); if (i >= 0) this.doorways.splice(i, 1);
+    this.collision.spaces = this.collision.spaces.filter((s) => s.name !== name);
+    this.list = this.list.filter(({ b }) => { if (b.space.name !== name) return true; this.group.remove(b.group); b.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); return false; });
+  }
   /** a little more of the rest: true while there is any left */
   more(): boolean {
     const p = this.rest[0];

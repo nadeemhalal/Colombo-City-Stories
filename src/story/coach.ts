@@ -43,6 +43,7 @@ const NEWS: Tip[] = [
   { id: 'train', title: 'New job: train driver', keys: 'Press K. Board the front car when the train stops.', touch: 'Tap ☰, then Jobs. Board the front car when the train stops.', opens: ['train'], when: (s, c) => s.earned > 6000 || c.free > 720 },
   { id: 'race', title: 'The race track', keys: 'Look for the chequered flag on the map, in Port City.', touch: 'Look for the chequered flag on the map, in Port City.', opens: ['race'], when: (s, c) => s.earned > 8000 || c.free > 960 },
   { id: 'fly', title: 'The sky and the sea', keys: 'Helicopters, planes and boats are on the map too. Walk up to one and press Enter.', touch: 'Helicopters, planes and boats are on the map too. Walk up to one and tap the yellow button.', opens: ['fly', 'more'], when: (s, c) => s.earned > 10000 || c.free > 1200 },
+  { id: 'estate', title: 'Land and houses', keys: 'Open Property on your phone to see what is for sale. What you own is your net worth.', touch: 'Open Property on your phone to see what is for sale. What you own is your net worth.', when: (s, c) => s.earned > 12000 || c.free > 1500 },
 ];
 /** said the first time it matters */
 const FIRSTS: Tip[] = [
