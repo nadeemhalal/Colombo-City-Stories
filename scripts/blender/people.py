@@ -14,10 +14,12 @@ from kit import *
 from mathutils import Matrix, noise
 import numpy as np
 import faces
+from human import Human, triangles
 
 args = sys.argv[sys.argv.index('--') + 1:]
 PLAYER, OUT = args[0], args[1]
 SHOW = args[2] if len(args) > 2 else None
+QUICK = os.environ.get('QUICK')  # a rough look: close up only, soft shading, and just these pictures (pa,pe,...)
 
 # ------------------------------------------------------------- numbering, shared with models.ts
 FIXED, SKIN, TOPC, LOWC, HAIRC, ACCENT, SHOE = range(7)
@@ -106,12 +108,18 @@ def add(*shapes):
     return Shape(p, f, t)
 
 
+JOINT = {}  # the joints of the skeleton the old body hangs on
+
+
 def load():
     bpy.ops.import_scene.gltf(filepath=PLAYER)
     for o in scene.objects:
         if o.type == 'ARMATURE':
             o.data.pose_position = 'REST'
     out = {}
+    for o in scene.objects:
+        if o.type == 'ARMATURE':
+            for b in o.data.bones: JOINT[b.name] = G(o.matrix_world @ b.head_local)
     for o in [o for o in scene.objects if o.type == 'MESH']:
         me = o.data
         if me.materials:
@@ -194,6 +202,30 @@ def turn(v, a, w):
     return Vector(((SX + x * c - y * q) * s, SHOULDER + x * q + y * c, v.z))
 
 
+def normals(s):
+    me = bpy.data.meshes.new('n')
+    me.from_pydata([tuple(v) for v in s.p], [], s.f)
+    n = [v.normal.copy() for v in me.vertices]
+    bpy.data.meshes.remove(me)
+    return n
+
+
+def natural():
+    """an ordinary man's body (MakeHuman), its joints where the slimmed body has them, in the same T-pose"""
+    h = Human(faces.MH, faces.mix('male', 'young', faces.RACE))
+    J = {n: np.array(slim(v)) for n, v in JOINT.items()}
+    print('JOINTS', {n: J[n].round(3).tolist() for n in ('upperarm_l', 'lowerarm_l', 'hand_l', 'middle_01_l', 'thigh_l', 'calf_l', 'foot_l')})
+    h.stand(J, -0.035, hip=J['thigh_l'][1])
+    f = [[a for a, _ in q] for q, g in zip(h.F, h.G) if g == 'body']
+    used = sorted({i for q in f for i in q}); m = {i: k for k, i in enumerate(used)}
+    global MESH
+    MESH = used
+    s = Shape([Vector(h.P[i]) for i in used], [tuple(m[i] for i in q) for q in f])
+    print('BODY', len(s.p), 'top', max(v.y for v in s.p), 'low', min(v.y for v in s.p))
+    return s
+
+
+man = natural()
 body = src['SuperHero_Male'].moved(slim)
 body.relax(10, lambda v: smooth(v.y, 0.9, 0.98) * (1 - smooth(v.y, 1.36, 1.42)) * (1 if abs(v.x) < 0.2 else 0))
 body.relax(12, lambda v: bell(v.y, 0.85, 0.07) if v.z > 0 and abs(v.x) < 0.11 else 0)
@@ -235,12 +267,15 @@ def tuck(v):
 
 
 head_m = head_m.moved(tuck)
+# from the neck down, the ordinary man
+old_body, body = body, man.moved(lambda v: turn(v, SLOPE, smooth(abs(v.x), SX - 0.05, SX + 0.07) if v.y > 1.2 else 0))
+bust = body.pick(lambda v: 0.93 < v.y < 1.47 and arm_weight(v) < 0.995 and abs(v.x) < 0.25)
 arm_all = body.pick(lambda v: along(v)[0] > 0.0 and along(v)[1] < 0.16 and v.y > 0.8 and (abs(v.x) > 0.21 or along(v)[1] < 0.088))
 arm = arm_all.pick(lambda v: along(v)[0] < 0.455)
 hand = arm_all.pick(lambda v: along(v)[0] > 0.425)
 leg = body.pick(lambda v: 0.085 < v.y < 0.82)
 foot = body.pick(lambda v: v.y < 0.115)
-btree = body.tree()
+btree = body.pick(lambda v: v.y < 1.56).tree()
 
 eye_y, eye_z = 1.7 * K, 0.066 * K
 eyes, brows, parted = (src[n].moved(slim) for n in ('Eyes', 'Eyebrows', 'Hair_SimpleParted'))
@@ -286,11 +321,23 @@ def feminine(v):
 
 
 # ------------------------------------------------------------- heads and faces
-necks = dict(man=head_m, woman=head_m.moved(feminine), boy=head_m, girl=head_m.moved(feminine))
+BODY = dict(zip(MESH, body.p))  # the same points as in the heads, by number
+_bn = dict(zip(MESH, normals(body)))
+
+
+def chest(i, fem):
+    """where a point of a head is on the body below; a little deep outside the neck, so that no cloth lets it through"""
+    v = BODY[i]
+    r = math.hypot(v.x, v.z + 0.035)
+    v = v - _bn[i] * lerp(0.013, 0.008, smooth(v.z, -0.03, 0.02)) * smooth(r, 0.058, 0.08) * (1 - smooth(v.y, 1.45, 1.48))
+    v = v - V((0, 0.019 * smooth(abs(v.x), 0.052, 0.085) * smooth(v.y, 1.37, 1.41) * (1 - smooth(v.y, 1.46, 1.49)), 0))
+    return feminine(v) if fem else v
+
+
 AT = dict(top=top_y, back=min(v.z for v in head_m.p if v.y > _ey + 0.02), scale=lambda size: 0.205 / size[1])
 people = {n: faces.Head(sex, age, AT) for n, sex, age in (('man', 'male', 'young'), ('woman', 'female', 'young'), ('boy', 'male', 'child'), ('girl', 'female', 'child'))}
 face_uv = faces.layout(people['man'].V)
-faces.atlas(people, face_uv, os.path.join(os.path.dirname(OUT), 'faces.webp'))
+if not QUICK: faces.atlas(people, face_uv, os.path.join(os.path.dirname(OUT), 'faces.webp'))
 
 
 def hairline(a):
@@ -303,24 +350,58 @@ def hairline(a):
     return pts[-1][1]
 
 
+def clip(s, inside):
+    """keep the part of the surface where inside(point) holds, cut exactly along its edge"""
+    ok = [inside(v) for v in s.p]
+    p, tint, made, f = list(s.p), list(s.t), {}, []
+
+    def between(a, b):  # a is in, b is out
+        if (a, b) not in made:
+            u, v = 0.0, 1.0
+            for _ in range(12):
+                m = (u + v) / 2
+                u, v = (m, v) if inside(s.p[a].lerp(s.p[b], m)) else (u, m)
+            made[(a, b)] = len(p)
+            p.append(s.p[a].lerp(s.p[b], u))
+            tint.append(s.t[a])
+        return made[(a, b)]
+    for q in s.f:
+        out = []
+        for a, b in zip(q, q[1:] + q[:1]):
+            if ok[a]:
+                out.append(a)
+                if not ok[b]:
+                    out.append(between(a, b))
+            elif ok[b]:
+                out.append(between(b, a))
+        if len(out) > 2:
+            f.append(tuple(out))
+    used = sorted({i for q in f for i in q})
+    m = {i: k for k, i in enumerate(used)}
+    return Shape([p[i] for i in used], [tuple(m[i] for i in q) for q in f], [tint[i] for i in used]), {m[i] for i in made.values() if i in m}
+
+
 def fitted(name, smile=0.0):
     """a head as a Shape, on the neck the clothes were made for; and its eyes"""
-    h, neck = people[name], necks[name]
+    h, fem = people[name], name in ('woman', 'girl')
+    low = np.array([BODY[i].y > 1.285 and abs(BODY[i].x) < 0.128 and arm_weight(BODY[i]) < 0.05 and BODY[i].y < 1.5 for i in h.src])
+    kept = set(np.unique(h.tri))
+    high = np.array([k in kept and BODY[i].y > 1.47 for k, i in enumerate(h.src)])
+    ok = low | high
+    h.tri = h.all[ok[h.all].all(1)]
     used = np.unique(h.tri)
     at = {a: k for k, a in enumerate(used)}
     ref = h.src[used]
     p = [Vector(v) for v in h.V[ref]]
     lips = h.of(('oris',))
     m = h.V[lips > 0.6].mean(0)
-    tr = neck.tree()
     ball = [(np.mean([q for q in h.EP if q[0] * x > 0], axis=0)) for x in (1, -1)]
     rad = np.mean([np.linalg.norm(q - ball[0]) for q in h.EP if q[0] > 0])
     t = []
     for i, v in enumerate(p):
-        k = 1 - smooth(v.y, 1.45, 1.5)
-        if k:
-            q = tr.find_nearest(v)[0]
-            p[i] = v = v.lerp(q, k)
+        b = BODY[ref[i]]
+        k = 1 - smooth(b.y, 1.455, 1.535)
+        if k: p[i] = v = v.lerp(chest(ref[i], fem), k)
         # no skull bigger than the one the hair is laid on
         d = (v - HC).normalized()
         lo = hairline(math.atan2(d.x, d.z))
@@ -339,18 +420,7 @@ def fitted(name, smile=0.0):
         d = min(np.linalg.norm(np.array(v) - b) for b in ball) - rad
         t.append((lerp(0.35 if name in ('woman', 'girl') else 0.5, 1, smooth(d, 0.0004, 0.0026)),) * 3)
     s = Shape(p, [tuple(at[i] for i in f) for f in h.tri], t)
-    fem = name in ('woman', 'girl')
-    s.uv = faces.in_atlas(face_uv[ref], fem)
-    # below the jaw, the neck the clothes were made for, just inside the new one where they overlap
-    s2 = s.pick(lambda v: v.y > 1.452)
-    where = {tuple(v): u for v, u in zip(s.p, s.uv)}
-    s2.uv = [where[tuple(v)] for v in s2.p]
-    low = neck.pick(lambda v: v.y < 1.476)
-    low = low.moved(lambda v: V((v.x * (1 - 0.02 * smooth(v.y, 1.45, 1.456)), v.y, -0.035 + (v.z + 0.035) * (1 - 0.02 * smooth(v.y, 1.45, 1.456)))))
-    low.t = [(1, 1, 1)] * len(low.p)
-    s = s2
-    s.uv = np.array(s.uv)
-    s.neck = low
+    s.uv = np.array(faces.in_atlas(face_uv[ref], fem))
     e = Shape(h.EP, h.EF.tolist())
     e.uv = faces.eye_in_atlas(h.EUV)
     return s, e, m
@@ -471,14 +541,6 @@ def slice_(s, y, above=True):
     return from_ob(ob)
 
 
-def normals(s):
-    me = bpy.data.meshes.new('n')
-    me.from_pydata([tuple(v) for v in s.p], [], s.f)
-    n = [v.normal.copy() for v in me.vertices]
-    bpy.data.meshes.remove(me)
-    return n
-
-
 def crease(s, fn):
     """push the surface in and out by fn(point, normal) metres"""
     n = normals(s)
@@ -552,37 +614,6 @@ def hole(s, *how):
     return s
 
 
-def clip(s, inside):
-    """keep the part of the surface where inside(point) holds, cut exactly along its edge"""
-    ok = [inside(v) for v in s.p]
-    p, tint, made, f = list(s.p), list(s.t), {}, []
-
-    def between(a, b):  # a is in, b is out
-        if (a, b) not in made:
-            u, v = 0.0, 1.0
-            for _ in range(12):
-                m = (u + v) / 2
-                u, v = (m, v) if inside(s.p[a].lerp(s.p[b], m)) else (u, m)
-            made[(a, b)] = len(p)
-            p.append(s.p[a].lerp(s.p[b], u))
-            tint.append(s.t[a])
-        return made[(a, b)]
-    for q in s.f:
-        out = []
-        for a, b in zip(q, q[1:] + q[:1]):
-            if ok[a]:
-                out.append(a)
-                if not ok[b]:
-                    out.append(between(a, b))
-            elif ok[b]:
-                out.append(between(b, a))
-        if len(out) > 2:
-            f.append(tuple(out))
-    used = sorted({i for q in f for i in q})
-    m = {i: k for k, i in enumerate(used)}
-    return Shape([p[i] for i in used], [tuple(m[i] for i in q) for q in f], [tint[i] for i in used]), {m[i] for i in made.values() if i in m}
-
-
 def open_up(s, f, lip=0.012):
     s, rim = clip(s, lambda v: f(v) >= 1)
     # ease the edge into an even curve
@@ -620,12 +651,25 @@ def neckline(s, rx=0.074, rz=0.068, dip=0.0):
 V = Vector
 
 
+def throat(low, wide):
+    """the opening of a shirt: round behind, down to a point in front"""
+    def f(v):
+        if v.y < 1.2:
+            return 9
+        z = v.z + 0.034
+        back = math.hypot(v.x / 0.067, z / 0.062) - (v.y - 1.424 + 0.012 * smooth(z, 0, 0.05)) * 14
+        return min(back, 1 + (abs(v.x) - wide * smooth(v.y, low, 1.425) ** 0.8) / 0.05) if z > 0.01 else back
+    return f
+
+
 def top_shape(hem, length, r0=0.064, r1=0.06, loose=0.0, waist=0.0, gap=0.007, neck=(0.074, 0.068, 0.012), amount=1.0, over=None):
     s = melt([torso(hem, loose, waist)] + (sleeves(length, r0, r1) if length else []))
     clear(s, gap, over)
-    s.relax(2)
-    crease(s, lambda p, n: wrinkle(p) * amount)
+    s.relax(3)
+    crease(s, lambda p, n: wrinkle(p) * amount * 0.4)
     clear(s, 0.005, over, 3)
+    if over:  # no ledge where the waistband is underneath
+        s.relax(10, lambda v: bell(v.y, 0.985, 0.05) if arm_weight(v) < 0.02 else 0)
     return neckline(slice_(s, hem), *neck)
 
 
@@ -685,15 +729,22 @@ import time
 _t0 = time.time()
 # ---- skin
 for h_, e_, o_ in ((head_m, eyes, MALE), (head_f, eyes_f, FEMALE + 4), (head_s, eyes_s, hair('sleek')), (head_b, eyes_b, BOY), (head_g, eyes_g, GIRL)):
-    part('head', h_, SKIN, (3200, 760, 130), o_, w_head, ao=0.45)
+    part('head', h_, SKIN, (4200, 1000, 180), o_, w_head, ao=0.45)
     part('eyes', e_, FIXED, (400, 172, 0), o_, w_head, ao=0.3)
-    part('neck', h_.neck, SKIN, (900, 260, 60), o_, w_head, ao=0.45)
 plain = lambda s: Shape(s.p, s.f)
 # skin under the blouse lies a little deeper than the skin in its opening, or it would come through at the shoulders
 bn = normals(bust)
-bust = Shape([v - n * 0.011 * smooth(math.hypot(v.x / 0.1, (v.z + 0.034) / 0.09), 1.0, 1.25) * smooth(v.y, 1.15, 1.22) for v, n in zip(bust.p, bn)], bust.f, bust.t)
-part('bust', bust, SKIN, (1000, 420, 90), top('saree vest longSaree kurta'), w_top, ao=0.6)
-part('arm', arm, SKIN, (900, 320, 90), top('tshirt shortShirt saree vest blouse kurta longSaree'), w_arm, ao=0.6)
+bust = Shape([v - n * 0.017 * smooth(math.hypot(v.x / 0.1, (v.z + 0.034) / 0.09), 0.92, 1.12) * smooth(v.y, 1.15, 1.22) for v, n in zip(bust.p, bn)], bust.f, bust.t)
+under = lambda v: V((v.x * (1 - 0.3 * smooth(v.y, 1.425, 1.465)), v.y - 0.012 * smooth(abs(v.x), 0.055, 0.085) * smooth(v.y, 1.37, 1.41), -0.035 + (v.z + 0.035) * (1 - 0.3 * smooth(v.y, 1.425, 1.465))))  # its upper edge inside the neck
+bare = body.pick(lambda v: 0.93 < v.y < 1.47 and arm_weight(v) < 0.995 and abs(v.x) < 0.25)
+bare = Shape([v - n * 0.006 * (1 - smooth(v.y, 1.33, 1.4)) for v, n in zip(bare.p, normals(bare))], bare.f).moved(under)
+part('bare', clip(bare, lambda v: v.y < 1.33 or abs(v.x) > 0.1)[0], SKIN, (900, 380, 80), top('vest'), w_top, ao=0.6)
+bust = clip(bust.moved(under), lambda v: v.y < 1.345)[0]
+part('bust', bust, SKIN, (1000, 420, 90), top('saree'), w_top, ao=0.6)
+part('barearm', arm, SKIN, (900, 320, 90), top('vest'), w_arm, ao=0.6)
+# under a sleeve it lies deeper
+sunk = Shape([v - n * 0.013 * (1 - smooth(along(v)[0], 0.07, 0.125)) for v, n in zip(arm.p, normals(arm))], arm.f, arm.t)
+part('arm', sunk, SKIN, (900, 320, 90), top('tshirt shortShirt saree blouse kurta longSaree'), w_arm, ao=0.6)
 part('hand', hand, SKIN, (1500, 320, 44), 0, w_arm, ao=0.5)
 part('leg', leg, SKIN, (800, 300, 90), lower('shorts kneeDress sarong'), w_legs, ao=0.6)
 part('foot', foot, SKIN, (900, 220, 44), acc('sandals'), w_legs, ao=0.6)
@@ -748,7 +799,8 @@ def strap(s, z, w, lift):
 part('strap', add(*[strap(s, fz0 + FL * 0.66, 0.045, 0.004) for s in both]), SHOE, (190, 90, 0), acc('sandals'), w_legs)
 
 # ---- tucked in
-shirt = part('shirt', top_shape(0.975, 0.465, 0.062, 0.043, 0.004, 0.0, amount=1.2), TOPC, (2200, 700, 170), top('shirt'), w_top)
+SHIRT_V, CAMP_V = 1.368, 1.335  # how far down the two shirts are open
+shirt = part('shirt', hole(top_shape(0.975, 0.465, 0.062, 0.043, 0.004, 0.0, amount=1.2), throat(SHIRT_V, 0.036)), TOPC, (2200, 700, 170), top('shirt'), w_top)
 blouse = part('blouse', top_shape(0.965, 0.12, 0.06, 0.058, 0.0, 0.008, 0.006, (0.085, 0.075, 0.03), 0.7), TOPC, (1400, 480, 130), top('blouse'), w_top)
 
 # ---- below the waist
@@ -776,7 +828,7 @@ def trousers(bottom, r, flare=0.0):
     clear(s, 0.006, [shirt])
     s.relax(14, lambda v: bell(v.y, 0.87, 0.07) if v.z > 0 and abs(v.x) < 0.09 else 0)
     s.relax(1)
-    return slice_(slice_(crease(s, leg_folds), bottom), 0.99, above=False)
+    return slice_(slice_(crease(s, lambda p, n: leg_folds(p, n) * 0.45), bottom), 0.99, above=False)
 
 
 long_t = part('trousers', trousers(0.07, 1.06), LOWC, (1700, 560, 150), lower('trousers'), w_legs)
@@ -819,12 +871,14 @@ hem_ = skirt([(0.047, 0.208, 0.168, 0.168, -0.03), (0.062, 0.2075, 0.1675, 0.167
 part('hem', hem_, FIXED, (420, 160, 0), lower('sareeSkirt'), w_skirt, rgb=0xc79a3a)
 
 # ---- above the waist
-tee = part('tshirt', top_shape(0.85, 0.165, 0.066, 0.07, 0.006, 0.0, over=[long_t, short_t, s_]), TOPC, (1700, 560, 150), top('tshirt shortShirt'), w_top)
+tee = part('tshirt', top_shape(0.85, 0.165, 0.066, 0.07, 0.006, 0.0, over=[long_t, short_t, s_]), TOPC, (1700, 560, 150), top('tshirt'), w_top)
+camp = part('camp', hole(top_shape(0.835, 0.19, 0.068, 0.076, 0.011, 0.0, over=[long_t, short_t, s_]), throat(CAMP_V, 0.05)), TOPC, (1800, 560, 150), top('shortShirt'), w_top)
 hood = part('hoodie', top_shape(0.86, 0.46, 0.074, 0.056, 0.018, -0.002, 0.014, (0.08, 0.075, 0.012), 1.7, [long_t, short_t, s_]), TOPC, (2000, 640, 160), top('hoodie'), w_top)
 crop = part('choli', top_shape(1.13, 0.14, 0.057, 0.054, -0.004, 0.0, 0.005, (0.1, 0.085, 0.045), 0.5), TOPC, (1100, 400, 110), top('saree'), w_top)
 vest = melt([torso(0.86, 0.002)], 0.011, 4)
 clear(vest, 0.006, [long_t, short_t, s_])
-vest = crease(vest.relax(2), lambda p, n: wrinkle(p) * 0.7)
+vest = crease(vest.relax(2), lambda p, n: wrinkle(p) * 0.3)
+clear(vest, 0.009, [long_t, short_t, s_], 3)
 vest = neckline(slice_(vest, 0.86), 0.092, 0.085, 0.05)
 part('vest', vest, TOPC, (1200, 420, 120), top('vest'), w_top)
 
@@ -876,35 +930,61 @@ gold = Shape([front.p[i // rows_ * rows_ + i % rows_] + normals(front)[i] * 0.00
 part('border', gold, FIXED, (170, 86, 0), top('saree'), w_pallu, rgb=0xc79a3a)
 
 
-def collar():
-    out, on = [], [shirt.tree(), tee.tree()]
+def collar(base, f, low, fall, spread):
+    """a turned-down collar: it stands on the edge of the opening, folds over and lies on the shirt, with a point each side"""
+    op = open_up(Shape(base.p, base.f), f)
+    n0, tr = len(op.p), base.tree()
+    inner = [v for v in op.p if v.y > low + 0.02 and 0.9 < f(v) < 1.3 and v.y > 1.3]
+    out = []
     for s in both:
-        def f(u, v):
-            a = lerp(math.pi * 0.5 * 0.86, -math.pi * 0.5, u)  # from the throat round to the nape
-            r = 0.063 + 0.034 * v
-            y = 1.452 + 0.012 * u - 0.032 * v - 0.028 * v * (1 - u) ** 3
-            return V((s * math.cos(a) * r * 1.02, y - 0.018 * (1 - u) ** 2, -0.032 + math.sin(a) * r * 1.02 + 0.004))
-        n, m = 14, 3
-        p = [f(i / n, j / m) for i in range(n + 1) for j in range(m + 1)]
-        for _ in range(3):  # it lies on the shirt, never in it
-            for tr in on:
-                for i, v in enumerate(p):
-                    a, nn, _f, d = tr.find_nearest(v, 0.08)
-                    if a is not None and (v - a).dot(nn) < 0.006:
-                        p[i] = a + nn * 0.006
-        q = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(n) for j in range(m)]
-        out += [Shape(p, q if s < 0 else [x[::-1] for x in q]), Shape([v.copy() for v in p], [x[::-1] for x in q] if s < 0 else q)]
+        # the edge from the nape round to the front, evened out
+        pts = {}
+        for v in inner:
+            if v.x * s < -0.004: continue
+            a = math.atan2(v.x * s, -(v.z + 0.034)); pts.setdefault(round(a * 9), []).append(v)
+        line = [sum(q, V()) / len(q) for _, q in sorted(pts.items())]
+        line[0].x = 0
+        for _ in range(3): line = [line[0]] + [(line[i - 1] + line[i] * 2 + line[i + 1]) / 4 for i in range(1, len(line) - 1)] + [line[-1]]
+        high = max(v.y for v in line if v.z < -0.02)  # level round the back
+        for i, v in enumerate(line): v.y = lerp(high, v.y, smooth(v.z, -0.05, 0.01))
+        run = [0.0]
+        for u, w in zip(line, line[1:]): run.append(run[-1] + (w - u).length)
+        def at(t):
+            t *= run[-1]; i = max(1, next((k for k, q in enumerate(run) if q >= t), len(run) - 1))
+            return line[i - 1].lerp(line[i], (t - run[i - 1]) / max(1e-6, run[i] - run[i - 1]))
+        n, g = 22, []
+        for i in range(n + 1):
+            u = i / n * 0.97; q = at(u); o = V((q.x, 0, q.z + 0.034)).normalized(); fr = smooth(u, 0.5, 1.0)
+            o = (o + V((s * 0.9 * fr, 0, 0))).normalized()
+            up = 0.017 * (1 - 0.7 * smooth(u, 0.45, 1.0)); wide = fall + spread * bell(u, 0.86, 0.2) - 0.012 * smooth(u, 0.9, 1.0)
+            row = [q - o * 0.002 - V((0, 0.006, 0)), q - o * 0.003 + V((0, up * 0.55, 0)), q - o * 0.002 + V((0, up, 0)), q + o * 0.004 + V((0, up + 0.004, 0)), q + o * 0.010 + V((0, up - 0.002, 0))]
+            # over and down: along the shirt from there
+            for k in range(1, 5):
+                d = k / 4; p = q + o * (0.012 + wide * (0.32 + 0.5 * fr) * d) + V((0, (up - 0.008) * (1 - d) - wide * (0.95 - 0.25 * fr) * d, 0.004 * d))
+                c, nn, _f, dd = tr.find_nearest(p, 0.2)
+                if c is not None:
+                    side, want = (p - c).dot(nn), 0.0045 + 0.005 * (1 - d)
+                    if side < want or d > 0.4: p += nn * ((want - side) * (1 if side < want else smooth(d, 0.4, 1.0)))
+                row.append(p)
+            g.append(row)
+        for _ in range(3):
+            g = [g[0]] + [[a.lerp((b + c) / 2, 0.5 if k > 4 else 0.25) for k, (b, a, c) in enumerate(zip(g[i - 1], g[i], g[i + 1]))] for i in range(1, n)] + [g[-1]]
+        m = len(g[0]); p = [q for row in g for q in row]
+        q = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(n) for j in range(m - 1)]
+        t = [((0.8, 0.86, 0.95, 1, 1, 1, 1, 1, 0.94)[k % m],) * 3 for k in range(len(p))]
+        out += [Shape(p, q, t), Shape([v.copy() for v in p], [x[::-1] for x in q], list(t))]
     return add(*out)
 
 
-part('collar', collar(), TOPC, (330, 150, 40), top('shirt shortShirt'), w_body, ao=0.7)
-for base, names, y0 in ((shirt, 'shirt', 0.985), (tee, 'shortShirt', 0.865)):
-    pl, one = band('placket', [((0, y0 + (1.415 - y0) * i / 4, 0.16), (1, 0, 0)) for i in range(5)], 0.026, [base], 0.0025, 20, 2, snap=0.2)
+part('collar', collar(shirt, throat(SHIRT_V, 0.036), SHIRT_V, 0.034, 0.022), TOPC, (720, 220, 60), top('shirt'), w_body, ao=0.6)
+part('collar', collar(camp, throat(CAMP_V, 0.05), CAMP_V, 0.04, 0.026), TOPC, (720, 220, 60), top('shortShirt'), w_body, ao=0.6)
+for base, names, y0, y1 in ((shirt, 'shirt', 0.985, SHIRT_V), (camp, 'shortShirt', 0.85, CAMP_V)):
+    pl, one = band('placket', [((0, y0 + (y1 - 0.004 - y0) * i / 4, 0.16), (1, 0, 0)) for i in range(5)], 0.026, [base], 0.0025, 20, 2, snap=0.2)
     part('placket', Shape(one.p, one.f), TOPC, (56, 28, 0), top(names), w_body, ao=0.4)
     btn = []
     tr = base.tree()
     for i in range(6):
-        y = y0 + 0.04 + i * (1.39 - y0 - 0.04) / 5.5
+        y = y0 + 0.04 + i * (y1 - 0.02 - y0 - 0.04) / 5
         h = tr.ray_cast(V((0, y, 0.4)), V((0, 0, -1)))
         if h[0]:
             btn.append(blob((0, y, h[0].z + 0.005), (0.005, 0.005, 0.002), 7, 4))
@@ -925,7 +1005,7 @@ def strands(a, e, k=1.0):
     return tuple([max(0.35, min(1.25, 0.95 + 0.75 * n * k))] * 3)
 
 
-def cap(thick, n=60, m=16, line=hairline, bump=None, part_=True, k=1.0):
+def cap(thick, n=60, m=16, line=hairline, bump=None, part_=True, k=1.0, fade=0.13):
     p, f, t = [], [], []
     for i in range(n):
         a = i / n * math.tau - math.pi
@@ -947,7 +1027,13 @@ def cap(thick, n=60, m=16, line=hairline, bump=None, part_=True, k=1.0):
             a, b = i * m + j, ((i + 1) % n) * m + j
             f.append((a, b, b + 1, a + 1))
     f.append(tuple(i * m + m - 1 for i in range(n))[::-1])
-    return oriented(Shape(p, f, t), HC)
+    s = oriented(Shape(p, f, t), HC)
+
+    def thinning(v):
+        d = (v - HC).normalized(); a = math.atan2(d.x, d.z)
+        return 1 - smooth(math.asin(max(-1, min(1, d.y))), line(a) - 0.03, line(a) + fade * 1.15)
+    s.hairy = thinning
+    return s
 
 
 def curtain(bottom, thick, a0, spread=0.0, n=44, m=16, tuck=0.0):
@@ -990,10 +1076,13 @@ def curtain(bottom, thick, a0, spread=0.0, n=44, m=16, tuck=0.0):
 
 
 parted.t = [strands(math.atan2(v.x, v.z - HC.z) * 1.5, v.y * 8) for v in parted.p]
-part('hair', parted, HAIRC, (1300, 380, 90), hair('short'), w_head, ao=0.5)
-part('buzz', cap(lambda a, e: 0.0035, 40, 9, part_=False, k=0.25), HAIRC, (520, 200, 70), hair('buzz'), w_head, ao=0.3)
+side = lambda q: q.x - 0.028
+crop_ = cap(lambda a, e: 0.0045 + 0.0135 * smooth(e, 0.15, 0.85), 84, 24, part_=False, fade=0.2,
+            bump=lambda q: smooth(q.y, 1.645, 1.7) * (0.005 * noise.noise(V((q.x * 34 + q.z * 20, q.y * 20, q.z * 60))) + 0.0025 * noise.noise(q * 110) - 0.006 * bell(side(q), 0, 0.004) * smooth(q.z, -0.04, 0.0)))
+part('hair', crop_, HAIRC, (1700, 440, 90), hair('short'), w_head, ao=0.5)
+part('buzz', cap(lambda a, e: 0.0032, 44, 12, part_=False, k=0.25, fade=0.24), HAIRC, (520, 200, 70), hair('buzz'), w_head, ao=0.3)
 part('haircap', cap(lambda a, e: 0.011), HAIRC, (1300, 380, 90), hair('long bun ponytail bob'), w_head, ao=0.4)
-part('longhair', curtain(1.24, 0.012, 1.15, 0.03, m=22), HAIRC, (1300, 380, 90), hair('long'), w_head, ao=0.5)
+part('longhair', curtain(1.27, 0.013, 1.78, 0.02, m=22), HAIRC, (1300, 380, 90), hair('long'), w_head, ao=0.5)
 part('bob', curtain(1.505, 0.018, 1.0, 0.026, tuck=0.6), HAIRC, (900, 300, 80), hair('bob'), w_head, ao=0.5)
 
 
@@ -1007,7 +1096,7 @@ part('bun', tinted(crease(blob(bun_c, (0.05, 0.047, 0.036), 26, 16), lambda p, n
 tail = melt([pipe([((0, 1.68, -0.105), 0.022), ((0, 1.685, -0.135), 0.024), ((0, 1.655, -0.165), 0.032), ((0, 1.57, -0.175), 0.034), ((0, 1.47, -0.17), 0.028), ((0, 1.38, -0.168), 0.012)], 20)], 0.008, 2)
 tail.t = [strands(v.x * 40, v.y * 3 + v.z * 9) for v in tail.p]
 part('tail', tail, HAIRC, (520, 170, 44), hair('ponytail'), w_head, ao=0.5)
-curl = cap(lambda a, e: 0.022, 72, 20, bump=lambda q: 0.011 * noise.noise(q * 62) + 0.005 * noise.noise(q * 120), part_=False)
+curl = cap(lambda a, e: 0.007 + 0.017 * smooth(e, -0.1, 0.8), 84, 24, bump=lambda q: 0.006 * noise.noise(q * 62) + 0.003 * noise.noise(q * 130), part_=False, fade=0.18)
 curl.t = [tuple([max(0.4, min(1.25, 0.95 + 1.1 * noise.noise(v * 62)))] * 3) for v in curl.p]
 part('curls', curl, HAIRC, (1500, 420, 90), hair('curly'), w_head, ao=0.5)
 
@@ -1047,6 +1136,7 @@ for i, v in enumerate(kurta.p):  # smooth where the cuffs go round
     if t > 0.2 and arm_weight(v) > 0.9 and d > 0.064:
         c = on_arm(1 if v.x > 0 else -1, t)
         kurta.p[i] = c + (v - c) * (0.064 / d)
+hole(kurta, lambda v: 9 if v.y < 1.2 else math.hypot(v.x / 0.096, (v.z + 0.034) / (0.088 + (0.016 if v.z > -0.034 else 0))) - max(0, v.y - 1.47) * 14)
 part('kurta', kurta, TOPC, (2700, 760, 170), top('kurta'), w_top)
 
 
@@ -1174,8 +1264,8 @@ def vee(v):
     if v.y < 1.2:
         return 9
     z = v.z + 0.034
-    r = math.hypot(v.x / 0.1, z / 0.085)
-    return min(r, 1 + (abs(v.x) - 0.098 * smooth(v.y, 1.285, 1.43)) / 0.06) if z > 0 else r
+    r = math.hypot(v.x / 0.078, z / 0.068) - max(0, v.y - 1.43) * 14
+    return min(r, 1 + (abs(v.x) - 0.074 * smooth(v.y, 1.285, 1.43)) / 0.06) if z > 0 else r
 
 
 longcholi = clear(top_shape(1.0, 0.315, 0.066, 0.05, -0.003, 0.0, 0.008, amount=0.45), 0.012)
@@ -1223,6 +1313,7 @@ part('dial', oriented(plate(0.0155, 0.0125, 0.0085, 0.0098), wc + WU * wh), FIXE
 # ---- on the head
 crown = 0.017
 dome = cap(lambda a, e: crown + 0.004 * smooth(e, 0.4, 1.2), 32, 9, lambda a: 0.42, part_=False, k=0)
+dome.hairy = lambda v: 0
 dome.t = [(1, 1, 1)] * len(dome.p)
 part('cap', dome, ACCENT, (420, 180, 60), headwear('cap'), w_head)
 
@@ -1247,8 +1338,9 @@ def brim(r0, r1, y, a0, a1, droop, n=24, m=4, th=0.004):
     return oriented(Shape(p, f))
 
 
-part('peak', brim(0.1, lambda a: 0.105 + 0.085 * max(0, math.cos(a * 1.35)) ** 0.6, HC.y + 0.052, -1.1, 1.1, lambda a, v: 0.018 * v + 0.028 * (math.sin(a) ** 2) * v), ACCENT, (220, 90, 24), headwear('cap'), w_head)
+part('peak', brim(0.1, lambda a: 0.105 + 0.085 * max(0, math.cos(a * 1.35)) ** 0.6, HC.y + 0.052, -0.95, 0.95, lambda a, v: 0.018 * v + 0.028 * (math.sin(a) ** 2) * v), ACCENT, (220, 90, 24), headwear('cap'), w_head)
 hat = cap(lambda a, e: 0.02 + 0.01 * smooth(e, 0.4, 1.1), 32, 9, lambda a: 0.4, part_=False, k=0)
+hat.hairy = lambda v: 0
 hat.t = [(1, 1, 1)] * len(hat.p)
 part('hat', hat, ACCENT, (420, 180, 60), headwear('sunhat'), w_head)
 # the black belt that goes with it
@@ -1271,10 +1363,12 @@ low = lambda s, g: (lambda q: [s.p.__setitem__(i, q.p[i]) for i in range(len(s.p
 low(scarf, 0.02)
 scarf.relax(3)
 scarf.relax(8, lambda v: 1 if v.y < 1.46 else 0.2)
-crease(scarf, lambda p, n: 0.0024 * math.sin(p.y * 105 + abs(p.x) * 55 + 3 * noise.noise(p * 11)) * (1 - smooth(p.y, 1.5, 1.6)) + 0.002 * math.sin(math.atan2(p.x, p.z) * 13) * (1 - smooth(p.y, 1.36, 1.44)))
+crease(scarf, lambda p, n: 0.001 * math.sin(p.y * 105 + abs(p.x) * 55 + 3 * noise.noise(p * 11)) * (1 - smooth(p.y, 1.5, 1.6)) + 0.002 * math.sin(math.atan2(p.x, p.z) * 13) * (1 - smooth(p.y, 1.36, 1.44)))
 low(scarf, 0.013)
 face = lambda v: math.hypot(v.x / 0.066, (v.y - (ey - 0.02)) / 0.094) if v.z > 0.0 else 9
-scarf = hole(slice_(scarf, 1.235), face, 0.016)
+scarf.relax(4, lambda v: 1 if v.y < 1.44 else 0)
+low(scarf, 0.012)
+scarf = hole(slice_(scarf, 1.235), lambda v: min(face(v), 1 + (v.y - 1.262 - 0.95 * max(0, abs(v.x) - 0.055)) * 14, 1 + (0.168 - abs(v.x)) * 14), 0.016)
 part('hijab', scarf, ACCENT, (2000, 600, 150), headwear('hijab'), lambda p: (5, smooth(p.y, 1.42, 1.54), 0))
 
 # ------------------------------------------------------------- things they carry
@@ -1290,7 +1384,7 @@ part('straps', add(*straps), ACCENT, (320, 130, 30), acc('backpack'))
 part('bag', roundbox(0.24, 0.18, 0.075, 0.0, 0, 0, 0.02, 0.006).moved(lambda v: V((0.215 + v.z, 0.93 + v.y, -0.05 + v.x))), ACCENT, (280, 130, 44), acc('shoulderBag'))
 part('bagstrap', band('b', [((0.2, 1.0, 0.03), (0, 0, 1)), ((0.13, 1.12, 0.12), (1, .5, 0)), ((0.0, 1.27, 0.15), (.7, .7, 0)), ((-0.09, 1.42, 0.02), (1, 0.2, 0)), ((-0.05, 1.33, -0.14), (.7, .7, 0)), ((0.08, 1.15, -0.15), (.7, .7, 0)), ((0.2, 1.0, -0.12), (0, 0, 1))], 0.028, [tee, hood, shirt], 0.007, 38, 2)[0], ACCENT, (270, 130, 30), acc('shoulderBag'))
 part('camera', add(roundbox(0.12, 0.075, 0.045, 0, 1.13, 0.165, 0.008), roundbox(0.04, 0.02, 0.03, 0, 1.175, 0.165, 0.005), pipe([((0, 1.13, 0.185), 0.03), ((0, 1.13, 0.225), 0.03), ((0, 1.13, 0.226), 0.022)], 16)), FIXED, (320, 120, 24), acc('camera'), rgb=0x17171a)
-part('camstrap', add(*[band('c', [((0.055 * s, 1.15, 0.165), (1, 0, 0)), ((0.075 * s, 1.3, 0.13), (1, 0, 0)), ((0.07 * s, 1.44, 0.0), (1, 0, 0)), ((0.0, 1.43, -0.1), (0, 1, 0))], 0.016, [tee, shirt], 0.006, 16, 1)[0] for s in both]), FIXED, (110, 56, 0), acc('camera'), rgb=0x222226)
+part('camstrap', add(*[band('c', [((0.055 * s, 1.15, 0.165), (1, 0, 0)), ((0.075 * s, 1.3, 0.13), (1, 0, 0)), ((0.07 * s, 1.44, 0.0), (1, 0, 0)), ((0.0, 1.43, -0.1), (0, 1, 0))], 0.016, [tee, shirt, camp], 0.006, 16, 1)[0] for s in both]), FIXED, (110, 56, 0), acc('camera'), rgb=0x222226)
 
 
 def shades():
@@ -1341,19 +1435,27 @@ part('sack', add(sack, *handles).moved(lambda v: v + V((HX - 0.01, 0, 0))), FIXE
 
 # ------------------------------------------------------------- write three levels of detail
 R = random.Random(4)
-DIRS = [V((R.gauss(0, 1), R.gauss(0, 1), R.gauss(0, 1))).normalized() for _ in range(40)]
+DIRS = [V((R.gauss(0, 1), R.gauss(0, 1), R.gauss(0, 1))).normalized() for _ in range(9 if QUICK else 40)]
 
 
 def hang(s):
     """let the arms down"""
-    return s.moved(lambda v: turn(v, REST - SLOPE, arm_weight(v)))
+    return s.moved(lambda v: settle(turn(v, REST - SLOPE, arm_weight(v))))
+
+
+def settle(v):
+    """shoulders slope and sit a little further in than the clothes were cut for"""
+    x = abs(v.x)
+    if v.y > 1.5 or x < 0.07: return v
+    k = smooth(x, 0.09, 0.2)
+    return V((v.x - math.copysign(0.017 * k, v.x), v.y - 0.02 * smooth(x, 0.07, 0.19) * smooth(v.y, 1.16, 1.34), v.z))
 
 
 body_ = [q['s'] for q in parts if q['name'] in ('bust', 'arm', 'hand', 'leg', 'foot')]
 
 
 def shade_of(head):
-    u = hang(add(*body_, head, head.neck))
+    u = hang(add(*body_, head))
     gb = len(u.p)
     return Shape(u.p + [V((-9, 0, -9)), V((9, 0, -9)), V((9, 0, 9)), V((-9, 0, 9))], u.f + [(gb + 3, gb + 2, gb + 1, gb)])
 
@@ -1387,7 +1489,7 @@ def closest(tr, s, v):
 
 print('TIME shapes', round(time.time() - _t0, 1))
 levels = []
-for lv in range(3):
+for lv in range(1 if QUICK else 3):
     P, N, C, L, O, I, U = [], [], [], [], [], [], []
     count = 0
     for q in parts:
@@ -1423,6 +1525,8 @@ for lv in range(3):
                     a = v + nn[i] * 0.001
                     lo.p[i] = turn(v, REST - SLOPE, w)
                     nn[i] = (turn(a, REST - SLOPE, w) - lo.p[i]).normalized()
+        if q['opt'] != acc('umbrella'): lo.p = [settle(v) for v in lo.p]
+        else: lo.p = [v + V((0.017, 0, 0)) for v in lo.p]
         _t1 = time.time()
         base = len(P)
         gr = own_ground.get(q['opt'], ground)
@@ -1532,18 +1636,18 @@ if SHOW:
     A = ACC
     saree = {SKIN: (0.27, 0.12, 0.06), TOPC: (0.6, 0.4, 0.05), LOWC: (0.5, 0.02, 0.12), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.3, 0.05, 0.1), SHOE: (0.06, 0.035, 0.02)}
     line_ = [(0, 0, 1, 1, 0, 0), (1, 5, 3, 3, 0, A['sandals']), (0, 2, 5, 7, 0, A['sandals'] | A['moustache']), (1, 4, 6, 2, 0, A['shoulderBag'] | A['sandals']), (0, 1, 0, 5, 0, A['backpack'] | A['beard']), (1, 3, 1, 0, 3, A['shoppingBag']), (0, 0, 2, 7, 1, A['phone']), (1, 1, 4, 4, 2, A['camera'] | A['sunglasses'])]
-    for lv in range(3):
+    for lv in range(len(levels)):
         for i, q in enumerate(line_):
             n = dressed(*q, lv=lv, x=i * 0.75 + lv * 100, rgb=saree if i == 1 else None)
             print('PERSON', lv, i, n)
     plum = {SKIN: (0.42, 0.19, 0.1), TOPC: (0.07, 0.012, 0.065), LOWC: (0.27, 0.014, 0.17), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
-    for lv in range(3):
+    for lv in range(len(levels)):
         print('PERSON mayor', lv, dressed(1, 5, 8, 9, 0, A['sandals'], lv=lv, x=60 + lv, rgb=plum))
     white = {SKIN: (0.29, 0.125, 0.06), TOPC: (0.85, 0.86, 0.87), LOWC: (0.02, 0.022, 0.03), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.02, 0.02), SHOE: (0.06, 0.035, 0.02)}
-    for lv in range(3):
+    for lv in range(len(levels)):
         print('PERSON manoj', lv, dressed(0, 0, 7, 8, 0, A['watch'] | A['scruff'], lv=lv, x=50 + lv, rgb=white))
     khaki = {SKIN: (0.2, 0.09, 0.045), TOPC: (0.36, 0.25, 0.12), LOWC: (0.36, 0.25, 0.12), HAIRC: (0.012, 0.01, 0.008), ACCENT: (0.02, 0.026, 0.06), SHOE: (0.01, 0.01, 0.01)}
-    for lv in range(3):
+    for lv in range(len(levels)):
         print('PERSON police', lv, dressed(0, 0, 1, 7, 4, A['moustache'], lv=lv, x=70 + lv, rgb=khaki))
     scene.render.engine = 'BLENDER_WORKBENCH'
     sh = scene.display.shading
@@ -1554,6 +1658,7 @@ if SHOW:
     scene.camera = cam
     cam.data.type = 'ORTHO'
     def shot(name, p, l, w):
+        if QUICK and name not in QUICK.split(','): return
         cam.location, cam.data.ortho_scale = B(*p), w
         cam.rotation_euler = (Vector(B(*l)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(SHOW, name + '.png')

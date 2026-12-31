@@ -62,7 +62,7 @@ class Head:
         self.V = h.V * s + o
         self.s, self.o = s, o
         keep = (self.V[src, 1] > 1.32) & (abs(self.V[src, 0]) < 0.135)
-        self.src, self.muv, self.tri = src, muv, tri[keep[tri].all(1)]
+        self.src, self.muv, self.tri, self.all = src, muv, tri[keep[tri].all(1)], tri
         esrc, euv, etri = triangles(eye, et, ef)
         self.EP, self.EUV, self.EF = eye[esrc] * s + o, euv, etri
 

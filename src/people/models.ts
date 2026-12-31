@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHONE } from '../ui/device';
 import { addLampLight } from '../world/lamplight';
 
 // Pedestrians: everyone is drawn from one mesh per level of detail, made in Blender
@@ -15,7 +16,7 @@ import { addLampLight } from '../world/lamplight';
 //     don't. 7: figure (1 men, 2 women; + 4: but not with the sleek hair; + 8: children, whose mesh has only their own heads).
 //   uv: place in faces.webp: skin, lips and eyes relative to the slot's colour (x 0.7), alpha: 1 skin, 0.1 eyebrow,
 //     which takes the hair's colour. Everything but heads points at a plain patch.
-//   colour: shading and tint of the slot's colour, 255 = 1.25; alpha: whiskers, 0 none
+//   colour: shading and tint of the slot's colour, 255 = 1.25; alpha: whiskers, 0 none; on hair, how far it has thinned out to skin
 // Per instance: aOpt = styles (lower, top, hair, head), aAcc = accessory bits, aColA / aColB =
 // palette indices (skin, top, lower, hair / accent, shoes) plus figure and stoop, aAnim = pose.
 // Local forward is +Z, the person's left is +X, feet at y = 0, top of the head about 1.72 m.
@@ -28,6 +29,9 @@ export const HAIR = { none: 0, short: 1, long: 2, bun: 3, ponytail: 4, curly: 5,
 export const HEAD = { none: 0, cap: 1, sunhat: 2, hijab: 3, peaked: 4 } as const;
 /** swept: short sides, tousled on top; sleek: parted in the middle, low bun (and a smile) */
 export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella: 16, sunglasses: 32, shoppingBag: 64, sandals: 128, moustache: 256, beard: 512, watch: 1024, scruff: 2048 } as const;
+/** what is printed on the cloth, kept in the accessory bits above those: PRINT.x * ON_TOP, PRINT.x * ON_LOWER */
+export const PRINT = { plain: 0, checks: 1, stripes: 2, flowers: 3, motifs: 4, hoops: 5, chest: 6 } as const;
+export const ON_TOP = 4096, ON_LOWER = 32768;
 
 /** joints, as in people.py */
 export const HIP_Y = 0.928;
@@ -57,9 +61,51 @@ async function loadFaces(url: string) {
   }
 }
 
+/** folds, prints and hair (cloth.py), a layer each: slope across and up, height */
+const LAYERS = 10;
+const cloth = { value: arrayOf(new Uint8Array(LAYERS * 4).map((_, i) => (i % 4 < 2 ? 128 : i % 4 < 3 ? 64 : 255)), 1) as THREE.Texture };
+function arrayOf(px: Uint8Array, size: number) {
+  const t = new THREE.DataArrayTexture(px as Uint8Array<ArrayBuffer>, size, size, LAYERS);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = size > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  t.generateMipmaps = size > 1;
+  t.needsUpdate = true;
+  return t;
+}
+/** metres round and up that each layer covers, and how high it stands (m) */
+const SPAN: [number, number, number][] = [[1, 0.75, 0.0052], [0.42, 0.65, 0.005], [0.5, 1, 0.006], [1.1, 1, 0.009], [1, 1, 0], [1, 1, 0], [1, 1, 0], [1, 1, 0], [0.2, 0.2, 0.0022], [0.13, 0.13, 0.004]];
+async function loadCloth(url: string) {
+  try {
+    const im = await new THREE.ImageLoader().loadAsync(url), n = PHONE ? 256 : 512;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d', { willReadFrequently: true })!, out = new Uint8Array(n * n * 4 * LAYERS), h = new Float32Array(n * n);
+    SPAN.forEach(([w, tall, high], k) => {
+      g.drawImage(im, 0, k * im.width, im.width, im.width, 0, 0, n, n);
+      const d = g.getImageData(0, 0, n, n).data;
+      for (let i = 0; i < h.length; i++) h[i] = d[i * 4];
+      const kx = (((high / 255) * n) / w / 2 / 1.5) * 127, ky = (((high / 255) * n) / tall / 2 / 1.5) * 127;
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+        const row = y * n, up = (k < 4 ? Math.max(0, y - 1) : (y + n - 1) % n) * n, dn = (k < 4 ? Math.min(n - 1, y + 1) : (y + 1) % n) * n, at = (k * n * n + i) * 4;
+        out[at] = Math.max(0, Math.min(255, 128 + (h[row + ((x + 1) % n)] - h[row + ((x + n - 1) % n)]) * kx));
+        out[at + 1] = Math.max(0, Math.min(255, 128 + (h[up + x] - h[dn + x]) * ky));
+        out[at + 2] = h[i];
+        out[at + 3] = 255;
+      }
+    });
+    const t = arrayOf(out, n);
+    t.anisotropy = PHONE ? 2 : 4;
+    t.onUpdate = () => { t.image = { data: new Uint8Array(0) as Uint8Array<ArrayBuffer>, width: n, height: n, depth: LAYERS }; }; // the graphics chip has it now
+    cloth.value = t;
+  } catch (e) {
+    console.warn('the picture of cloth could not be loaded:', e);
+  }
+}
+
 export async function loadPeople(base: string) {
   try {
-    const [r] = await Promise.all([fetch(`${base}people.bin`), loadFaces(`${base}faces.webp`)]);
+    const [r] = await Promise.all([fetch(`${base}people.bin`), loadFaces(`${base}faces.webp`), loadCloth(`${base}cloth.webp`)]);
     if (!r.ok) throw new Error(`${r.status}`);
     let buf = await r.arrayBuffer(), dv = new DataView(buf);
     // the browser may still hold the file of an older version
@@ -173,14 +219,14 @@ void pose(inout vec3 p, inout vec3 n) {
   if (aColB.z > 0.75) {
     float y = p.y, trunk = arm || head || leg || skirt ? 1.0 - w : 1.0;
     if (arm) {
-      float cx = sign(p.x) * (0.17 + (${f(SHOULDER_Y)} - y) * 0.123);
+      float cx = sign(p.x) * (0.153 + (${f(SHOULDER_Y)} - y) * 0.123);
       p.x = mix(p.x, cx + (p.x - cx) * 0.88 - sign(p.x) * 0.02, w);
       p.z = mix(p.z, -0.055 + (p.z + 0.055) * 0.88, w);
     }
     p.x *= 1.0 + trunk * (0.07 * exp(-pow((y - 0.9) / 0.08, 2.0)) - 0.1 * exp(-pow((y - 1.09) / 0.07, 2.0)) - 0.1 * smoothstep(1.2, 1.34, y) * (1.0 - smoothstep(1.39, 1.45, y)));
     p.z = -0.02 + (p.z + 0.02) * (1.0 - 0.1 * trunk * exp(-pow((y - 1.09) / 0.08, 2.0)));
-    vec2 b = vec2((abs(p.x) - 0.068) / 0.055, (y - 1.235) / (y > 1.235 ? 0.075 : 0.05));
-    float h = trunk * 0.04 * exp(-dot(b, b)) * smoothstep(0.0, 0.06, p.z);
+    vec2 b = vec2((abs(p.x) - 0.064) / 0.062, (y - 1.235) / (y > 1.235 ? 0.085 : 0.062));
+    float h = trunk * 0.031 * exp(-dot(b, b)) * smoothstep(0.0, 0.06, p.z);
     p.z += h;
     n = normalize(n + vec3(sign(p.x) * b.x / 0.055, b.y / 0.06, 0.0) * h * 1.4 * step(0.0, n.z));
   }
@@ -251,7 +297,7 @@ void pose(inout vec3 p, inout vec3 n) {
     pRot(p, n, ELBOW, el * k);
     if (turn != 0.0) {
       // the forearm in across the body
-      float sg = sign(p.x), c = cos(turn * k), s = sin(turn * k), ex = sg * 0.2;
+      float sg = sign(p.x), c = cos(turn * k), s = sin(turn * k), ex = sg * 0.185;
       vec2 q = vec2(p.x - ex, p.z - ELBOW.y);
       p.xz = vec2(ex + q.x * c - sg * q.y * s, ELBOW.y + sg * q.x * s + q.y * c);
       n.xz = vec2(n.x * c - sg * n.z * s, sg * n.x * s + n.z * c);
@@ -282,13 +328,89 @@ const uTime = { value: 0 };
 /** seconds, for people looking about */
 export const setPeopleTime = (t: number) => { uTime.value = t; };
 
+/** what cloth and hair look like close to: colour, and the slope of the surface over the screen */
+const CLOTH = /* glsl */ `
+uniform highp sampler2DArray uCloth;
+varying vec4 vRest;
+varying vec3 vWear; // how much this is sleeve, print, style above the waist
+vec2 clSlope = vec2(0.0);
+vec3 clAt(float layer, vec2 st, vec2 gx, vec2 gy, vec2 size, float much) {
+  vec3 c = textureGrad(uCloth, vec3(st.x / size.x, -st.y / size.y, layer), gx / size, gy / size).rgb;
+  vec2 s = (c.rg - 0.502) * 3.0 * much; // across, up
+  clSlope += vec2(dot(s, gx), dot(s, gy));
+  return c;
+}
+float wear(inout vec3 col, float thin) {
+  vec3 p = vRest.xyz;
+  float kind = floor(vRest.w + 0.5), print = floor(vWear.y + 0.5);
+  if (kind > 3.5 && kind < 5.5) {
+    vec3 q = p - vec3(0.0, 1.635, -0.012);
+    float top = smoothstep(0.045, 0.085, q.y) * step(-0.12, q.z), h;
+    vec2 a = vec2(atan(q.x, q.z) * 0.1, p.y), b = vec2(q.x, q.z);
+    vec2 ax = dFdx(a), ay = dFdy(a), bx = dFdx(b), by = dFdy(b);
+    if (abs(ax.x) > 0.3) ax.x -= sign(ax.x) * 0.62832;
+    if (abs(ay.x) > 0.3) ay.x -= sign(ay.x) * 0.62832;
+    float layer = kind < 4.5 ? 8.0 : 9.0, size = kind < 4.5 ? 0.2 : 0.13;
+    h = 0.0;
+    if (top < 0.99) h += clAt(layer, a, ax, ay, vec2(size), 1.0 - top).b * (1.0 - top);
+    if (top > 0.01) h += clAt(layer, b, bx, by, vec2(size), top).b * top;
+    col *= kind < 4.5 ? 0.45 + 1.1 * h : 0.35 + 1.3 * h;
+    return smoothstep(0.2, 0.9, thin + (0.5 - h) * 0.6);
+  }
+  // round the body, the arm, the leg or the skirt, starting at the back; and up; in metres
+  float layer, w, y0 = 0.0, y1 = 1.0, much = 1.0;
+  vec2 c;
+  if (kind < 1.5) {
+    if (vWear.x > 0.5) { layer = 1.0; w = 0.42; y0 = 0.75; y1 = 1.4; c = vec2(p.x - sign(p.x) * (0.153 + (1.34 - p.y) * 0.123), p.z + 0.055); if (p.x < 0.0) c.x = -c.x; }
+    else { layer = 0.0; w = 1.0; y0 = 0.75; y1 = 1.5; c = vec2(p.x, p.z + 0.02); }
+  } else if (kind < 2.5) { layer = 2.0; w = 0.5; c = vec2(p.x - sign(p.x) * 0.09, p.z + 0.03); if (p.x < 0.0) c.x = -c.x; much = 1.0 - smoothstep(0.86, 0.95, p.y); }
+  else if (kind < 3.5) { layer = 3.0; w = 1.1; c = vec2(p.x, p.z + 0.03); much = 1.0 - smoothstep(0.9, 1.0, p.y); }
+  else { layer = 3.0; w = 1.1; c = vec2(p.x, p.z + 0.03); y0 = 0.9; y1 = 1.9; much = 0.7 * (1.0 - smoothstep(1.45, 1.56, p.y)); }
+  vec2 st = vec2((atan(c.x, c.y) / 6.28319 + 0.5) * w, clamp(p.y, y0 + 0.004, y1 - 0.004) - y1);
+  vec2 gx = dFdx(st), gy = dFdy(st);
+  if (abs(gx.x) > w * 0.5) gx.x -= sign(gx.x) * w;
+  if (abs(gy.x) > w * 0.5) gy.x -= sign(gy.x) * w;
+  // where a sleeve is sewn on, the two ways of measuring meet: no steeper there than the surface itself
+  vec2 lim = vec2(length(dFdx(p)), length(dFdy(p))) * 1.6 + 1e-5;
+  gx = clamp(gx, -lim.x, lim.x); gy = clamp(gy, -lim.y, lim.y);
+  float lum = dot(col, vec3(0.3, 0.6, 0.1));
+  if (print > 0.5) {
+    vec3 other = lum > 0.32 ? col * col * vec3(0.3, 0.36, 0.45) : mix(col * 1.6, vec3(0.75, 0.7, 0.58), 0.62);
+    float k = 0.0;
+    vec2 at = vec2(st.x, p.y);
+    if (print < 1.5) k = 0.75 * textureGrad(uCloth, vec3(at / 0.125, 4.0), gx / 0.125, gy / 0.125).b;
+    else if (print < 2.5) k = 0.6 * textureGrad(uCloth, vec3(at / 0.1, 5.0), gx / 0.1, gy / 0.1).b;
+    else if (print < 3.5) k = 0.85 * textureGrad(uCloth, vec3(at / 0.25, 6.0), gx / 0.25, gy / 0.25).b;
+    else if (print < 4.5) k = 0.7 * textureGrad(uCloth, vec3(at / 0.125, 7.0), gx / 0.125, gy / 0.125).b;
+    else if (print < 5.5) k = 0.85 * textureGrad(uCloth, vec3(at.yx / 0.4, 5.0), gx.yx / 0.4, gy.yx / 0.4).b;
+    else if (vWear.x < 0.5 && p.z > 0.0) {
+      // something printed on the chest
+      vec2 e = abs(vec2(p.x, p.y - 1.245)) - vec2(0.075, 0.05);
+      float in_ = 1.0 - smoothstep(-0.003, 0.003, max(e.x, e.y));
+      k = in_ * (0.35 + 0.6 * textureGrad(uCloth, vec3(at / 0.15, 6.0), gx / 0.15, gy / 0.15).b);
+    }
+    col = mix(col, other, k);
+  }
+  // the weave, while it is big enough to see
+  float fine = 1.0 - smoothstep(0.0006, 0.0022, length(vec2(length(gx), length(gy))));
+  if (fine > 0.0) {
+    vec2 t = vec2(st.x, p.y) * 2100.0;
+    col *= 1.0 + fine * 0.1 * (kind > 1.5 && kind < 2.5 ? sin(t.x + t.y) : sin(t.x) * sin(t.y));
+  }
+  float h = clAt(layer, st, gx, gy, vec2(w, y1 - y0), much).b;
+  col *= mix(1.0, 0.8 + 0.5 * h, much);
+  return thin;
+}
+`;
+
 function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boolean, palette?: { value: THREE.Texture }) {
   shader.uniforms.uTime = uTime;
   shader.vertexShader = INJECT_DECL + shader.vertexShader;
   if (colours) {
     shader.uniforms.uPal = palette!;
     shader.uniforms.uFaces = faces;
-    shader.vertexShader = 'uniform sampler2D uPal;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.vertexShader
+    shader.uniforms.uCloth = cloth;
+    shader.vertexShader = 'uniform sampler2D uPal;\nvarying vec4 vRest;\nvarying vec3 vWear;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 posed = position;
         pose(posed, objectNormal);`)
@@ -300,19 +422,31 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
           vHairy = vColor.a;
           vColor.a = 1.0;
           vFace = uv;
-          vBrow = texelFetch(uPal, ivec2(int(aColA.w + 0.5), 0), 0).rgb;
+          vBrow = texelFetch(uPal, ivec2(int((sl > 3.5 && sl < 4.5 ? aColA.x : aColA.w) + 0.5), 0), 0).rgb;
+          // for the folds and prints: where this is on the body as modelled, and what it is made of:
+          // 1 above the waist, 2 trousers, 3 skirts, 4 hair, 5 curls, 6 a headscarf
+          vRest = vec4(position, sl < 1.5 || sl > 5.5 ? 0.0 : sl < 2.5 ? 1.0 : sl < 3.5 ? (aOpt.x < 1.5 ? 2.0 : 3.0) : sl < 4.5 ? (aOpt.z > 4.5 && aOpt.z < 5.5 ? 5.0 : 4.0) : aOpt.w > 2.5 && aOpt.w < 3.5 && floor(aWhen / 4096.0) == 4.0 ? 6.0 : 0.0);
+          vWear = vec3(aPart.y > 2.5 && aPart.y < 4.5 ? aPart.z / 255.0 : 0.0, sl < 2.5 ? mod(floor(aAcc / 4096.0), 8.0) : sl < 3.5 ? mod(floor(aAcc / 32768.0), 8.0) : 0.0, aOpt.y);
           vColor.rgb *= 1.25;
-          vRough = sl < 0.5 ? 0.5 : sl < 1.5 ? 0.58 : sl < 3.5 ? 0.9 : sl < 4.5 ? 0.5 : 0.75;
+          vRough = sl < 0.5 ? 0.5 : sl < 1.5 ? 0.58 : sl < 3.5 ? 0.88 : sl < 4.5 ? 0.6 : 0.75;
           if (sl > 0.5) {
             float idx = sl < 1.5 ? aColA.x : sl < 2.5 ? aColA.y : sl < 3.5 ? aColA.z : sl < 4.5 ? aColA.w : sl < 5.5 ? aColB.x : aColB.y;
             vColor.rgb *= texelFetch(uPal, ivec2(int(idx + 0.5), 0), 0).rgb;
           }
         }`);
-    shader.fragmentShader = 'uniform sampler2D uFaces;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.fragmentShader
+    shader.fragmentShader = CLOTH + 'uniform sampler2D uFaces;\nvarying float vRough;\nvarying float vHairy;\nvarying vec2 vFace;\nvarying vec3 vBrow;\n' + shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec4 fc = texture2D(uFaces, vFace);
-          diffuseColor.rgb = mix(diffuseColor.rgb * fc.rgb / 0.7, vBrow, max((1.0 - fc.a) * 0.95, vHairy));
+          float thin = vHairy;
+          if (vRest.w > 0.5) thin = wear(diffuseColor.rgb, thin);
+          diffuseColor.rgb = mix(diffuseColor.rgb * fc.rgb / 0.7, vBrow, max((1.0 - fc.a) * 0.95, thin));
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (vRest.w > 0.5) {
+          vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px);
+          float det = dot(px, r1) * faceDirection;
+          normal = normalize(abs(det) * normal - sign(det) * (clSlope.x * r1 + clSlope.y * r2));
         }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
   } else {
@@ -326,7 +460,7 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const pal = { value: palette as THREE.Texture };
   m.onBeforeCompile = (s) => inject(s, true, pal);
-  m.customProgramCacheKey = () => 'pedestrian-v8';
+  m.customProgramCacheKey = () => 'pedestrian-v9';
   addLampLight(m);
   return m;
 }
@@ -334,6 +468,6 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
 export function personDepthMaterial(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (s) => inject(s, false);
-  m.customProgramCacheKey = () => 'pedestrian-depth-v7';
+  m.customProgramCacheKey = () => 'pedestrian-depth-v8';
   return m;
 }

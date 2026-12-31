@@ -61,7 +61,8 @@ const ShadeShader = {
           float q = dot(v, v);
           sum += max(dot(v, nor) - 0.012 * z * 0.12 - 0.02, 0.0) / (q + 0.03) * smoothstep(3.2, 0.6, q);
         }
-        ao = mix(clamp(1.0 - sum * 0.3, 0.0, 1.0), 1.0, smoothstep(70.0, 130.0, z));
+        // close to, an arm against a body would go black: there is never that little light
+        ao = mix(clamp(1.0 - sum * 0.3, mix(0.62, 0.1, smoothstep(2.5, 14.0, z)), 1.0), 1.0, smoothstep(70.0, 130.0, z));
       }
       float open = 0.0;
       if (uRays > 0.0) {
