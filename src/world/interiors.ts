@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BUILDING_STYLES, ROAD_TYPES, type CityData, type Flat } from '../types';
 import type { Collision } from './collision';
 import { frame, px, pz, type Frame } from './towerKit';
-import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
+import { Interior, Kit, addIndoorLight, indoor, finishFittings, hex, made, PALETTE, type Lift, type RGB, type Stop } from './interiorKit';
 import { DETAIL_LEVELS, personGeometry, personMaterial } from '../people/models';
 import { gone, next, urgent, type Spot } from './nearby';
 import { PHONE } from '../ui/device';
@@ -31,11 +31,11 @@ interface Style { stone: RGB; wall: RGB; accent: RGB; wood: RGB; seat: RGB }
 interface Level { name: string; y: number; h: number; r: Rect; kind: Kind; glass?: string; door?: number; doorH?: number; holes?: number[][]; keep?: Rect[]; open?: boolean; gap?: [number, number, number] }
 
 const STYLE: Record<string, Style> = {
-  gold: { stone: hex(0xd8cbb4), wall: hex(0xe9dfcc), accent: hex(0x9c6a2c), wood: hex(0x7a5233), seat: hex(0x8a3b32) },
-  sea: { stone: hex(0xd5d8d6), wall: hex(0xe8ebe9), accent: hex(0x2f6f7a), wood: hex(0x9a7a55), seat: hex(0x2f5f72) },
-  dark: { stone: hex(0xb9b2a6), wall: hex(0xcfc6b8), accent: hex(0x5a3b28), wood: hex(0x5b4030), seat: hex(0x4b5a4a) },
-  colonial: { stone: hex(0xcbb99a), wall: hex(0xf3ecdc), accent: hex(0x6b4a2c), wood: hex(0x5a3a22), seat: hex(0xb58a4a) },
-  lotus: { stone: hex(0xcfd0d6), wall: hex(0xe7e4ea), accent: hex(0x7a2f62), wood: hex(0x8a6a7a), seat: hex(0x6d3a66) },
+  gold: { stone: hex(0xd8cbb4), wall: hex(0xe9dfcc), accent: hex(0x9c6a2c), wood: made('wood', 0x7a5233), seat: made('cloth', 0x8a3b32) },
+  sea: { stone: hex(0xd5d8d6), wall: hex(0xe8ebe9), accent: hex(0x2f6f7a), wood: made('wood', 0x9a7a55), seat: made('cloth', 0x2f5f72) },
+  dark: { stone: hex(0xb9b2a6), wall: hex(0xcfc6b8), accent: hex(0x5a3b28), wood: made('wood', 0x5b4030), seat: made('cloth', 0x4b5a4a) },
+  colonial: { stone: hex(0xcbb99a), wall: hex(0xf3ecdc), accent: hex(0x6b4a2c), wood: made('wood', 0x5a3a22), seat: made('cloth', 0xb58a4a) },
+  lotus: { stone: hex(0xcfd0d6), wall: hex(0xe7e4ea), accent: hex(0x7a2f62), wood: made('wood', 0x8a6a7a), seat: made('cloth', 0x6d3a66) },
 };
 
 const overlaps = (r: Rect, u: number, d: number, m: number) => u > r[0] - m && u < r[1] + m && d > r[2] - m && d < r[3] + m;
@@ -104,7 +104,7 @@ function furnish(k: Kit, L: Level, keep: Rect[], st: Style) {
   /** a sitting group: two sofas facing over a low table on a rug */
   const seats = (u: number, d: number) => {
     if (!claim(u, d, 1.9)) return;
-    k.deco(u - 1.7, u + 1.7, y + 0.005, y + 0.02, d - 1.8, d + 1.8, st.accent.clone().lerp(PALETTE.WHITE, 0.25));
+    k.deco(u - 1.7, u + 1.7, y + 0.005, y + 0.02, d - 1.8, d + 1.8, made('cloth', st.accent.clone().lerp(PALETTE.WHITE, 0.25)));
     k.sofa(u, y + 0.02, d + 1.25, 0, st.seat); k.sofa(u, y + 0.02, d - 1.25, 2, st.seat); k.lowTable(u, y + 0.02, d, st.wood);
   };
   const counter = (u: number, d: number, w: number, rot: number, back: boolean, title: string) => {
@@ -143,8 +143,8 @@ function furnish(k: Kit, L: Level, keep: Rect[], st: Style) {
   } else if (L.kind === 'suite') {
     // bed against the side wall, desk, wardrobe, armchairs by the window
     const s = k.sub(u0 + 0.1, (d0 + d1) / 2, 1);
-    s.box(-1.1, 1.1, y, y + 0.55, -2.3, -0.1, hex(0xf4f1ea)); s.deco(-1.15, 1.15, y + 0.55, y + 0.6, -2.35, -1, st.seat); s.deco(-1.5, 1.5, y, y + 1.35, -0.12, 0, st.wood);
-    for (const a of [-0.55, 0.55]) s.deco(a - 0.38, a + 0.38, y + 0.55, y + 0.7, -0.7, -0.25, PALETTE.WHITE);
+    s.col(-1.1, 1.1, y, y + 0.55, -2.3, -0.1); s.soft(-1.1, 1.1, y + 0.12, y + 0.57, -2.3, -0.1, 0.07, made('cloth', 0xe9e4d8)); s.soft(-1.14, 1.14, y + 0.3, y + 0.61, -2.34, -1, 0.05, st.seat); s.deco(-1.5, 1.5, y, y + 1.35, -0.12, 0, st.wood);
+    for (const a of [-0.55, 0.55]) s.soft(a - 0.38, a + 0.38, y + 0.54, y + 0.68, -0.72, -0.25, 0.06, made('cloth', 0xf2efe6), 0.05);
     for (const a of [-1.55, 1.55]) { s.box(a - 0.25, a + 0.25, y, y + 0.5, -0.6, -0.12, st.wood); s.deco(a - 0.12, a + 0.12, y + 0.65, y + 0.95, -0.45, -0.22, hex(0xffe0ac), 1.5); }
     keep.push([u0, u0 + 3, (d0 + d1) / 2 - 2, (d0 + d1) / 2 + 2]);
     if (claim(u1 - 2.4, d0 + 2.4, 1.5)) { k.sofa(u1 - 2.4, y, d0 + 2.9, 0, st.seat); k.lowTable(u1 - 2.4, y, d0 + 1.6, st.wood, 0.4); }
@@ -164,7 +164,7 @@ function furnish(k: Kit, L: Level, keep: Rect[], st: Style) {
 const SHOPS = ['Ceylon Thread', 'Cinnamon & Co', 'Kopi Kade', 'Batik House', 'Leaf & Lotus Tea', 'Isle Roasters', 'Monsoon Wear', 'Page & Palm Books', 'Juice Junction', 'Indigo Loom', 'Spice Route', 'Harbour Bakery',
   'Little Lanka Toys', 'Gem & Tide', 'Hopper Hut', 'Coast Outfitters', 'Paper Boat', 'Mango Tree Cafe', 'Saree Street', 'Tuk Tuk Gifts', 'Island Scoops', 'Sole Mates', 'Pixel Bay', 'Noodle Bar'];
 
-export interface Plan { name: string; f: Frame; roof?: number; draw(k: Kit): void; signs?: string }
+export interface Plan { name: string; f: Frame; roof?: number; /** small, and looked at closely */ fine?: boolean; draw(k: Kit): void; signs?: string }
 
 /** the mall: four floors of shops round an atrium, with escalators crossing it */
 interface Mall { name: string; style: keyof typeof STYLE; /** floors by name, the food court last */ floors: string[]; roof?: [number, string]; canopy?: boolean }
@@ -405,7 +405,7 @@ export class Interiors {
 
   /** the ones still to be built, and the lights of the next one if they are gathered already */
   private rest: Plan[] = [];
-  private lamps: { p: Plan; lights: Interior['lights'] } | null = null;
+  private lamps: { p: Plan; lights: Interior['lights']; solids: Interior['solids'] } | null = null;
 
   /** on a phone: every one of them, there or not (null: they are all built and stay) */
   private spots: (Spot & { p: Plan })[] | null = null;
@@ -431,14 +431,16 @@ export class Interiors {
   private note(p: Plan) { this.spots?.push({ name: p.name, x: p.f.ox, z: p.f.oz, built: false, keep: p.name === HOME_NAME, p }); }
   private gather(p: Plan) {
     const first = new Interior(p.name, p.f, true);
+    first.fine = !!p.fine;
     p.draw(first.kit());
     const spot = this.spots?.find((s) => s.p === p);
     if (spot && !spot.reach) { first.space.finish(); spot.reach = first.space.centre; }
-    return (this.lamps = { p, lights: first.lights });
+    return (this.lamps = { p, lights: first.lights, solids: first.solids });
   }
   private furnish(p: Plan) {
     const b = new Interior(p.name, p.f);
-    b.lights = (this.lamps?.p === p ? this.lamps : this.gather(p)).lights; b.known = true;
+    const seen = this.lamps?.p === p ? this.lamps : this.gather(p);
+    b.lights = seen.lights; b.solids = seen.solids; b.fine = !!p.fine; b.known = true;
     this.lamps = null;
     p.draw(b.kit());
     finishFittings(b);
@@ -598,7 +600,7 @@ export class Interiors {
 
     out.push(...airportPlans(), ...venuePlans(), ...hallPlans(), ...(EXTRA?.plans() ?? []));
     if (find('Town Hall, Colombo')) add('Colombo Town Hall', TOWN_HALL, townHall);
-    if (city.home) add(HOME_NAME, HOME, homeRooms);
+    if (city.home) out.push({ name: HOME_NAME, f: HOME, draw: homeRooms, fine: true });
 
     // the other big hotels: their outlines come from the map, so the way in is worked out
     const hotels: [string, string, keyof typeof STYLE, boolean][] = [

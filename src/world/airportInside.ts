@@ -4,7 +4,7 @@ import { BIA, DOM, PLAN, SMALL, at, uv } from './airportSite';
 import { gateSpot } from './airports';
 import { doorOf } from '../player/airliners';
 import { frame, type Frame } from './towerKit';
-import { hex, indoor, PALETTE, type Kit, type RGB } from './interiorKit';
+import { hex, made, indoor, PALETTE, type Kit, type RGB } from './interiorKit';
 import type { BoardRow } from './flights';
 import type { Plan } from './interiors';
 
@@ -13,7 +13,7 @@ import type { Plan } from './interiors';
 // its far end. Shop and airline names are made up, apart from SriLankan.
 
 const Y = 0.16, UP = 4.9, H = 8.8, LOW = 4.3;
-const STONE = hex(0xd8ccb6), WALL = hex(0xecebe6), BLUE = hex(0x2a5fae), RED = hex(0xb4232c), GREY = hex(0xb5b9bb), YELLOW = '#f2c230', INK = '#1c1c1c', NAVY = '#17335e', CEIL = hex(0xf3f3ef);
+const STONE = hex(0xd8ccb6), WALL = hex(0xecebe6), BLUE = hex(0x2a5fae), RED = hex(0xb4232c), GREY = made('metal', 0xb5b9bb), YELLOW = '#f2c230', INK = '#1c1c1c', NAVY = '#17335e', CEIL = hex(0xf3f3ef);
 
 // ---------- the screens ----------
 const screens = new Map<string, { c: HTMLCanvasElement; t: THREE.CanvasTexture; m: THREE.MeshBasicMaterial; said: string }>();
@@ -308,7 +308,7 @@ function pier(k: Kit) {
 
 // ---------- the domestic terminal ----------
 function small(k: Kit) {
-  const W = 29.8, D = 15.8, h = 4.3, wood = hex(0x7a5233), wall = hex(0xf3ead8), teal = hex(0x17617a);
+  const W = 29.8, D = 15.8, h = 4.3, wood = made('wood', 0x7a5233), wall = hex(0xf3ead8), teal = hex(0x17617a);
   k.room(-W, W, Y - 0.6, h + 0.5, 0.05, D);
   k.floor(-W, W, 0.3, D - 0.1, Y, hex(0xc9a584), { tile: 0.45 });
   k.ceilingLights(-W + 1, W - 1, 1, D - 1, h, Y, 5, 0.7, hex(0xffecc8)); ceiling(k, -W, W, 0.3, D, h, hex(0xe9dcc2));

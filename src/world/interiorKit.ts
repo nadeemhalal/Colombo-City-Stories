@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from './geom';
+import { PHONE } from '../ui/device';
+import { wearNoise } from './lamplight';
 import { type Frame, px, pz } from './towerKit';
 
 // Building blocks for the walk-in interiors: rooms, floors with openings, shops, escalators and lifts.
@@ -10,6 +12,16 @@ import { type Frame, px, pz } from './towerKit';
 
 export type RGB = THREE.Color;
 export const hex = (h: number) => new THREE.Color(h);
+
+/** What a thing indoors is made of. A colour can carry it along, and keeps it when it is copied or made lighter. */
+export const STUFF = { wall: 1, wood: 2, cloth: 3, gloss: 4, metal: 5, cement: 6, weave: 7, plastic: 8 } as const;
+export class Made extends THREE.Color {
+  stuff = 0;
+  override clone(): this { const c = new Made(this.r, this.g, this.b); c.stuff = this.stuff; return c as this; }
+}
+export const made = (of: keyof typeof STUFF, c: number | RGB): RGB => { const m = new Made(c); m.stuff = STUFF[of]; return m; };
+/** the number a surface's corners hold: above nothing the size of its floor tiles, below it what it is made of and which way its grain runs (0 along u, 1 up, 2 along d) */
+export const surface = (col: RGB, tile = 0, along = 0, glow = 0) => (glow ? -99 : tile > 0 ? tile : col instanceof Made && col.stuff ? -(col.stuff * 4 + along) : 0);
 
 /** a solid box in building axes; with a slope its heights are measured from a line rising along u or d */
 export interface Col {
@@ -170,6 +182,22 @@ export class Space {
   }
 }
 
+/** how much room there is round a point in a room: dark in corners and under furniture. Boxes as [u0, u1, y0, y1, d0, d1] */
+export type Solid = [number, number, number, number, number, number];
+export function openness(solids: Solid[], u: number, y: number, d: number, nu: number, ny: number, nd: number): number {
+  let k = 1;
+  for (const [h, w] of [[0.07, 0.3], [0.22, 0.34], [0.55, 0.3]]) {
+    const a = u + nu * h, b = y + ny * h, c = d + nd * h;
+    let q = h * h;
+    for (const s of solids) {
+      const x = Math.max(s[0] - a, a - s[1], 0), v = Math.max(s[2] - b, b - s[3], 0), z = Math.max(s[4] - c, c - s[5], 0);
+      q = Math.min(q, x * x + v * v + z * z);
+    }
+    k *= 1 - w * (1 - Math.sqrt(q) / h);
+  }
+  return k;
+}
+
 interface Light { u: number; y: number; d: number; i: number; y0: number; y1: number }
 interface BoxOpts { solid?: boolean; glow?: number; tile?: number; sub?: number; bottom?: boolean }
 export interface Stop { y: number; name: string }
@@ -187,6 +215,64 @@ class NoMesh extends MeshBuilder {
 }
 
 const LAMP_CELL = 8;
+// Nothing in a house is one plain colour: paint goes on in strokes and gets dirty where hands and chairs touch it, wood
+// has its grain, cloth its threads, and a cement floor wears pale where people walk. Laid on in the building's own axes.
+// FINE is the smallest grain: a phone's screen can't show it, so there it isn't worked out.
+const SURFACES = /* glsl */ `
+  float code = floor(0.5 - vTile), stuff = floor(code / 4.0), along = code - stuff * 4.0;
+  vec3 b = vec3(dot(vP.xz, uAxis), vP.y, dot(vP.xz, vec2(-uAxis.y, uAxis.x))), m = abs(vec3(dot(vN.xz, uAxis), vN.y, dot(vN.xz, vec2(-uAxis.y, uAxis.x))));
+  vec2 f = m.y > 0.6 ? b.xz : m.x > m.z ? b.zy : b.xy;
+  vec3 c = diffuseColor.rgb, eye = normalize(cameraPosition - vP), n = normalize(vN);
+  float rim = 1.0 - abs(dot(eye, n));
+  #define NOISE(p) (texture2D(uWearN, p).r - 0.5)
+  #define FINE(p) ${PHONE ? '0.0' : 'NOISE(p)'}
+  if (stuff < 0.5) {
+    c *= 1.0 + (vN.y < -0.5 ? 0.3 : 1.0) * (0.09 * NOISE(f / 3.3) + 0.06 * FINE(f / 0.8 + 0.3));
+  } else if (stuff < 1.5) {
+    // distempered wall: uneven coats, yellowed patches, marks, and the roughness of the plaster
+    float broad = NOISE(f / vec2(3.9, 3.1)), mid = NOISE(f / 0.9 + 0.4), rough = FINE(f / 0.11);
+    c *= 1.0 + 0.12 * broad + 0.05 * mid + 0.05 * rough;
+    c = mix(c, c * vec3(0.94, 0.89, 0.79), smoothstep(-0.12, 0.3, broad + 0.3 * mid));
+    c *= 1.0 - 0.06 * smoothstep(0.06, 0.3, FINE(f / vec2(0.7, 2.9) + 0.7));
+  } else if (stuff < 2.5) {
+    vec2 g = along < 0.5 ? vec2(b.x, m.y > 0.6 ? b.z : b.y) : along < 1.5 ? vec2(b.y, m.x > m.z ? b.z : b.x) : vec2(b.z, m.y > 0.6 ? b.x : b.y);
+    float wave = NOISE(vec2(g.x / 2.6, g.y / 0.5)), grain = NOISE(vec2(g.x / 1.7, g.y / 0.07)), pore = FINE(vec2(g.x / 0.5, g.y / 0.018));
+    c *= (1.0 + 0.5 * wave + 0.75 * grain + 0.35 * pore) * 1.08;
+    c += vec3(1.0, 0.9, 0.75) * (0.03 + 0.14 * pow(rim, 3.0)) * (0.6 + 1.2 * (0.5 + NOISE(f / 0.6)));
+  } else if (stuff < 3.5) {
+    float fold = NOISE(f / 0.85), fuzz = NOISE(f / 0.06), lint = FINE(f.yx / 0.19);
+    c *= 1.0 + 0.3 * fold + 0.28 * fuzz + 0.14 * lint;
+    c += c * 0.45 * pow(rim, 2.5) + 0.02 * pow(rim, 3.0);
+  } else if (stuff < 4.5) {
+    // gloss paint: brush strokes, scuffs low down, a shine at a low angle
+    float brush = NOISE(vec2(f.x / 2.1, f.y / 0.09)), broad = NOISE(f / 2.7), scuff = FINE(f / vec2(0.5, 0.16));
+    c *= 1.0 + 0.2 * broad + 0.1 * brush;
+    c = mix(c, c * 0.75 + 0.02, 0.35 * smoothstep(0.08, 0.3, scuff) * smoothstep(-0.05, 0.15, broad));
+    c += vec3(1.0, 0.95, 0.86) * (0.012 + 0.16 * pow(rim, 4.0)) * (1.0 + brush);
+  } else if (stuff < 5.5) {
+    vec3 r = reflect(-eye, n);
+    float room = smoothstep(-0.35, 0.9, r.y) + 0.35 * smoothstep(0.1, 0.0, abs(r.y - 0.25));
+    c *= (0.45 + 0.85 * room) * (1.0 + 0.16 * NOISE(vec2(f.x / 0.8, f.y / 0.02)) + 0.2 * NOISE(f / 0.3));
+  } else if (stuff < 6.5) {
+    // red cement, polished for forty years: cloudy, pale where people walk, fine cracks, lines scored every metre
+    float broad = NOISE(f / 4.3), mid = NOISE(f / 0.95 + 0.2), fine = FINE(f / 0.13), crack = ${PHONE ? '1.0' : 'abs(NOISE(f / 2.2 + 0.63))'}, px = fwidth(f.x) + fwidth(f.y);
+    c *= 1.0 + 0.3 * broad + 0.16 * mid + 0.1 * fine;
+    c = mix(c, vec3(dot(c, vec3(0.45))) * vec3(1.3, 0.9, 0.76) + 0.008, 0.3 * smoothstep(-0.1, 0.3, broad + 0.25 * mid));
+    c *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.004 + px * 0.4, crack)) * smoothstep(0.02, 0.12, FINE(f / 5.1 + 0.11)) / (1.0 + 60.0 * px);
+    vec2 s = abs(fract(f / 1.1) - 0.5) * 1.1, w = vec2(px);
+    c *= 1.0 - 0.4 * max(smoothstep(0.55 - 0.005 - w.x, 0.55 - 0.001, s.x), smoothstep(0.55 - 0.005 - w.y, 0.55 - 0.001, s.y)) / (1.0 + 25.0 * px);
+    c += vec3(1.0, 0.94, 0.84) * (0.2 + 0.25 * mid) * pow(rim, 3.5);
+  } else if (stuff < 7.5) {
+    // plaited reed or coir
+    vec2 q = f / 0.028, cell = floor(q);
+    float px = fwidth(q.x) + fwidth(q.y), over = mod(cell.x + cell.y, 2.0), t = over > 0.5 ? abs(fract(q.x) - 0.5) : abs(fract(q.y) - 0.5);
+    c *= mix(1.25 - 0.9 * t, 1.02, smoothstep(0.3, 1.2, px)) * (1.0 + 0.3 * NOISE(f / 1.1) + 0.4 * NOISE(cell / 37.0));
+  } else {
+    c *= 1.0 + 0.14 * NOISE(f / 0.7) + 0.08 * FINE(f / 0.08);
+    c += vec3(1.0, 0.97, 0.9) * (0.02 + 0.16 * pow(rim, 3.0));
+  }
+  diffuseColor.rgb = max(c, 0.0);`;
+
 export class Interior {
   readonly space: Space;
   readonly group = new THREE.Group();
@@ -207,6 +293,18 @@ export class Interior {
   masks: THREE.Mesh[] = [];
   private texts: { text: string; h: number; col: string; c: [number, number, number][]; back?: string }[] = [];
   ambient = 0.3;
+  /** a small room that is looked at closely: split finer, and shaded in its corners and under what stands in it */
+  fine = false;
+  /** everything in such a room, gathered in the first run like the lights */
+  solids: Solid[] = [];
+  private close = new Map<number, Solid[]>();
+  solid(...s: Solid) { if (this.fine && !this.known) this.solids.push(s); }
+  private solidsAt(u: number, d: number) {
+    const i = Math.floor(u), j = Math.floor(d), k = (i + 500) * 1000 + j + 500, m = 0.6;
+    let l = this.close.get(k);
+    if (!l) this.close.set(k, (l = this.solids.filter((s) => s[0] < i + 1 + m && s[1] > i - m && s[4] < j + 1 + m && s[5] > j - m)));
+    return l;
+  }
 
   /** dry: only its lights are wanted */
   constructor(name: string, readonly f: Frame, private dry = false) {
@@ -242,7 +340,7 @@ export class Interior {
       const k = Math.max(0, (du * nu + dy * ny + dd * nd) / Math.sqrt(q + 0.01));
       s += (0.62 * l.i * (0.1 + 0.9 * k)) / (1 + q / 9);
     }
-    return s;
+    return this.fine ? s * openness(this.solidsAt(u, d), u, y, d, nu, ny, nd) : s;
   }
   /** flat rectangle given by its corner and two edges, split up so the light can fall off across it */
   /** cloth lying over something: one smooth surface, y = f(u, d) */
@@ -252,19 +350,22 @@ export class Interior {
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nd; j++) {
       const u = u0 + ((u1 - u0) * i) / nu, d = d0 + ((d1 - d0) * j) / nd, y = f(u, d), gu = (f(u + e, d) - f(u - e, d)) / (2 * e), gd = (f(u, d + e) - f(u, d - e)) / (2 * e), l = Math.hypot(gu, 1, gd);
       const p = this.P(u, y, d), n = [-gu / l, 1 / l, -gd / l] as const, w = this.N(...n);
-      this.cloth.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(this.shade(u, y, d, ...n)), { aTile: [0] });
+      this.cloth.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(this.shade(u, y, d, ...n)), { aTile: [surface(col)] });
     }
     const up = this.N(0, 1, 0);
     for (let i = 0; i < nu; i++) for (let j = 0; j < nd; j++) { const q = base + i * (nd + 1) + j; this.cloth.triFacing(q, q + 1, q + nd + 1, ...up); this.cloth.triFacing(q + 1, q + nd + 2, q + nd + 1, ...up); }
   }
-  panel(o: [number, number, number], a: [number, number, number], b: [number, number, number], n: [number, number, number], col: RGB, glow = 0, tile = 0, sub = 2.4) {
+  panel(o: [number, number, number], a: [number, number, number], b: [number, number, number], n: [number, number, number], col: RGB, glow = 0, tile = 0, sub = 2.4, along = -1) {
     if (this.dry) return;
-    const la = Math.hypot(...a), lb = Math.hypot(...b), na = Math.max(1, Math.ceil(la / sub)), nb = Math.max(1, Math.ceil(lb / sub));
+    // (in a fine room close together along the edges, where the corner shadows are, and all over the floor)
+    const near = this.fine && !glow, even = n[1] > 0.5 && a[0] * b[2] > 4;
+    const cut = (L: number) => { const o: number[] = []; if (near && !even && L > 1) { const m = Math.ceil((L - 0.7) / 0.5); o.push(0, 0.12 / L); for (let i = 0; i <= m; i++) o.push((0.35 + ((L - 0.7) * i) / m) / L); o.push(1 - 0.12 / L, 1); } else { const m = Math.max(1, Math.ceil(L / (near ? 0.28 : sub))); for (let i = 0; i <= m; i++) o.push(i / m); } return o; };
+    const la = Math.hypot(...a), lb = Math.hypot(...b), mark = surface(col, tile, along < 0 ? [a, b][+(Math.hypot(...b) > Math.hypot(...a))].findIndex((v) => v !== 0) : along, glow), ca = cut(la), cb = cut(lb), na = ca.length - 1, nb = cb.length - 1;
     const base = this.mb.count, w = this.N(...n), c = new THREE.Color();
     for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) {
-      const u = o[0] + (a[0] * i) / na + (b[0] * j) / nb, y = o[1] + (a[1] * i) / na + (b[1] * j) / nb, d = o[2] + (a[2] * i) / na + (b[2] * j) / nb;
+      const s = ca[i], t = cb[j], u = o[0] + a[0] * s + b[0] * t, y = o[1] + a[1] * s + b[1] * t, d = o[2] + a[2] * s + b[2] * t;
       const p = this.P(u, y, d);
-      this.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(glow || this.shade(u, y, d, ...n)), { aTile: [tile] });
+      this.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(glow || this.shade(u, y, d, ...n)), { aTile: [mark] });
     }
     for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) {
       const q = base + i * (nb + 1) + j;
@@ -279,11 +380,12 @@ export class Interior {
   build() {
     const g = this.group;
     const mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    mat.name = 'interior';
     indoor.mats.push(mat);
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTile; varying float vTile; varying vec3 vP; varying vec3 vN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTile = aTile; vP = (modelMatrix * vec4(position, 1.0)).xyz; vN = normal;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTile; varying vec3 vP; varying vec3 vN; uniform vec2 uAxis;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTile; varying vec3 vP; varying vec3 vN; uniform vec2 uAxis; uniform sampler2D uWearN;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           if (vTile > 0.01) {
             // stone slabs with thin joints, a little cloudiness, and a polish that shows at a low angle
@@ -293,8 +395,13 @@ export class Interior {
             float veins = sin(q.x * 5.1 + 2.3 * sin(q.y * 3.7 + 1.9 * sin(q.x * 2.3)));
             diffuseColor.rgb *= (0.955 + 0.06 * tone + 0.022 * veins) * (1.0 - 0.22 * joint);
             float grazing = 1.0 - abs(dot(normalize(cameraPosition - vP), vN));
-            diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * 0.22 * pow(grazing, 4.0);
+            float cloud = texture2D(uWearN, q * vTile / 4.1).r - 0.5, foot = ${PHONE ? '0.0' : 'texture2D(uWearN, q * vTile / 0.9).r - 0.5'};
+            diffuseColor.rgb *= 1.0 + 0.11 * cloud + 0.08 * foot;
+            diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * (0.22 + 0.2 * cloud) * pow(grazing, 4.0);
+          } else if (vTile > -50.0) {
+            ${SURFACES}
           }`);
+      sh.uniforms.uWearN = wearNoise;
       sh.uniforms.uAxis = { value: new THREE.Vector2(this.f.ux, this.f.uz) };
     };
     mat.customProgramCacheKey = () => 'interior';
@@ -379,13 +486,14 @@ export class Kit {
     return c;
   }
   box(u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, col: RGB, o: BoxOpts = {}) {
-    const s = this.span(u0, u1, d0, d1), b = this.b, U = s.u1 - s.u0, D = s.d1 - s.d0, Y = y1 - y0, g = o.glow ?? 0, sub = o.sub ?? 2.4;
-    b.panel([s.u0, y1, s.d0], [U, 0, 0], [0, 0, D], [0, 1, 0], col, g, o.tile ?? 0, sub);
-    if (o.bottom !== false && y0 > 0.1) b.panel([s.u0, y0, s.d0], [U, 0, 0], [0, 0, D], [0, -1, 0], col, g, 0, sub);
-    b.panel([s.u0, y0, s.d0], [U, 0, 0], [0, Y, 0], [0, 0, -1], col, g, 0, sub);
-    b.panel([s.u0, y0, s.d1], [U, 0, 0], [0, Y, 0], [0, 0, 1], col, g, 0, sub);
-    b.panel([s.u0, y0, s.d0], [0, 0, D], [0, Y, 0], [-1, 0, 0], col, g, 0, sub);
-    b.panel([s.u1, y0, s.d0], [0, 0, D], [0, Y, 0], [1, 0, 0], col, g, 0, sub);
+    const s = this.span(u0, u1, d0, d1), b = this.b, U = s.u1 - s.u0, D = s.d1 - s.d0, Y = y1 - y0, g = o.glow ?? 0, sub = o.sub ?? 2.4, w = U >= D && U >= Y ? 0 : Y >= D ? 1 : 2;
+    if (!g) b.solid(s.u0, s.u1, y0, y1, s.d0, s.d1);
+    b.panel([s.u0, y1, s.d0], [U, 0, 0], [0, 0, D], [0, 1, 0], col, g, o.tile ?? 0, sub, w);
+    if (o.bottom !== false && y0 > 0.1) b.panel([s.u0, y0, s.d0], [U, 0, 0], [0, 0, D], [0, -1, 0], col, g, 0, sub, w);
+    b.panel([s.u0, y0, s.d0], [U, 0, 0], [0, Y, 0], [0, 0, -1], col, g, 0, sub, w);
+    b.panel([s.u0, y0, s.d1], [U, 0, 0], [0, Y, 0], [0, 0, 1], col, g, 0, sub, w);
+    b.panel([s.u0, y0, s.d0], [0, 0, D], [0, Y, 0], [-1, 0, 0], col, g, 0, sub, w);
+    b.panel([s.u1, y0, s.d0], [0, 0, D], [0, Y, 0], [1, 0, 0], col, g, 0, sub, w);
     if (o.solid !== false) this.b.space.cols.push({ ...s, y0, y1 });
   }
   /** decoration only */
@@ -454,6 +562,7 @@ export class Kit {
       this.b.panel([s.u0, y, s.d0], [s.u1 - s.u0, 0, 0], [0, 0, s.d1 - s.d0], [0, 1, 0], col, 0, o.tile ?? 1.2);
       if (y > 1) this.b.panel([s.u0, y - th, s.d0], [s.u1 - s.u0, 0, 0], [0, 0, s.d1 - s.d0], [0, -1, 0], o.under ?? WHITE);
       this.b.space.cols.push({ ...s, y0: y - th, y1: y });
+      this.b.solid(s.u0, s.u1, y - th, y, s.d0, s.d1);
     }
     for (const [a, b, c, d] of holes) {
       // the slab's edge, seen across the opening
@@ -504,7 +613,7 @@ export class Kit {
     // the short passage through the wall, and the opening itself
     const [LU, LD] = this.map(0, -dep / 2);
     b.light(LU, y + h - 0.2, LD, 0.5, y - 0.5, y + h + 0.3);
-    this.b.panel(...this.quad(-W, W, y + 0.02, -dep, IN), [0, 1, 0], o.floor ?? hex(0xc9c0b0), 0, 1.2);
+    this.b.panel(...this.quad(-W, W, y + 0.02, -dep, IN), [0, 1, 0], o.floor ?? hex(0xc9c0b0), 0, o.floor instanceof Made ? 0 : 1.2);
     // the lining stands 2 cm inside the frame: in the same place the two would flicker through each other
     const E = 0.02;
     this.deco(-W - 0.1, -W + E, y, y + h, -dep + E, IN, wall); this.deco(W - E, W + 0.1, y, y + h, -dep + E, IN, wall); this.deco(-W, W, y + h - E, y + h + 0.1, -dep + E, IN, wall);
@@ -537,19 +646,97 @@ export class Kit {
     this.box(a, b, y0 + h, y1, d - t, d, col);
   }
 
+  // ---------- shapes that are not boxes ----------
+  /**
+   * A box with rounded edges, r wide: cushions, mattresses, a fridge. Its top swells by `puff` in the middle.
+   * More points round the edges in a fine room than in the big ones, where there are hundreds.
+   */
+  soft(u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, r: number, col: RGB, puff = 0) {
+    const b = this.b, H = [(u1 - u0) / 2, (y1 - y0) / 2, (d1 - d0) / 2], C = [(u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2], R = Math.min(r, ...H), s = this.span(u0 + R * 0.6, u1 - R * 0.6, d0 + R * 0.6, d1 - R * 0.6);
+    b.solid(s.u0, s.u1, y0 + R * 0.3, y1 - R * 0.5, s.d0, s.d1);
+    if (b.mb instanceof NoMesh) return;
+    const line = (h: number) => { const q = b.fine ? [-h, -h + R * 0.25, -h + R * 0.6, -h + R] : [-h, -h + R * 0.45, -h + R], i = h - R, mid = b.fine ? Math.min(8, Math.ceil((2 * i) / 0.22)) : puff ? 2 : 1; const o = [...q]; for (let k = 1; k < mid; k++) o.push(-i + (2 * i * k) / mid); return [...o, ...q.map((v) => -v).reverse()]; };
+    const L = H.map(line), mark = surface(col, 0, H[0] >= H[1] && H[0] >= H[2] ? (this.rot % 2 ? 2 : 0) : H[1] >= H[2] ? 1 : this.rot % 2 ? 0 : 2), c = new THREE.Color();
+    for (let a = 0; a < 3; a++) for (const g of [-1, 1]) {
+      if (a === 1 && g < 0 && y0 < 0.3) continue; // standing on the floor
+      const e = (a + 1) % 3, o = (a + 2) % 3, base = b.mb.count, N = L[o].length;
+      for (const p of L[e]) for (const q of L[o]) {
+        const v = [0, 0, 0]; v[a] = g * H[a]; v[e] = p; v[o] = q;
+        const n = v.map((t, i) => t - Math.max(R - H[i], Math.min(H[i] - R, t))), l = Math.hypot(...n) || 1;
+        for (let i = 0; i < 3; i++) { n[i] /= l; v[i] = Math.max(R - H[i], Math.min(H[i] - R, v[i])) + n[i] * R; }
+        if (puff && v[1] > 0) {
+          const x = v[0] / H[0], z = v[2] / H[2], k = (puff * v[1]) / H[1];
+          n[0] += n[1] * 2 * k * (x / H[0]) * (1 - z * z); n[2] += n[1] * 2 * k * (z / H[2]) * (1 - x * x); v[1] += k * (1 - x * x) * (1 - z * z);
+        }
+        const [U, D] = this.map(C[0] + v[0], C[2] + v[2]), Y = C[1] + v[1], [nu, nd] = this.dir(n[0], n[2]), P = b.P(U, Y, D), w = b.N(nu, n[1], nd);
+        b.mb.vert(P[0], P[1], P[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(b.shade(U, Y, D, nu, n[1], nd)), { aTile: [mark] });
+      }
+      const [fu, fd] = this.dir(a === 0 ? g : 0, a === 2 ? g : 0), w = b.N(fu, a === 1 ? g : 0, fd);
+      for (let i = 0; i + 1 < L[e].length; i++) for (let j = 0; j + 1 < N; j++) { const q = base + i * N + j; b.mb.triFacing(q, q + 1, q + N, ...w); b.mb.triFacing(q + 1, q + N + 1, q + N, ...w); }
+    }
+  }
+  /** a round thing standing at (u, d), from its outline of [radius, height]; an edge is sharp where a point comes twice */
+  lathe(u: number, d: number, line: [number, number][], seg: number, col: RGB, glow = 0) {
+    const b = this.b, R = Math.max(...line.map((q) => q[0])) * 0.7, ys = line.map((q) => q[1]), s = this.span(u - R, u + R, d - R, d + R);
+    if (!glow) b.solid(s.u0, s.u1, Math.min(...ys), Math.max(...ys), s.d0, s.d1);
+    if (b.mb instanceof NoMesh) return;
+    const c = new THREE.Color(), mark = surface(col, 0, 1, glow), same = (i: number, j: number) => j < 0 || j >= line.length || (line[i][0] === line[j][0] && line[i][1] === line[j][1]);
+    const base = b.mb.count, steep: [number, number][] = [];
+    line.forEach(([r, y], i) => {
+      const a = same(i, i - 1) ? i : i - 1, e = same(i, i + 1) ? i : i + 1, dr = line[e][0] - line[a][0], dy = line[e][1] - line[a][1], l = Math.hypot(dr, dy) || 1, nr = dy / l, ny = -dr / l;
+      steep.push([nr, ny]);
+      for (let k = 0; k <= seg; k++) {
+        const t = (k / seg) * Math.PI * 2, x = Math.sin(t), z = Math.cos(t), [U, D] = this.map(u + x * r, d + z * r), [nu, nd] = this.dir(x * nr, z * nr), P = b.P(U, y, D), w = b.N(nu, ny, nd);
+        b.mb.vert(P[0], P[1], P[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(glow || b.shade(U, y, D, nu, ny, nd)), { aTile: [mark] });
+      }
+    });
+    for (let i = 0; i + 1 < line.length; i++) {
+      if (same(i, i + 1)) continue;
+      for (let k = 0; k < seg; k++) {
+        const t = ((k + 0.5) / seg) * Math.PI * 2, nr = steep[i][0] + steep[i + 1][0], ny = steep[i][1] + steep[i + 1][1], [nu, nd] = this.dir(Math.sin(t) * nr, Math.cos(t) * nr), w = b.N(nu, ny, nd), q = base + i * (seg + 1) + k;
+        if (line[i][0] > 0) b.mb.triFacing(q, q + 1, q + seg + 1, ...w);
+        if (line[i + 1][0] > 0) b.mb.triFacing(q + 1, q + seg + 2, q + seg + 1, ...w);
+      }
+    }
+  }
+  /** cloth hanging in folds, seen from the -d side */
+  curtain(u0: number, u1: number, y0: number, y1: number, d: number, col: RGB, folds: number, deep = 0.035) {
+    const b = this.b;
+    if (b.mb instanceof NoMesh) return;
+    const N = folds * 7, base = b.mb.count, c = new THREE.Color(), w0 = (folds * Math.PI * 2) / (u1 - u0), M = 4, mark = surface(col, 0, 1);
+    for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) {
+      const t = j / M, u = u0 + ((u1 - u0) * i) / N, a = (u - u0) * w0 + 0.5 * Math.sin(i * 0.9), k = deep * (1 - 0.45 * t), z = d - k * (1 + Math.sin(a)), s = -k * w0 * Math.cos(a), l = Math.hypot(s, 1), y = y0 + (y1 - y0) * t;
+      const [U, D] = this.map(u, z), [nu, nd] = this.dir(s / l, -1 / l), P = b.P(U, y, D), n = b.N(nu, 0, nd);
+      b.mb.vert(P[0], P[1], P[2], n[0], n[1], n[2], c.copy(col).multiplyScalar(b.shade(U, y, D, nu, 0, nd) * (0.78 + 0.22 * Math.sin(a))), { aTile: [mark] });
+    }
+    const [fu, fd] = this.dir(0, -1), f = b.N(fu, 0, fd);
+    for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const q = base + j * (N + 1) + i; b.mb.triFacing(q, q + 1, q + N + 1, ...f); b.mb.triFacing(q + 1, q + N + 2, q + N + 1, ...f); }
+  }
+
   // ---------- furniture ----------
   sofa(u: number, y: number, d: number, rot: number, col: RGB, w = 2.1) {
-    const k = this.sub(u, d, rot);
-    k.box(-w / 2, w / 2, y, y + 0.42, -0.42, 0.42, col, { sub: 6 });
-    k.deco(-w / 2, w / 2, y + 0.42, y + 0.85, 0.2, 0.44, col); k.deco(-w / 2, -w / 2 + 0.2, y + 0.4, y + 0.62, -0.42, 0.3, col); k.deco(w / 2 - 0.2, w / 2, y + 0.4, y + 0.62, -0.42, 0.3, col);
-    k.deco(-w / 2 + 0.24, -0.03, y + 0.42, y + 0.5, -0.38, 0.2, col.clone().offsetHSL(0, 0, 0.06)); k.deco(0.03, w / 2 - 0.24, y + 0.42, y + 0.5, -0.38, 0.2, col.clone().offsetHSL(0, 0, 0.06));
+    const k = this.sub(u, d, rot), c = made('cloth', col), light = c.clone().offsetHSL(0, 0, 0.035), n = Math.max(1, Math.round((w - 0.44) / 0.8)), s = (w - 0.44) / n;
+    k.col(-w / 2, w / 2, y, y + 0.42, -0.42, 0.42);
+    k.soft(-w / 2 + 0.03, w / 2 - 0.03, y + 0.07, y + 0.36, -0.39, 0.42, 0.04, c);
+    for (const a of [-w / 2 + 0.1, w / 2 - 0.1]) for (const b of [-0.34, 0.36]) k.deco(a - 0.03, a + 0.03, y, y + 0.08, b - 0.03, b + 0.03, DARK);
+    k.soft(-w / 2 + 0.1, w / 2 - 0.1, y + 0.3, y + 0.8, 0.24, 0.45, 0.06, c);
+    for (const q of [-1, 1]) k.soft(Math.min(q * w / 2, q * (w / 2 - 0.22)), Math.max(q * w / 2, q * (w / 2 - 0.22)), y + 0.08, y + 0.62, -0.42, 0.44, 0.08, c);
+    for (let i = 0; i < n; i++) { const a = -w / 2 + 0.22 + i * s; k.soft(a + 0.008, a + s - 0.008, y + 0.34, y + 0.48, -0.42, 0.22, 0.05, light, 0.03); k.soft(a + 0.015, a + s - 0.015, y + 0.46, y + 0.86, 0.1, 0.3, 0.08, light); }
   }
   lowTable(u: number, y: number, d: number, col: RGB, s = 0.5) {
-    this.box(u - s, u + s, y + 0.36, y + 0.42, d - s, d + s, col, { sub: 6 }); this.deco(u - 0.1, u + 0.1, y, y + 0.36, d - 0.1, d + 0.1, DARK); this.deco(u - 0.09, u + 0.09, y + 0.42, y + 0.6, d - 0.09, d + 0.09, hex(0x6d8f62));
+    const w = made('wood', col), g = made('plastic', 0x8f9c86);
+    this.col(u - s, u + s, y + 0.36, y + 0.42, d - s, d + s);
+    this.soft(u - s, u + s, y + 0.375, y + 0.42, d - s, d + s, 0.015, w);
+    this.deco(u - s + 0.06, u + s - 0.06, y + 0.3, y + 0.375, d - s + 0.06, d + s - 0.06, w); this.deco(u - s + 0.08, u + s - 0.08, y + 0.1, y + 0.125, d - s + 0.08, d + s - 0.08, w);
+    for (const a of [-1, 1]) for (const c of [-1, 1]) this.deco(u + a * (s - 0.08) - 0.028, u + a * (s - 0.08) + 0.028, y, y + 0.375, d + c * (s - 0.08) - 0.028, d + c * (s - 0.08) + 0.028, w);
+    this.lathe(u, d, [[0.05, y + 0.42], [0.075, y + 0.47], [0.07, y + 0.52], [0.035, y + 0.57], [0.045, y + 0.6], [0.034, y + 0.6], [0.028, y + 0.56]], this.b.fine ? 20 : 10, g);
+    this.leaves(u, y + 0.57, d, 7, 0.16, 0.22, 0.022);
   }
   /** dining table with four chairs */
   dining(u: number, y: number, d: number, cloth: RGB, chair: RGB) {
-    this.box(u - 0.5, u + 0.5, y + 0.7, y + 0.75, d - 0.5, d + 0.5, cloth, { sub: 6 }); this.deco(u - 0.06, u + 0.06, y, y + 0.7, d - 0.06, d + 0.06, DARK);
+    cloth = made('cloth', cloth); chair = made('wood', chair);
+    this.box(u - 0.5, u + 0.5, y + 0.72, y + 0.75, d - 0.5, d + 0.5, cloth, { sub: 6 }); this.deco(u - 0.06, u + 0.06, y, y + 0.7, d - 0.06, d + 0.06, DARK);
+    for (let r = 0; r < 4; r++) this.sub(u, d, r).curtain(-0.505, 0.505, y + 0.48, y + 0.745, -0.5, cloth, 3, 0.012);
     this.deco(u - 0.05, u + 0.05, y + 0.75, y + 0.92, d - 0.05, d + 0.05, hex(0xffd9a0), 1.3);
     for (let r = 0; r < 4; r++) {
       const k = this.sub(u, d, r);
@@ -559,17 +746,28 @@ export class Kit {
     this.col(u - 0.75, u + 0.75, y, y + 0.9, d - 0.75, d + 0.75);
   }
   plant(u: number, y: number, d: number, h = 1.7) {
-    this.box(u - 0.26, u + 0.26, y, y + 0.5, d - 0.26, d + 0.26, hex(0x4a4640), { sub: 6 });
-    const b = this.b, leaf = hex(0x3f7a38), dark = hex(0x2d5c2c);
-    for (let i = 0; i < 11; i++) {
-      // arching leaves around the stem
-      const a = i * 2.4, r = 0.35 + 0.3 * ((i * 7) % 5) / 5, top = y + 0.5 + (h - 0.5) * (0.55 + 0.45 * ((i * 3) % 7) / 7), [U, D] = this.map(u, d), q = i % 2 ? leaf : dark;
-      const cu = Math.cos(a), sd = Math.sin(a), w = 0.09;
-      const pts: [number, number, number][] = [[U, y + 0.5, D], [U + cu * r * 0.45 - sd * w, y + 0.5 + (top - y - 0.5) * 0.7, D + sd * r * 0.45 + cu * w], [U + cu * r * 0.45 + sd * w, y + 0.5 + (top - y - 0.5) * 0.7, D + sd * r * 0.45 - cu * w], [U + cu * r, top - 0.12, D + sd * r]];
+    const pot = made('plastic', h > 1.3 ? 0x6b625a : 0x94553a);
+    this.col(u - 0.26, u + 0.26, y, y + 0.5, d - 0.26, d + 0.26);
+    this.lathe(u, d, [[0.17, y], [0.25, y + 0.4], [0.25, y + 0.4], [0.275, y + 0.41], [0.275, y + 0.47], [0.24, y + 0.47], [0.23, y + 0.42]], this.b.fine ? 24 : 12, pot);
+    this.lathe(u, d, [[0.24, y + 0.43], [0, y + 0.45]], 12, hex(0x3a2c20));
+    this.leaves(u, y + 0.43, d, h > 1.3 ? 22 : 15, 0.55, h - 0.43, 0.075);
+  }
+  /** long leaves that arch out from one point, up to `high` tall and `wide` out */
+  leaves(u: number, y: number, d: number, n: number, wide: number, high: number, w: number) {
+    const b = this.b, [U, D] = this.map(u, d), S = 5;
+    if (b.mb instanceof NoMesh) return;
+    for (let i = 0; i < n; i++) {
+      const r = (q: number) => Math.abs(Math.sin(i * 12.9898 + q * 7.7 + n) * 43758.5) % 1, a = i * 2.4 + r(1), out = wide * (0.45 + 0.55 * r(2)), top = high * (0.6 + 0.4 * r(3)), cu = Math.cos(a), sd = Math.sin(a), old = r(4) > 0.85;
+      const q = hex(old ? 0x8a8a3c : r(5) > 0.5 ? 0x3c6a35 : 0x2f5730).multiplyScalar(0.8 + 0.4 * r(6));
       for (const s of [1, -1]) {
-        const i0 = b.mb.count, n = b.N(cu * s, 0.3, sd * s);
-        for (const p of pts) { const P = b.P(...p); b.mb.vert(P[0], P[1], P[2], n[0], n[1], n[2], q.clone().multiplyScalar(b.shade(p[0], p[1], p[2], 0, 1, 0) * (s > 0 ? 1 : 0.8)), { aTile: [0] }); }
-        b.mb.triFacing(i0, i0 + 1, i0 + 2, ...n); b.mb.triFacing(i0 + 1, i0 + 3, i0 + 2, ...n);
+        const i0 = b.mb.count;
+        for (let k = 0; k <= S; k++) {
+          // up, over and down at the tip; widest past the middle, folded along the rib
+          const t = k / S, x = out * t, v = top * (1.9 * t - (0.9 + 0.35 * r(7)) * t * t), e = w * Math.sin(Math.PI * Math.min(0.97, 0.12 + 0.85 * t)), g = b.N(-cu * s * 0.6, s, -sd * s * 0.6), L = b.shade(U + cu * x, y + v, D + sd * x, 0, 1, 0) * (s > 0 ? 0.85 + 0.3 * t : 0.7);
+          for (const o of [-1, 0, 1]) { const P = b.P(U + cu * x - sd * e * o, y + v + Math.abs(o) * e * 0.3, D + sd * x + cu * e * o); b.mb.vert(P[0], P[1], P[2], g[0], g[1], g[2], q.clone().multiplyScalar(L * (o ? 1 : 0.8)), { aTile: [surface(made('plastic', q))] }); }
+        }
+        const f = (p: number, z: number, c: number) => (s > 0 ? b.mb.tri(p, z, c) : b.mb.tri(p, c, z));
+        for (let k = 0; k < S; k++) for (const o of [0, 1]) { const p = i0 + k * 3 + o; f(p, p + 1, p + 3); f(p + 1, p + 4, p + 3); }
       }
     }
   }
@@ -584,12 +782,21 @@ export class Kit {
     }
   }
   painting(u: number, y: number, d: number, w: number, h: number, seed: number) {
-    // facing -d
-    this.deco(u - w / 2 - 0.06, u + w / 2 + 0.06, y - h / 2 - 0.06, y + h / 2 + 0.06, d - 0.06, d, hex(0x3a2c1e));
-    const C = [0xb5542c, 0xd9a441, 0x2f6d6a, 0x1f3f5c, 0x8e3a4e, 0xe5d8bd, 0x5d7a45], n = 5;
-    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
-      const q = C[(i * 3 + j * 5 + seed * 2 + ((i * j) % 3)) % C.length];
-      this.deco(u - w / 2 + (w * i) / n, u - w / 2 + (w * (i + 1)) / n, y - h / 2 + (h * j) / 3, y - h / 2 + (h * (j + 1)) / 3, d - 0.08, d - 0.06, hex(q));
+    // facing -d: a landscape in a few washes of colour, hills or sea behind palms, no two alike
+    const r = (i: number) => Math.abs(Math.sin(i * 12.9898 + seed * 78.233) * 43758.5) % 1, b = this.b, fr = made('wood', r(1) > 0.5 ? 0x4a3320 : 0x8a6a3c), u0 = u - w / 2, y0 = y - h / 2;
+    this.deco(u0 - 0.06, u0, y0 - 0.06, y0 + h + 0.06, d - 0.06, d, fr); this.deco(u0 + w, u0 + w + 0.06, y0 - 0.06, y0 + h + 0.06, d - 0.06, d, fr);
+    this.deco(u0, u0 + w, y0 - 0.06, y0, d - 0.06, d, fr); this.deco(u0, u0 + w, y0 + h, y0 + h + 0.06, d - 0.06, d, fr);
+    if (b.mb instanceof NoMesh) return;
+    const SKY = [[0xd9b98a, 0x8aa4ac], [0xe0a878, 0x6a6f8c], [0xcfd3c6, 0x7f9fb0], [0xe6cf9a, 0xb4785a]][Math.floor(r(2) * 4)], LAND = [[0x8fa08c, 0x5f7a5c, 0x46603c, 0x2f4428], [0x9a8f86, 0x7a6a58, 0x6a5a36, 0x3c3a20], [0x7fa0a4, 0x3f7480, 0x9a8a5c, 0x4a5a34]][Math.floor(r(3) * 3)], N = 10, c = new THREE.Color();
+    const [fu, fd] = this.dir(0, -1), nn = b.N(fu, 0, fd), mark = surface(made('wall', 0));
+    for (let l = -1; l < 4; l++) {
+      const i0 = b.mb.count, lo = l < 0 ? 0.3 : 0, hi = (x: number) => (l < 0 ? 1 : 0.62 - l * 0.14 + (0.1 - l * 0.012) * Math.sin(x * (3 + 4 * r(l + 9)) + 6 * r(l + 20)) + 0.03 * Math.sin(x * 17 + l * 3));
+      for (let i = 0; i <= N; i++) for (const t of [0, 1]) {
+        const x = i / N, v = t ? Math.min(1, hi(x)) : lo, U = u0 + w * x, Y = y0 + h * v, z = d - 0.03 - (l + 1) * 0.0025, [A, B] = this.map(U, z), P = b.P(A, Y, B);
+        c.set(l < 0 ? SKY[t] : LAND[l]).multiplyScalar(b.shade(A, Y, B, fu, 0, fd) * (l < 0 ? 1 : t ? 1.12 : 0.8));
+        b.mb.vert(P[0], P[1], P[2], nn[0], nn[1], nn[2], c, { aTile: [mark] });
+      }
+      for (let i = 0; i < N; i++) { const q = i0 + i * 2; b.mb.triFacing(q, q + 1, q + 2, ...nn); b.mb.triFacing(q + 1, q + 3, q + 2, ...nn); }
     }
   }
   column(u: number, y0: number, y1: number, d: number, col: RGB, s = 0.38) {
@@ -599,7 +806,7 @@ export class Kit {
   /** shop open to a walkway at d = 0, going back to `deep`; stock depends on its kind */
   shop(w: number, deep: number, y: number, h: number, name: string, kind: number, accent: RGB, lower = false) {
     const W = w / 2, wall = hex([0xf1ece2, 0xe4e8ea, 0xefe2d0, 0x2f3338, 0xe9eee4][kind % 5]), r = (i: number) => Math.abs(Math.sin(i * 12.9898 + kind * 7.7) * 43758.5) % 1;
-    const wood = hex(0xa07c52);
+    const wood = made('wood', 0xa07c52);
     for (const u of [-W, W - 0.12]) this.box(u, u + 0.12, y, y + h, 0, deep, wall);
     this.box(-W, W, y, y + h, deep, deep + 0.12, wall);
     // sign band over the open front
@@ -608,17 +815,17 @@ export class Kit {
     const [LU, LD] = this.map(0, deep * 0.5);
     this.b.light(LU, y + h - 0.3, LD, 0.75, y - 0.3, y + h);
     this.deco(-W * 0.6, W * 0.6, y + h - 0.12, y + h - 0.08, deep * 0.3, deep * 0.36, hex(0xfff6e4), 1.5); this.deco(-W * 0.6, W * 0.6, y + h - 0.12, y + h - 0.08, deep * 0.68, deep * 0.74, hex(0xfff6e4), 1.5);
-    const tint = (i: number) => { const c = new THREE.Color(); c.setHSL((r(i) * 0.9 + kind * 0.13) % 1, 0.35 + 0.4 * r(i + 40), 0.35 + 0.35 * r(i + 80)); return c; };
+    const tint = (i: number) => { const c = new THREE.Color(); c.setHSL((r(i) * 0.9 + kind * 0.13) % 1, 0.35 + 0.4 * r(i + 40), 0.35 + 0.35 * r(i + 80)); return c.lerp(new THREE.Color().setScalar((c.r + c.g + c.b) / 3), 0.25); };
     if (kind % 3 === 0) {
       // clothes on rails along both sides
       for (const s of [-1, 1]) for (let k = 0; k < 2; k++) {
         const d0 = 1.2 + k * (deep - 1.6) / 2, d1 = d0 + (deep - 3) / 2, u = s * (W - 0.6);
         this.deco(u - 0.02, u + 0.02, y + 1.62, y + 1.66, d0, d1, METAL);
-        for (let d = d0 + 0.1, i = 0; d < d1 - 0.1; d += 0.17, i++) this.deco(u - 0.24, u + 0.24, y + 0.75 + 0.2 * r(i + k * 9), y + 1.6, d, d + 0.07, tint(Math.floor(i / 3) + k * 11 + s));
+        for (let d = d0 + 0.1, i = 0; d < d1 - 0.1; d += 0.17, i++) this.deco(u - 0.24, u + 0.24, y + 0.75 + 0.2 * r(i + k * 9), y + 1.6, d, d + 0.07, made('cloth', tint(Math.floor(i / 3) + k * 11 + s)));
         this.col(u - 0.28, u + 0.28, y, y + 1.7, d0, d1);
       }
       this.box(-0.8, 0.8, y, y + 0.85, deep * 0.4, deep * 0.4 + 0.9, wood, { sub: 6 });
-      for (let i = 0; i < 6; i++) this.deco(-0.7 + (i % 3) * 0.5, -0.32 + (i % 3) * 0.5, y + 0.85, y + 0.93 + 0.1 * r(i), deep * 0.4 + 0.1 + (i > 2 ? 0.42 : 0), deep * 0.4 + 0.42 + (i > 2 ? 0.42 : 0), tint(i + 30));
+      for (let i = 0; i < 6; i++) this.deco(-0.7 + (i % 3) * 0.5, -0.32 + (i % 3) * 0.5, y + 0.85, y + 0.93 + 0.1 * r(i), deep * 0.4 + 0.1 + (i > 2 ? 0.42 : 0), deep * 0.4 + 0.42 + (i > 2 ? 0.42 : 0), made('cloth', tint(i + 30)));
     } else if (kind % 3 === 1) {
       // shelves of boxed goods on three sides
       const shelf = (k: Kit, L: number) => {

@@ -1,5 +1,5 @@
 import { type P3, carver, inRoom, turnedTo } from './carve';
-import { type Kit, type RGB, hex } from './interiorKit';
+import { type Kit, type RGB, hex, made } from './interiorKit';
 import type { Plan } from './interiors';
 import { MUSEUM, MUSEUM_DOOR, hasMuseum } from './museum';
 import { THEATRE, THEATRE_DOOR, hasTheatre } from './nelumPokuna';
@@ -9,7 +9,7 @@ import { MOSQUE, MOSQUE_DOOR, hasRedMosque } from './redMosque';
 // around them follow the map. The mosque is a place of prayer: nothing in it is a game, and its rows face Mecca.
 
 const F0 = 0.16;
-const RED = hex(0xa9493c), CREAM = hex(0xf1e9dc), WHITE = hex(0xf5f2ea), WOOD = hex(0x6b4427), GOLD = hex(0xc9992f), DARK = hex(0x2a2521);
+const RED = hex(0xa9493c), CREAM = hex(0xf1e9dc), WHITE = hex(0xf5f2ea), WOOD = made('wood', 0x6b4427), GOLD = hex(0xc9992f), DARK = hex(0x2a2521);
 
 /** a wall with its skirting; `along` says which way it runs, `face` which side the room is on */
 const wall = (k: Kit, u0: number, u1: number, d0: number, d1: number, y0: number, y1: number, c: RGB) => k.box(u0, u1, y0, y1, d0, d1, c);
@@ -23,7 +23,7 @@ const MECCA = (() => {
 })();
 
 function mosque(k: Kit) {
-  const put = inRoom(k), c = carver(put), y = F0, green = hex(0x2f6a56), carpet = hex(0x8c2f2c), H1 = 5.1, H2 = 7.6;
+  const put = inRoom(k), c = carver(put), y = F0, green = hex(0x2f6a56), carpet = made('cloth', 0x8c2f2c), H1 = 5.1, H2 = 7.6;
   // ---------- the way in, under the clock tower ----------
   k.room(-1.35, 1.35, y - 0.6, y + 3.6, -1.25, 0.2); k.room(-2.8, 2.8, y - 0.6, y + 4.6, -0.3, 5.6);
   k.col(-1.6, 1.6, y - 1, y, -1.35, 0);
@@ -139,7 +139,7 @@ function mosque(k: Kit) {
 // ---------------------------------------------------------------- the National Museum
 
 function museum(k: Kit) {
-  const put = inRoom(k), c = carver(put), y = F0, H = 4.9, W = 21, D = 17.6, stone = hex(0xcfc6b4), maroon = hex(0x6d2430), cool = hex(0xe6e2d6);
+  const put = inRoom(k), c = carver(put), y = F0, H = 4.9, W = 21, D = 17.6, stone = hex(0xcfc6b4), maroon = made('cloth', 0x6d2430), cool = hex(0xe6e2d6);
   k.entrance('', 3.6, 3.2, 1.35, y, { canopy: false, frame: hex(0xf1eee4), floor: stone, wall: cool, apron: 1.6 });
   k.room(-W - 0.3, W + 0.3, y - 0.6, y + H + 0.35, 0.05, D + 0.3);
   k.ceilingLights(-W + 0.8, W - 0.8, 1, D - 0.8, y + H, y, 5, 0.5);
@@ -210,7 +210,7 @@ function museum(k: Kit) {
     });
     label(k, -14, 0.9, D - 0.06, 'RAKSHA AND SANNI MASKS', 'Danced in the villages of the south coast');
     // an outrigger boat on trestles
-    { const d = 10.6, n = 12, X = (i: number) => -19 + (i / n) * 7.4, w = (i: number) => 0.3 * Math.sin((i / n) * Math.PI) ** 0.5 + 0.02, up = (i: number) => 0.3 * (Math.abs(i / n - 0.5) * 2) ** 3, hull = hex(0x5f3d22);
+    { const d = 10.6, n = 12, X = (i: number) => -19 + (i / n) * 7.4, w = (i: number) => 0.3 * Math.sin((i / n) * Math.PI) ** 0.5 + 0.02, up = (i: number) => 0.3 * (Math.abs(i / n - 0.5) * 2) ** 3, hull = made('wood', 0x5f3d22);
       for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
         put([[X(i), y + 0.6 + up(i), d], [X(i + 1), y + 0.6 + up(i + 1), d], [X(i + 1), y + 0.95 + up(i + 1), d + s * w(i + 1)], [X(i), y + 0.95 + up(i), d + s * w(i)]], [0, -0.5, s * 0.86], hull);
         put([[X(i), y + 0.95 + up(i), d + s * w(i)], [X(i + 1), y + 0.95 + up(i + 1), d + s * w(i + 1)], [X(i + 1), y + 1.35 + up(i + 1), d + s * w(i + 1) * 0.8], [X(i), y + 1.35 + up(i), d + s * w(i) * 0.8]], [0, 0.1, s], hex(0x7a5232));
@@ -231,7 +231,7 @@ function museum(k: Kit) {
 // ---------------------------------------------------------------- the Nelum Pokuna theatre
 
 function theatre(k: Kit) {
-  const put = inRoom(k), c = carver(put), y = F0, HF = 6.2, HA = 11.5, blush = hex(0xe9d3cf), pale = hex(0xf0ebe4), wine = hex(0x7a1f2e), oak = hex(0x9a6a3f), night = hex(0x2c2624);
+  const put = inRoom(k), c = carver(put), y = F0, HF = 6.2, HA = 11.5, blush = hex(0xe9d3cf), pale = hex(0xf0ebe4), wine = made('cloth', 0x7a1f2e), oak = made('wood', 0x9a6a3f), night = hex(0x2c2624);
   k.entrance('', 5.2, 3.4, 0.8, y, { canopy: false, frame: hex(0xd9d5cd), floor: hex(0xd8d0c4), wall: pale, apron: 2 });
   // ---------- the foyer, glass towards the garden ----------
   k.room(-17.8, 17.8, y - 0.6, y + HF + 0.35, 0.05, 12.2);

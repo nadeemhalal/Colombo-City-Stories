@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building, CityData } from '../types';
 import type { Collision } from './collision';
-import { hex, type Kit, type RGB } from './interiorKit';
+import { hex, made, type Kit, type RGB } from './interiorKit';
 import type { Dish } from '../game/body';
 import type { Task } from '../game/workout';
 import { addLampLight } from './lamplight';
@@ -124,10 +124,10 @@ function room(k: Kit, v: Venue, t: Tone) {
   }
   return { W, D, y, h };
 }
-const WOOD = hex(0x8a6a48), STEEL = hex(0xb9bfc2), DARK = hex(0x23282d), LINEN = hex(0xf2f4f4), PAPER = hex(0xf6f2e4);
+const WOOD = made('wood', 0x8a6a48), STEEL = made('metal', 0xb9bfc2), DARK = hex(0x23282d), LINEN = made('cloth', 0xf2f4f4), PAPER = hex(0xf6f2e4);
 /** a counter with staff behind it, facing the door */
 const counter = (k: Kit, u: number, d: number, w: number, y: number, c: RGB, top: RGB) => {
-  k.box(u - w / 2, u + w / 2, y, y + 1.02, d, d + 0.6, c); k.deco(u - w / 2 - 0.05, u + w / 2 + 0.05, y + 1.02, y + 1.07, d - 0.06, d + 0.66, top);
+  k.box(u - w / 2, u + w / 2, y, y + 1.02, d, d + 0.6, made('gloss', c)); k.deco(u - w / 2 - 0.05, u + w / 2 + 0.05, y + 1.02, y + 1.07, d - 0.06, d + 0.66, top);
 };
 const desk = (k: Kit, u: number, d: number, y: number) => {
   k.box(u - 0.75, u + 0.75, y + 0.7, y + 0.75, d - 0.38, d + 0.38, WOOD); for (const s of [-1, 1]) k.box(u + s * 0.68 - 0.05, u + s * 0.68 + 0.05, y, y + 0.7, d - 0.34, d + 0.34, WOOD);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MeshBuilder } from './geom';
-import type { Kit, RGB } from './interiorKit';
+import { type Kit, type RGB, surface } from './interiorKit';
 import { type Frame, px, pz } from './towerKit';
 
 // Shapes that are more than boxes, for the grand old buildings: arches, round columns, bowls and slanted things.
@@ -13,7 +13,7 @@ export type Put = (pts: P3[], n: P3, col: RGB, glow?: number) => void;
 /** indoors: lit by the lamps of the room */
 export const inRoom = (k: Kit): Put => (pts, n, col, glow = 0) => {
   const b = k.b, i0 = b.mb.count, [nu, nd] = k.dir(n[0], n[2]), w = b.N(nu, n[1], nd), c = new THREE.Color();
-  for (const [u, y, d] of pts) { const [U, D] = k.map(u, d), p = b.P(U, y, D); b.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(glow || b.shade(U, y, D, nu, n[1], nd)), { aTile: [0] }); }
+  for (const [u, y, d] of pts) { const [U, D] = k.map(u, d), p = b.P(U, y, D); b.mb.vert(p[0], p[1], p[2], w[0], w[1], w[2], c.copy(col).multiplyScalar(glow || b.shade(U, y, D, nu, n[1], nd)), { aTile: [surface(col, 0, 1, glow)] }); }
   for (let i = 1; i + 1 < pts.length; i++) b.mb.triFacing(i0, i0 + i, i0 + i + 1, ...w);
 };
 /** outdoors, in the axes of a site */
