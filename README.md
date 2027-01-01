@@ -153,7 +153,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Mouse or arrow keys | Look (arrows let you turn the camera while moving on a touchpad) |
 | F or left mouse | Punch |
 | Shift (or C, Ctrl) | Hold to walk; in the water, Shift swims slowly, C dives and Space comes up |
-| Space | Jump (hold into a low wall to climb it) |
+| Space | Jump (hold into a low wall, or a vehicle, to get up on it; not up buildings) |
 | Mouse wheel | Camera distance |
 | M | Map (drag, zoom, click to fast travel; not while the police want you, or in the middle of Episode 1) |
 | T | Toggle fast time |

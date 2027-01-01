@@ -1038,7 +1038,7 @@ async function main() {
     leaveTrain();
     abandonBoat();
     if (flying) { flying.reset(); flying = null; character.root.visible = true; }
-    tumble.active = false;
+    tumble.active = tumble.out = false;
     fishing.stop(); menu.close(); talk.close();
     player.teleport(x, z, 0);
     collision.resolve(player.pos, 0.4, 0);
@@ -1336,8 +1336,10 @@ async function main() {
   health.onOut = () => {
     const w = services.ward(player.pos.x, player.pos.z);
     trouble.drop();
+    // on his feet, he goes down where he is (a knock that throws him starts its own fall after this)
+    if (!driving && !rides.on && !riding && !flying && !sailing && !player.swimming) { tumble.out = true; if (!tumble.active) tumble.start(0, 0, 0.4, 14); }
     fade('You pass out.\n\nSomebody rings 1990.', () => {
-      travel(w.x, w.z);
+      travel(w.x, w.z); tumble.active = tumble.out = false;
       player.facing = w.h; follow.yaw = w.h + Math.PI;
       emergency.clear(); trouble.drop();
       minutes += 6 * 60; health.hp = 0.85;
@@ -1816,6 +1818,8 @@ async function main() {
         player.pos.copy(sailing.pos);
         player.facing = sailing.heading;
       } else if (blackout > 0) {
+        // (he falls and lies there while the picture goes dark)
+        if (tumble.out && tumble.active) inSteps(dt, input, (h) => tumble.update(h));
         if ((blackout -= dt) < 1.4 && !tumble.active && $('crash').classList.contains('show')) { $('crash').classList.remove('show'); tumble.start(0, 0, 0.4, 14); }
       } else if (tumble.active) {
         inSteps(dt, input, (h) => tumble.update(h));

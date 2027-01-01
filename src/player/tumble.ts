@@ -21,6 +21,8 @@ export class Tumble {
   private vel = new THREE.Vector3();
   private lie = 0;
   private spin = 0;
+  /** passed out: he goes down and stays down, until somebody carries him off (travel) */
+  out = false;
   onThud = () => {};
 
   constructor(private player: PlayerController, private collision: Collision, private mask: LandMask) {}
@@ -64,7 +66,7 @@ export class Tumble {
       p.y = this.floor();
       this.lie -= dt;
       // still sliding a little is no reason to stay down
-      if (this.lie <= 0 && Math.hypot(v.x, v.z) < 2.5) s.up = Math.min(1, s.up + dt / 0.75);
+      if (!this.out && this.lie <= 0 && Math.hypot(v.x, v.z) < 2.5) s.up = Math.min(1, s.up + dt / 0.75);
       if (s.up >= 1) this.active = false;
     }
     this.player.velY = 0;

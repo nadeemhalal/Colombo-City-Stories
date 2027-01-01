@@ -10,8 +10,15 @@ const GRAVITY = 20;
 const JUMP_V = 6.4; // ~1 m jump
 const RADIUS = 0.32;
 const STEP = 0.3; // kerbs and stairs up to this height are walked up
-const MANTLE = 1.8; // ledges up to this height are gone over at once, anything higher hand over hand
+const MANTLE = 1.8; // walls up to this height can be got over. Nobody climbs the front of a house
+const VEHICLE = 3.6; // onto the roof of a bus: a jump, and up
+const BANK = 4; // out of the water, up a quay
 const WADE = 1.02; // water up to the waist is walked through
+
+/** getting up onto something: which way it is, how far along he is (0..1), how high it is from where he stood, and from
+ *  where he is now: how far up and how far ahead its edge is. far: metres to where he will stand; box: that place on a vehicle */
+export interface Climb { x: number; z: number; k: number; rise: number; lift: number; ahead: number; far: number; top: number; y0: number; from: { x: number; z: number }; box: { a: number; c: number; x: number; z: number } | null }
+const ease = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 
 /** the roof under a place on a vehicle: bonnets and boots are lower than the cabin */
 const roofAt = (b: Box, x: number, z: number, margin = 0): number => {
@@ -37,8 +44,10 @@ export class PlayerController {
   roofs: Box[] = [];
   /** how much higher than his feet he may climb at a place */
   climbs: (x: number, z: number) => number = () => Infinity;
-  /** going up something: which way it is, metres gone, and over the edge at the top (0..1) */
-  climb: { x: number; z: number; h: number; over: number; moving: boolean; box: boolean } | null = null;
+  /** getting up onto something */
+  climb: Climb | null = null;
+  /** how high he last stood */
+  private stood = 0;
   /** something in front of him that Space would take him up */
   canClimb = false;
   crouching = false;
@@ -70,7 +79,9 @@ export class PlayerController {
   teleport(x: number, z: number, y = 0) {
     this.pos.set(x, y, z);
     this.vel.set(0, 0);
-    this.velY = 0;
+    this.velY = this.landed = 0;
+    // wherever he comes to, he stands there, even if he left in the middle of a fall
+    this.onGround = true; this.stood = y;
     this.swimming = this.crouching = this.canClimb = false;
     this.climb = null;
     this.wading = 0;
@@ -85,40 +96,56 @@ export class PlayerController {
     return best;
   }
 
-  /** one frame of climbing: up while pushing at it (or holding Space), down when pulling away */
-  private goUp(dt: number, input: Input, wx: number, wz: number, pushing: boolean) {
-    const c = this.climb!, p = this.pos, into = wx * c.x + wz * c.z;
+  /** what he would get up onto if he went that way (nx, nz), or null: too high, no room up there, or nothing to stand on */
+  private step(nx: number, nz: number, ledge: number, car: boolean): Climb | null {
+    const p = this.pos;
+    if (car) {
+      // the vehicle right in front of him
+      let best: Climb | null = null, bd = Infinity;
+      for (const b of this.roofs) {
+        const dx = p.x + nx * 0.6 - b.x, dz = p.z + nz * 0.6 - b.z, along = dx * b.hx + dz * b.hz, side = dx * b.hz - dz * b.hx;
+        const d = Math.max(Math.abs(along) - b.l, Math.abs(side) - b.w);
+        if (!b.h || b.w < 0.5 || d > 0.7 || d >= bd) continue;
+        // well in from the edge, where both feet have room
+        const inL = Math.max(0, b.l - 0.4), inW = Math.max(0, b.w - 0.4), a = Math.max(-inL, Math.min(inL, along)), c = Math.max(-inW, Math.min(inW, side));
+        const x = b.x + b.hx * a + b.hz * c, z = b.z + b.hz * a - b.hx * c, top = roofAt(b, x, z), far = Math.hypot(x - p.x, z - p.z);
+        if (top - p.y < 0.25 || top - p.y > VEHICLE || far < 0.2 || far > 1.9) continue;
+        bd = d; best = { x: (x - p.x) / far, z: (z - p.z) / far, k: 0, rise: top - p.y, lift: top - p.y, ahead: Math.max(0.2, far - 0.4), far, top, y0: p.y, from: { x: p.x, z: p.z }, box: { a, c, x: b.x, z: b.z } };
+      }
+      return best;
+    }
+    // a wall: no higher than he can put his hands on, from where he last stood (out of the water, as high as a sea wall)
+    const most = this.swimming ? BANK : MANTLE;
+    if (ledge > most || p.y + ledge - Math.min(p.y, this.stood) > most + (this.swimming ? 0 : 0.05)) return null;
+    const far = RADIUS + 0.37, top = p.y + ledge;
+    // (not where something taller stands on it)
+    if (!this.swimming) for (const h of [0.02, 1.1]) if (this.collision.resolve({ x: p.x + nx * far, z: p.z + nz * far }, RADIUS * 0.7, top + h).blockedBy < Infinity) return null;
+    return { x: nx, z: nz, k: 0, rise: ledge, lift: ledge, ahead: RADIUS + 0.02, far, top, y0: p.y, from: { x: p.x, z: p.z }, box: null };
+  }
+
+  /** one frame of getting up onto something: hands on the edge, push up, a foot on top, and standing */
+  private goUp(dt: number) {
+    const c = this.climb!, p = this.pos;
     this.vel.set(0, 0); this.velY = 0; this.onGround = false; this.sprinting = false;
+    if (c.box) {
+      // it may be driving off: he goes with it
+      let b: Box | null = null, bd = 3;
+      for (const r of this.roofs) { const d = Math.hypot(r.x - c.box.x, r.z - c.box.z); if (d < bd) { bd = d; b = r; } }
+      if (!b) { this.climb = null; return; }
+      const mx = b.x - c.box.x, mz = b.z - c.box.z;
+      c.from.x += mx; c.from.z += mz; c.box.x = b.x; c.box.z = b.z;
+      const x = b.x + b.hx * c.box.a + b.hz * c.box.c, z = b.z + b.hz * c.box.a - b.hx * c.box.c, far = Math.hypot(x - c.from.x, z - c.from.z) || 1;
+      c.x = (x - c.from.x) / far; c.z = (z - c.from.z) / far; c.far = far;
+    }
     const want = Math.atan2(c.x, c.z) - this.facing;
-    this.facing += Math.atan2(Math.sin(want), Math.cos(want)) * (1 - Math.exp(-16 * dt));
-    if (c.over > 0) {
-      // over the edge and onto his feet
-      c.over += dt / 0.34;
-      p.x += c.x * dt * 1.75; p.z += c.z * dt * 1.75;
-      if (c.over >= 1) { this.climb = null; this.onGround = true; }
-      return;
-    }
-    if ((pushing && into < -0.45) || input.isDown('KeyC')) { this.climb = null; p.x -= c.x * 0.12; p.z -= c.z * 0.12; return; }
-    const up = input.isDown('Space') || (pushing && into > 0.3);
-    // sideways along the wall
-    const along = pushing ? wx * c.z - wz * c.x : 0, q = { x: p.x + c.z * along * dt * 1.1, z: p.z - c.x * along * dt * 1.1 };
-    if (Math.abs(along) > 0.3) { this.collision.resolve(q, RADIUS, p.y); p.x = q.x; p.z = q.z; }
-    // is it still there, and how high does it go?
-    let top = Infinity;
-    if (c.box) { const b = this.roofs.map((r) => roofAt(r, p.x + c.x * 0.55, p.z + c.z * 0.55, 0.1)); top = Math.max(-1, ...b); }
-    else { const t = { x: p.x + c.x * 0.2, z: p.z + c.z * 0.2 }; top = this.collision.resolve(t, RADIUS, p.y).blockedBy; if (top === Infinity) top = -1; }
-    if (top <= p.y + 0.06) {
-      if (top < 0 && c.h < 0.05) { this.climb = null; return; }
-      if (this.climbs(p.x + c.x * 0.6, p.z + c.z * 0.6) <= 0) { this.climb = null; return; }
-      if (top > -1) p.y = Math.max(p.y, top);
-      c.over = 0.01;
-      return;
-    }
-    c.moving = up || Math.abs(along) > 0.3;
-    if (up) {
-      const left = top - p.y, d = Math.min(left, dt * (left < MANTLE ? 3.4 : 2.3));
-      p.y += d; c.h += d;
-    } else if (Math.abs(along) > 0.3) c.h += dt * 0.7;
+    this.facing += Math.atan2(Math.sin(want), Math.cos(want)) * (1 - Math.exp(-18 * dt));
+    c.k = Math.min(1, c.k + dt / (0.55 + 0.27 * c.rise));
+    const k = c.k, hang = Math.max(c.y0, c.top - 1.95), press = Math.max(hang, c.top - 0.8);
+    p.y = c.y0 + (hang - c.y0) * ease(k / 0.24) + (press - hang) * ease((k - 0.24) / 0.34) + (c.top - press) * ease((k - 0.54) / 0.28);
+    const on = c.far * ease((k - 0.56) / 0.4);
+    p.x = c.from.x + c.x * on; p.z = c.from.z + c.z * on;
+    c.lift = c.top - p.y; c.ahead = Math.max(0.2, c.far - (c.box ? 0.4 : 0.35)) - on;
+    if (k >= 1) { this.climb = null; this.onGround = true; this.stood = p.y; }
   }
 
   /** C goes down, Space comes up; out of breath you rise by yourself */
@@ -150,7 +177,8 @@ export class PlayerController {
 
     // running is the usual pace; Shift walks (or swims gently), and so does a light push on the thumb stick
     const walk = this.swimming ? input.gentle : input.walking;
-    if (this.climb) { this.canClimb = false; this.goUp(dt, input, wx, wz, wl > 0); return; }
+    if (this.climb) { this.canClimb = false; this.goUp(dt); return; }
+    if (this.onGround) this.stood = this.pos.y;
     if (this.swimming || !this.onGround) this.crouching = false;
     else if (input.wasPressed('KeyC')) this.crouching = !this.crouching;
     else if (this.crouching && input.wasPressed('Space')) { this.crouching = false; this.jumpBuffer = -1; }
@@ -174,7 +202,8 @@ export class PlayerController {
     // jump with a small input buffer and coyote time
     if (input.wasPressed('Space') && this.jumpBuffer > -1) this.jumpBuffer = 0.15;
     if (this.jumpBuffer <= -1 && !input.isDown('Space')) this.jumpBuffer = 0;
-    this.jumpBuffer -= dt;
+    // (-1 is for "let go of it first": waiting must not run down to that)
+    if (this.jumpBuffer > -1) this.jumpBuffer = Math.max(-0.5, this.jumpBuffer - dt);
     this.coyote = this.onGround ? 0.1 : this.coyote - dt;
     if (this.jumpBuffer > 0 && this.coyote > 0 && !this.swimming) {
       this.velY = JUMP_V * (1 - 0.5 * Math.min(1, this.wading / WADE));
@@ -218,17 +247,18 @@ export class PlayerController {
       if (this.depth > 0.5 && (!this.overWater() || isLand(this.mask, this.pos.x + Math.sin(this.facing) * lead, this.pos.z + Math.cos(this.facing) * lead))) { this.pos.x = ox; this.pos.z = oz; this.vel.multiplyScalar(0.5); }
     }
 
-    // anything in the way can be climbed: Space while pushing at it
+    // a low wall or a vehicle in the way: Space while pushing at it takes him up
     const ledge = blockedBy - this.pos.y, wall = Math.hypot(wallX, wallZ), indoors = !!this.collision.spaceAt(this.pos.x, this.pos.y + 0.3, this.pos.z);
-    const facingIt = wl > 0 && wall > 1e-5 && (wx * wallX + wz * wallZ) / wall > 0.35 && ledge > 0.3 && ledge < Math.min(indoors ? MANTLE : Infinity, this.climbs(this.pos.x + (wallX / wall) * 0.6, this.pos.z + (wallZ / wall) * 0.6));
+    const facingIt = wl > 0 && wall > 1e-5 && (wx * wallX + wz * wallZ) / wall > 0.35 && ledge > 0.3 && ledge < (this.climbs(this.pos.x + (wallX / wall) * 0.6, this.pos.z + (wallZ / wall) * 0.6));
     if (wl > 0 && wall > 1e-5 && ledge > 0.3 && !facingIt && input.isDown('Space')) {
       // a statue on the wall here: along it to where there is room to come up beside it
       const nx = wallX / wall, nz = wallZ / wall;
       for (const k of [0.5, -0.5, 1, -1]) if (this.climbs(this.pos.x + nx * 0.6 + nz * k, this.pos.z + nz * 0.6 - nx * k) > ledge) { const s = Math.sign(k) * dt * 1.6; this.pos.x += nz * s; this.pos.z -= nx * s; break; }
     }
-    this.canClimb = facingIt && this.depth < 0.5;
-    if (this.canClimb && (input.isDown('Space') || (!this.onGround && ledge < MANTLE && !this.swimming))) {
-      this.climb = { x: wallX / wall, z: wallZ / wall, h: 0, over: 0, moving: true, box: car };
+    const up = facingIt && this.depth < 0.5 && !(indoors && ledge > MANTLE) ? this.step(wallX / wall, wallZ / wall, ledge, car) : null;
+    this.canClimb = !!up;
+    if (up && (input.isDown('Space') || (!this.onGround && ledge < MANTLE && !this.swimming))) {
+      this.climb = up; this.velY = 0;
       this.swimming = this.crouching = this.canClimb = false;
       this.depth = this.rise = this.wading = 0; this.air = 1; this.jumpBuffer = 0;
       return;

@@ -89,19 +89,25 @@ function breast(t: number, v: number): Pose {
   return { hip: [0, -0.08, -0.3], turn: [1.52, 0, 0, 0], back: [-0.12 * sm(k / 0.3) * (1 - sm((k - 0.45) / 0.2)), 0, 0], head: [1.12, 0, 0], handL: arm(1), handR: arm(-1), footL: leg(1), footR: leg(-1), rate: 5 };
 }
 
-/** up a wall, hand over hand; h: metres climbed. The wall is a forearm's length ahead */
-function climb(h: number, moving: boolean): Pose {
-  const c = h / 0.95 * PI * 2;
-  const hand = (side: 1 | -1): Limb => { const s = sin(c + (side > 0 ? 0 : PI)); return { at: [0.21 * side, 1.62 + 0.24 * s, 0.33 - 0.06 * max(0, cos(c + (side > 0 ? 0 : PI)))], pole: [side, -0.7, -0.5], point: [0, 1, 0.25] }; };
-  const foot = (side: 1 | -1): Limb => { const s = sin(c + (side > 0 ? PI : 0)); return { at: [0.17 * side, 0.36 + 0.24 * s, 0.2 - 0.07 * max(0, cos(c + (side > 0 ? PI : 0)))], pole: [0.75 * side, 0.3, 1], toe: -0.25, out: 0.5 * side }; };
-  return { hip: [0.03 * sin(c), 0.98, -0.1], turn: [0.06, 0, 0.09 * sin(c), 0], back: [0.02, 0, -0.06 * sin(c)], head: [moving ? -0.4 : -0.1, 0, 0], handL: hand(1), handR: hand(-1), footL: foot(1), footR: foot(-1), rate: 13 };
-}
-/** over the edge: hands press down on it, one knee up; k 0..1 */
-function over(k: number): Pose {
-  const hand = (side: 1 | -1): Limb => ({ at: [0.24 * side, mix(1.1, 0.35, sm(k)), 0.34], pole: [side, 0.5, -0.9], point: [0, 0, 1] });
+/** up onto something: a dip (or a jump for the edge), both hands on it, a push until the arms are straight, one foot on
+ *  top and then the other. lift, ahead: where its edge is from his feet; rise: how high it was from the ground */
+function vault(k: number, lift: number, ahead: number, rise: number): Pose {
+  const s = (a: number, b: number) => sm((k - a) / (b - a)), high = rise > 1.95;
+  // dip before the jump; lean over the hands; crouched on top; up
+  const dip = high ? s(0, 0.07) * (1 - s(0.08, 0.18)) : 0, lean = s(0.3, 0.56) * (1 - s(0.74, 1)), low = s(0.52, 0.7) * (1 - s(0.76, 1)), off = s(0.74, 0.92), hang = high ? s(0.1, 0.22) : 0;
+  const hand = (side: 1 | -1): Limb => ({ at: mix3([0.25 * side, mix(0.95, min(lift, 1.98) + 0.03, s(0, 0.2)), mix(0.15, ahead + 0.08, s(0, 0.2))], [0.3 * side, 0.9, 0.06], off), pole: [0.8 * side, mix(-0.5, 0.35, lean), -1], point: [0, mix(0.3 * (1 - lean), -1, off), mix(1, 0.15, off)] });
+  // until a foot is up on it the legs hang, a little bent, the toes against the side
+  const loose = s(high ? 0.1 : 0.26, high ? 0.22 : 0.42), top = lift + ANKLE;
+  const foot = (side: 1 | -1, a: number, b: number): Limb => {
+    const up = s(a, b), rest: V3 = [0.13 * side, mix(ANKLE, side > 0 ? 0.16 : 0.1, loose), mix(0.02, side > 0 ? -0.02 : -0.12, loose)], on: V3 = [0.13 * side, top, ahead + (side > 0 ? 0.43 : 0.33)];
+    const at = mix3(rest, on, up);
+    // the knee comes up high enough for the foot to clear the edge
+    at[1] += 0.2 * sin(PI * up); at[2] -= 0.12 * sin(PI * up);
+    return { at, pole: [0.3 * side, 0.35, 1], toe: 0.75 * loose * (1 - up) + 0.3 * sin(PI * up), out: 0.15 * side };
+  };
   return {
-    hip: [0, mix(0.86, 0.72, sin(PI * k)), mix(-0.12, 0, k)], turn: [mix(0.35, 0.75, sin(PI * k)), 0, 0, 0], back: [0.2, 0, 0], head: [0.1, 0, 0], handL: hand(1), handR: hand(-1),
-    footL: { at: [0.14, mix(0.05, ANKLE + 0.2 * (1 - k), k), mix(-0.12, 0.18, sm(k * 1.4))], pole: [0.35, 0.3, 1], toe: 0.2 }, footR: { at: [-0.14, mix(-0.2, ANKLE, sm(k)), mix(-0.2, -0.12, k)], pole: [-0.35, 0.2, 1], toe: 0.6 * (1 - k) }, rate: 16,
+    hip: [0, 0.97 - 0.2 * dip - 0.3 * low, -0.04 - 0.08 * lean - 0.04 * low], turn: [0.12 * dip + 0.6 * lean + 0.12 * low, 0, 0, 0], back: [0.22 * lean + 0.12 * low, 0, 0], head: [-0.35 * hang * (1 - lean) + 0.15 * lean * (1 - off), 0, 0],
+    handL: hand(1), handR: hand(-1), footL: foot(1, 0.52, 0.68), footR: foot(-1, 0.7, 0.88), rate: 18,
   };
 }
 
@@ -194,14 +200,14 @@ function dance(style: number, b: number): Pose {
 export interface Doing {
   /** swimming: how hard, 0..1 */
   swim: number | null; under: boolean;
-  /** climbing: metres gone up, and over the edge 0..1 */
-  climb: { h: number; over: number; moving: boolean } | null;
+  /** getting up onto something (see vault) */
+  climb: { k: number; lift: number; ahead: number; rise: number } | null;
   crouch: boolean; speed: number; onGround: boolean;
 }
 
 export class Moves {
   /** for looking at one by itself */
-  static poses = { crawl, tread, breast, climb, over, crouch, strike, dance };
+  static poses = { crawl, tread, breast, vault, crouch, strike, dance };
   /** which dance, or -1 */
   style = -1;
   private beat = 0;
@@ -261,7 +267,7 @@ export class Moves {
       this.stroke += dt * 0.55;
       return tread(this.stroke);
     }
-    if (d.climb) { this.style = -1; this.name = d.climb.over > 0 ? 'over' : 'climb'; return d.climb.over > 0 ? over(d.climb.over) : climb(d.climb.h, d.climb.moving); }
+    if (d.climb) { this.style = -1; this.name = 'vault'; return vault(d.climb.k, d.climb.lift, d.climb.ahead, d.climb.rise); }
     if (this.now && this.now !== 'jab' && this.now !== 'cross') { this.name = this.now + this.combo; return strike(this.now, this.t / STRIKES[this.now].time); }
     if (d.crouch && d.onGround) {
       this.step = (this.step + dt * d.speed / 1.05) % 1;
