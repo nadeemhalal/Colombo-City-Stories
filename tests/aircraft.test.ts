@@ -26,16 +26,16 @@ describe('hiring an aircraft', () => {
 });
 
 describe('stealing an aircraft', () => {
-  it('brings the police, and more of them for a jet', () => {
+  it('brings four stars, whatever it is', () => {
     const steal = (kind: AircraftKind) => { localStorage.clear(); const g = setup(kind); g.board(); choose(g.menu, 'Steal it'); expect(g.fly).toHaveBeenCalledOnce(); expect(g.wallet.money).toBe(10000); return g.trouble.count; };
-    const heli = steal('heli'); expect(heli).toBeGreaterThan(0); expect(steal('jet')).toBeGreaterThan(heli);
+    for (const k of ['heli', 'plane', 'jet'] as const) expect(steal(k)).toBe(4);
   });
   it('is known wherever he lands, and ends with a fine and the aircraft taken back', () => {
     const g = setup('jet'); g.board(); choose(g.menu, 'Steal it');
     g.trouble.follow(5000, 5000); g.trouble.update(60, 5000, 5000, true); expect(g.trouble.count).toBe(4); expect(g.trouble.x).toBe(5000);
     for (let i = 0; i < 300; i++) g.trouble.update(0.1, 5010, 5000, false);
     expect(g.trouble.count).toBe(4);
-    g.trouble.caught(); expect(g.a.reset).toHaveBeenCalledOnce(); expect(g.wallet.money).toBe(2000);
+    g.trouble.caught(); expect(g.a.reset).toHaveBeenCalledOnce(); expect(g.wallet.money).toBe(0);
   });
   it('leaves an episode alone', () => { const g = setup('jet'); g.state.story = true; g.board(); choose(g.menu, 'Steal it'); expect(g.trouble.count).toBe(0); expect(g.fly).toHaveBeenCalledOnce(); });
 });

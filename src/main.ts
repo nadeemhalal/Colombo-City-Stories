@@ -74,7 +74,8 @@ import { FirstPerson, Mirrors } from './player/firstPerson';
 import { Taxi } from './game/taxi';
 import { Beacon, km, Menu, read, rs, store, Wallet, worthOf, type Option } from './game/wallet';
 import { secretFor } from './game/secrets';
-import { Trouble } from './game/trouble';
+import { wayOut } from './traffic/outline';
+import { Trouble, type Offence } from './game/trouble';
 import { Hangar } from './game/hire';
 import { Way } from './game/way';
 import { Homecoming } from './story/grace';
@@ -773,10 +774,12 @@ async function main() {
   traffic.onWrecked = (a, vx, vz, spin, closing, along, side, his) => {
     // it still goes, and they may well drive on
     if (!his || Math.random() < (closing < 16 ? 0.75 : 0.35)) return false;
-    const info = traffic.take(a), v = adopt(info);
+    const info = traffic.take(a), v = adopt(info), theirs = v.type.name.startsWith('police');
     v.hurt(closing * 1.15, side, along);
     v.shove(vx, vz, spin);
     tidyParked();
+    // (a dent is one thing, the end of a police car another)
+    if (theirs) offence(closing > 16 || v.dead ? 'wreck' : 'hurt', true);
     // on the side away from the crash
     const s = side > 0 ? -1 : 1, off = v.h.r + 0.7;
     if (info.y < 1 && !emergency.robbed(info.type, info, { a })) {
@@ -953,7 +956,7 @@ async function main() {
       if (ram.impact > 0) { v.slow(1 - ram.loss * 0.85); v.hurt(ram.impact, 0, 1); sound.bump(ram.impact); }
       const wait = (ranOver.get(v) ?? 0) - dt;
       ranOver.set(v, wait);
-      if (wait <= 0 && sp > 4.5 && v.pos.y < STOREY && peds.hitAt(x, z, v.h.r + 0.1, v.pos.x, v.pos.z, sp * 0.9)) { ranOver.set(v, 0.4); v.slow(0.9); hurtSomebody(peds.floored, peds.struck === 'police'); }
+      if (wait <= 0 && sp > 4.5 && v.pos.y < STOREY && peds.hitAt(x, z, v.h.r + 0.1, v.pos.x, v.pos.z, sp * 0.9)) { ranOver.set(v, 0.4); v.slow(0.9); hurtSomebody(peds.floored, false, peds.cops); }
     }
   };
   /** off a train that is moving */
@@ -1302,7 +1305,7 @@ async function main() {
   });
   const aircraftHire = new Hangar(wallet, menu, trouble, takeOff, () => onStory());
   /** not in the middle of an episode, where the police have other things to do */
-  const offence = (what: 'theft' | 'hurt', hard = false, whose = '') => (!onStory() ? trouble.report(what, player.pos.x, player.pos.z, hard, whose) : 'let off');
+  const offence = (what: Offence, hard = false, whose = '', who?: Ped) => (!onStory() ? trouble.report(what, player.pos.x, player.pos.z, hard, whose, who) : 'let off');
   /** he has put somebody on the ground: help them, or run for it */
   const aid = new Aid(wallet, {
     ran: () => { wallet.toast('You left them lying there.', 4); offence('hurt', true); },
@@ -1313,9 +1316,11 @@ async function main() {
     },
     lift: (p) => peds.revive(p),
   });
-  const hurtSomebody = (p: Ped | null, hard: boolean) => {
+  const hurtSomebody = (p: Ped | null, hard: boolean, cops: Ped[] = []) => {
     if (onStory()) return;
-    const first = !hard && !trouble.count, r = p && first ? 'let off' : offence('hurt', hard);
+    const first = !hard && !trouble.count && !cops.length;
+    for (const c of cops) offence('hurt', true, 'police', c);
+    const r = cops.length ? 'called' : p && first ? 'let off' : offence('hurt', hard);
     if (p) aid.offer(p, r === 'let off');
   };
   const kneel = { air: false, roll: Math.PI / 2, up: 1, time: 0 };
@@ -1350,7 +1355,7 @@ async function main() {
     reachable: () => !(flying || sailing || riding || rides.on || interiors.inside || player.swimming || fadeT > 0 || talk.open) && player.pos.y < 3,
     mended: () => { health.heal(); wallet.toast('Patched up, and no bill. The 1990 service is free.', 6); sound.ding(); },
     siren: (v, two) => sound.siren(v, two), ding: () => sound.ding(),
-    vehicle: () => driving, heading: () => driving?.heading ?? player.facing, adopt: (info) => adopt(info), scrap: (v) => scrap(v), seen: (x, z, r) => sight.sees(x, z, r, 300), way: (x, z, tx, tz) => busJob.guide(x, z, tx, tz),
+    vehicle: () => driving, heading: () => driving?.heading ?? player.facing, adopt: (info) => adopt(info), scrap: (v) => scrap(v), seen: (x, z, r) => sight.sees(x, z, r, 300), indoors: () => !!interiors.inside, way: (x, z, tx, tz) => busJob.guide(x, z, tx, tz),
   }, (x, z) => isLand(mask, x, z));
   scene.add(emergency.group);
   // ---- what he owns to wear
@@ -1449,6 +1454,7 @@ async function main() {
     }
     const r = (n: number) => Math.round(n * 100) / 100;
     const cars = parked.filter((v) => !v.manned && !v.shown && !v.lent && !emergency.owns(v)).map((v) => ({ t: v.type.name, own: !v.taken, c: (v.body.material as THREE.MeshStandardMaterial).color.getHex(), x: r(v.pos.x), y: r(v.pos.y), z: r(v.pos.z), h: r(v.heading), f: r(v.fuel), k: r(v.health), e: v.electric, m: v.papers ? 2 : v.mine ? 1 : 0 }));
+    trouble.keep();
     store(PLACE_KEY, JSON.stringify({ x: r(last.x), z: r(last.z), h: r(last.h), m: Math.round(minutes), hp: r(health.hp), cars }));
   };
   window.addEventListener('pagehide', keep);
@@ -1766,7 +1772,7 @@ async function main() {
           const ram = traffic.ram(fx, fz, rr, hx * sp, hz * sp, driving.mass + 0.08, driving.pos.y);
           if (ram.impact > 0) { driving.speed *= 1 - ram.loss * 0.8; hit = Math.max(hit, rammed = ram.impact); }
           const n = knocks && driving.pos.y < STOREY ? peds.hitAt(fx, fz, rr + 0.1, driving.pos.x, driving.pos.z, Math.abs(sp) * 0.9) : 0;
-          if (n) { hurtSomebody(peds.floored, Math.abs(sp) > 14 || peds.struck === 'police'); driving.speed *= Math.pow(driving.mass > 1 ? 0.97 : driving.mass < 0.3 ? 0.6 : 0.88, n); hit = Math.max(hit, driving.h.leans ? Math.abs(sp) * 0.7 : 3); }
+          if (n) { hurtSomebody(peds.floored, Math.abs(sp) > 14, peds.cops); driving.speed *= Math.pow(driving.mass > 1 ? 0.97 : driving.mass < 0.3 ? 0.6 : 0.88, n); hit = Math.max(hit, driving.h.leans ? Math.abs(sp) * 0.7 : 3); }
         }
         if (Math.abs(sp) > 2.5 && driving.pos.y < 1 && showrooms.hit(driving.pos.x + hx * Math.sign(sp) * driving.h.half, driving.pos.z + hz * Math.sign(sp) * driving.h.half, driving.h.r + 0.6)) {
           sound.glass(true); driving.speed *= 0.88; driving.hurt(5, 0, Math.sign(sp));
@@ -1783,6 +1789,8 @@ async function main() {
         const soft = circuitRace.on ? 0.55 : 1;
         if (rammed > impact) driving.hurt(rammed * soft, 0, Math.sign(sp)); else driving.hurt(impact * soft, sideways, along);
         if (driving.h.closed) health.knock(Math.max(impact, rammed) * soft, 11, 48);
+        // a police car he runs into feels it as well
+        if (Math.max(impact, rammed) > 4) for (const v of emergency.targets) { const dx = v.pos.x - driving.pos.x, dz = v.pos.z - driving.pos.z; if (Math.hypot(dx, dz) < v.reach + driving.reach + 1 && wayOut({ ...driving.box, l: driving.box.l + 0.5, w: driving.box.w + 0.4 }, v.box)) { const k = driving.mass / (driving.mass + v.mass), by = Math.max(impact, rammed); emergency.rammed(v, by, hx * Math.sign(sp) * by * k * 1.5, hz * Math.sign(sp) * by * k * 1.5); } }
         if (knock > 3) { sound.bump(knock); taxi.bump(knock); busJob.bump(knock); }
         if (input.wasPressed('KeyQ')) { if (serves()) { wail = !wail; wailT = 0; } else sound.horn(driving.type.name); }
         player.pos.copy(driving.pos);
@@ -1862,7 +1870,7 @@ async function main() {
           if (n) {
             sound.bump(peds.floored ? 3.6 : 2.5);
             // (nobody blames him for hitting back)
-            if (peds.struck === 'police' || !peds.fair) offence('hurt', peds.struck === 'police');
+            if (peds.cops.length) for (const c of peds.cops) offence('hurt', true, 'police', c); else if (!peds.fair) offence('hurt');
             if (peds.floored) aid.offer(peds.floored, false);
           }
         }
@@ -1919,7 +1927,7 @@ async function main() {
     else sound.engine(!!driving && driving.h.engine && !driving.dead, driving?.speed ?? 0, driving && input.axis().f > 0 ? 1 : 0, driving?.electric ? 1.9 : TONE[driving?.type.name ?? ''] ?? 1, driving?.electric || driving?.type.name === 'rolls' ? 0.35 : 1, driving && !driving.electric && driving.type.name !== 'tuktuk' ? driving.revs : -1);
     sound.squeal(driving && !paused ? driving.slip : 0);
 
-    const over = fly || boat ? null : flights.noise();
+    const near = flights.noise(), heard = emergency.eye.level(player.pos.x, player.pos.y, player.pos.z), over = fly || boat ? null : heard > (near?.level ?? 0) ? { kind: 'heli' as const, level: heard } : near;
     sound.aircraft(fly ? flownLike(fly.kind) : boat ? 'sea' : over ? over.kind : null, over ? over.level : fly ? fly.spin * (0.55 + 0.45 * fly.throttle) : boat ? 0.15 + Math.min(1, Math.abs(boat.speed) / 14) * 0.85 : 0);
     const afoot = !fly && !driving && !rides.on && !boat && !riding && !tumble.active, diveTilt = player.swimming && free && player.depth > 0.35 ? Math.atan2(player.rise, Math.max(0.8, player.vel.length())) : 0;
     character.posed = workout.pose && afoot ? workout.pose : workout.task ? null : afoot && fishing.pose === null ? moves.pose(paused ? 0 : dt, { swim: player.swimming ? Math.min(1, player.vel.length() / 2.9) : null, under: player.depth > 0.35, climb: player.climb, crouch: player.crouching, speed: player.vel.length(), onGround: player.onGround }) : null;

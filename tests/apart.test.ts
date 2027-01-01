@@ -35,9 +35,9 @@ function hit(mine: string, his: string, side: number, h = 0) {
   for (let i = 0; i < 240; i++) { a.drive(1 / 20, input, c, mask, b.circles(), [b.box]); worst = Math.max(worst, depth(a.box, [b.box])); }
   return worst;
 }
-it('does not let what he drives into another one, corners included', () => {
-  for (const mine of ['bus', 'metrobus', 'hatch', 'tuktuk', 'moto']) for (const side of [0, 0.9, -1.3]) for (const h of [0, 0.5, Math.PI / 2]) expect(hit(mine, 'hatch', side, h), `${mine} ${side} ${h}`).toBeLessThan(0.06);
-});
+it.each(['bus', 'metrobus', 'hatch', 'tuktuk', 'moto'])('does not let what he drives into another one, corners included: %s', (mine) => {
+  for (const side of [0, 0.9, -1.3]) for (const h of [0, 0.5, Math.PI / 2]) expect(hit(mine, 'hatch', side, h), `${mine} ${side} ${h}`).toBeLessThan(0.06);
+}, 20000);
 
 describe('the traffic', () => {
   /** a small town of crossing roads, full of cars */

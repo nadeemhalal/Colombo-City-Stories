@@ -37,6 +37,10 @@ export class Chaser {
   hit = 0;
   /** the hurry they are in, on top of his own speed (m/s) */
   eager = 7;
+  /** gets in front of him and slows down, instead of into him from behind */
+  block = false;
+  /** pulled up to go faster than the car does by itself (m/s²) */
+  push = 0;
   private path: number[] | null = null;
   private i = 0;
   private pathT = 0; private lookT = 0; private backT = 0; private backR = 1;
@@ -104,7 +108,10 @@ export class Chaser {
       // on the left of the road
       const j = Math.min(k, n - 2), ex = P[j * 2 + 2] - P[j * 2], ez = P[j * 2 + 3] - P[j * 2 + 1], el = Math.hypot(ex, ez) || 1;
       ax = x + (ez / el) * 1.5; az = z - (ex / el) * 1.5;
-    } else if (hunt && q.vehicle) { ax += q.vx * 0.45; az += q.vz * 0.45; }
+    } else if (hunt && q.vehicle) {
+      const qs = Math.hypot(q.vx, q.vz), lead = this.block && qs > 4 ? 1 : 0;
+      ax += q.vx * 0.45 + (lead ? (q.vx / qs) * 11 : 0); az += q.vz * 0.45 + (lead ? (q.vz / qs) * 11 : 0);
+    }
 
     let want = Math.atan2(ax - p.x, az - p.z);
     if ((this.lookT -= dt) <= 0) {
@@ -122,7 +129,12 @@ export class Chaser {
     let sp = v.h.maxFwd * (1 - Math.min(0.8, Math.abs(dh) * 0.95));
     sp = Math.min(sp, Math.sqrt(2 * 7 * Math.max(0.3, this.room - 0.6)) + 1.2);
     if (hunt && d < 40) {
-      if (q.vehicle) sp = Math.min(sp, qs + this.eager);
+      if (q.vehicle) {
+        sp = Math.min(sp, qs + this.eager);
+        // in front of him already: on the brakes
+        const on = qs > 4 ? ((p.x - q.x) * q.vx + (p.z - q.z) * q.vz) / qs : 0;
+        if (this.block && on > 6 && on < 26 && Math.abs(((p.x - q.x) * q.vz - (p.z - q.z) * q.vx) / (qs || 1)) < 5) sp = Math.min(sp, qs * 0.45);
+      }
       else if (this.short) sp = Math.min(sp, Math.sqrt(2 * 5.5 * Math.max(0, d - this.short)));
     }
     if (this.mode === 'go') sp = Math.min(sp, Math.sqrt(2 * 4 * Math.max(0, d - 2)));
@@ -152,6 +164,7 @@ export class Chaser {
     if (q.vehicle && Math.abs(q.y - p.y) < 2) q.vehicle.circles(solid);
     const near = q.vehicle && Math.hypot(q.x - p.x, q.z - p.z) < v.reach + q.vehicle.reach + 0.6;
     const bang = v.drive(dt, this.hands, w.collision, w.mask, solid, w.traffic.around(p.x, p.z, 16));
+    if (this.push && this.f > 0 && v.speed > 6 && v.speed < v.h.maxFwd + 4) v.speed += this.push * dt;
     if (near && bang > 1.5) this.hit = Math.max(0, bang);
     if (bang > 7 && !near) v.hurt(bang * 0.6, v.hit.x, v.hit.z);
     if (v.dead) this.done = true;

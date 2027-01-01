@@ -1186,10 +1186,12 @@ export class Pedestrians {
   about(x: number, z: number, r: number) { let n = 0; for (const p of this.peds) if (p.edge >= 0 && !p.actor && Math.hypot(p.x - x, p.z - z) < r) n++; return n; }
   /** somebody has landed a punch on the player */
   onJab: ((p: Ped) => void) | null = null;
+  /** the officers among those just hit */
+  cops: Ped[] = [];
   /** fist: a punch. It takes three to put somebody down */
   hitAt(x: number, z: number, radius: number, fromX: number, fromZ: number, force: number, fist = false, heavy = false): number {
     let n = 0;
-    this.struck = null; this.floored = null; this.fair = true;
+    this.struck = null; this.floored = null; this.fair = true; this.cops = [];
     for (const p of this.peds) {
       if (p.edge < 0 || p.downT > 0 || p.post || p.waiter || p.actor?.safe) continue;
       const dx = p.x - x, dz = p.z - z;
@@ -1217,6 +1219,7 @@ export class Pedestrians {
         this.wound(p, fist ? 3 : force);
         this.floored = p; p.hits = 0;
       }
+      if (p.kind === 'police') this.cops.push(p);
       this.struck = this.struck === 'police' ? 'police' : p.kind;
       // whoever they were with scatters too
       if (p.gid >= 0) {
