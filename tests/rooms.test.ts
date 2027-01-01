@@ -39,3 +39,18 @@ describe('rooms', () => {
     }
   });
 });
+
+describe('broken pixels', () => {
+  it('the filter looks at the bits of a number: isnan is left out by some phones', async () => {
+    const post = (await import('node:fs')).readFileSync('src/world/post.ts', 'utf8');
+    expect(post).not.toMatch(/isnan\(|isinf\(/);
+    // the same test, on real numbers
+    const bits = (x: number) => (new Uint32Array(new Float32Array([x]).buffer)[0] & 0x7f800000) === 0x7f800000;
+    expect([NaN, Infinity, -Infinity].every(bits)).toBe(true);
+    expect([0, -0, 1e-40, 1, -5, 65504, 3e38].some(bits)).toBe(false);
+  });
+  it('surfaces never divide by the length of nothing', async () => {
+    const kit = (await import('node:fs')).readFileSync('src/world/interiorKit.ts', 'utf8');
+    expect(kit).not.toMatch(/normalize\(vN\)/);
+  });
+});

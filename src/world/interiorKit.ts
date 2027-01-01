@@ -222,7 +222,7 @@ const SURFACES = /* glsl */ `
   float code = floor(0.5 - vTile), stuff = floor(code / 4.0), along = code - stuff * 4.0;
   vec3 b = vec3(dot(vP.xz, uAxis), vP.y, dot(vP.xz, vec2(-uAxis.y, uAxis.x))), m = abs(vec3(dot(vN.xz, uAxis), vN.y, dot(vN.xz, vec2(-uAxis.y, uAxis.x))));
   vec2 f = m.y > 0.6 ? b.xz : m.x > m.z ? b.zy : b.xy;
-  vec3 c = diffuseColor.rgb, eye = normalize(cameraPosition - vP), n = normalize(vN);
+  vec3 c = diffuseColor.rgb, eye = normalize(cameraPosition - vP), n = vN / max(length(vN), 0.05);  // (round an edge it passes through nothing at all)
   float rim = clamp(1.0 - abs(dot(eye, n)), 0.0, 1.0);  // (a hair below nothing, and pow is undefined: black on some chips)
   #define NOISE(p) (texture2D(uWearN, p).r - 0.5)
   #define FINE(p) ${PHONE ? '0.0' : 'NOISE(p)'}
@@ -271,7 +271,7 @@ const SURFACES = /* glsl */ `
     c *= 1.0 + 0.14 * NOISE(f / 0.7) + 0.08 * FINE(f / 0.08);
     c += vec3(1.0, 0.97, 0.9) * (0.02 + 0.16 * pow(rim, 3.0));
   }
-  diffuseColor.rgb = max(c, 0.0);`;
+  diffuseColor.rgb = clamp(c, 0.0, 8.0);`;
 
 export class Interior {
   readonly space: Space;

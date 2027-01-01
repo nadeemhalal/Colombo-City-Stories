@@ -11,9 +11,12 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 // One broken pixel (a division by zero where two surfaces meet, or a glint too bright to store) would be
 // smeared over the whole screen by the bloom and show as a black or white frame, so it is taken out first.
+// (The bits of the number are looked at, not isnan: Apple's graphics compiler takes for granted that there are no broken
+// numbers, and may leave isnan out.)
 const SANE = /* glsl */ `
+    bool broken(vec3 c) { uvec3 b = floatBitsToUint(c) & 0x7f800000u; return b.r == 0x7f800000u || b.g == 0x7f800000u || b.b == 0x7f800000u; }
     vec4 sane(vec4 c, float most) {
-      if (isnan(c.r) || isnan(c.g) || isnan(c.b) || isinf(c.r) || isinf(c.g) || isinf(c.b)) return vec4(0.0, 0.0, 0.0, 1.0);
+      if (broken(c.rgb)) return vec4(0.0, 0.0, 0.0, 1.0);
       return vec4(clamp(c.rgb, 0.0, most), 1.0);
     }`;
 
@@ -99,6 +102,7 @@ const MirrorShader = {
   vertexShader: QUAD,
   fragmentShader: /* glsl */ `
     varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec3 uUp; uniform mat4 uCam;
+    ${SANE}
     ${LENS}
     float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
@@ -138,7 +142,7 @@ const MirrorShader = {
       vec2 e = smoothstep(vec2(0.0), vec2(0.07), q) * smoothstep(vec2(0.0), vec2(0.07), 1.0 - q);
       float k = f * shine * e.x * e.y * (1.0 - smoothstep(90.0, 140.0, z));
       vec4 s = texture2D(tDiffuse, q);
-      if (!(s.r + s.g + s.b < 1000.0)) return;
+      if (broken(s.rgb) || s.r + s.g + s.b > 1000.0) return;
       gl_FragColor = vec4(min(s.rgb, vec3(3.5)) * k, k);
     }`,
 };
@@ -214,6 +218,7 @@ const GradeShader = {
           s += q.rb * k; w += k;
         }
         s /= w;
+        if (broken(s.xyy)) s = vec2(1.0, 0.0);
         float lit = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
         // sunlight reaches into corners that the sky's light doesn't
         c.rgb *= mix(1.0, s.x, uShade * (1.0 - 0.5 * smoothstep(0.25, 1.1, lit)));
@@ -231,7 +236,7 @@ const GradeShader = {
       col *= mix(uShadowTint, uWarm, lightAmt);
       float d = distance(vUv, vec2(0.5));
       col *= mix(1.0, smoothstep(0.85, 0.3, d), uVignette);
-      gl_FragColor = vec4(col, c.a);
+      gl_FragColor = vec4(broken(col) ? vec3(0.0) : col, c.a);
     }`,
 };
 
