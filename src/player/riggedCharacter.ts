@@ -220,7 +220,7 @@ export class RiggedCharacter implements PlayerFigure {
         if (/hair|brow|beard/i.test(`${m.name} ${mt.name}`)) mt.color.setHex(HAIR_TINT);
         // skin: the pack's roughness map reads glossy and washed out under the tropical sun
         if (skin) { mt.roughnessMap = null; mt.metalnessMap = null; mt.roughness = 0.66; mt.metalness = 0; }
-        addLampLight(mt);
+        addLampLight(mt, 1, 0);
         addIndoorLight(mt, indoor.player);
       }
     });
@@ -278,7 +278,7 @@ export class RiggedCharacter implements PlayerFigure {
     const body = by('MI_Skin'), shirt = by('MI_Shirt'), trousers = by('MI_Trousers'), eyes = by('MI_Eyes'), trim = by('MI_Trim');
     if (!body || !shirt || !trousers || !eyes) return;
     const T = (this.tailor = new Tailor(body)), white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.8 }), dark = new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.15, metalness: 0.4, side: THREE.DoubleSide });
-    for (const m of [this.wrap, this.tie, white, dark]) { addLampLight(m); addIndoorLight(m, indoor.player); }
+    for (const m of [this.wrap, this.tie, white, dark]) { addLampLight(m, 1, 0); addIndoorLight(m, indoor.player); }
     const E = this.extra;
     E.trousers = trousers; if (trim) E.trim = trim;
     E.sleeves = T.sleeves(shirt.material as THREE.Material) ?? undefined; E.sarong = T.sarong(trousers, this.wrap); [E.front, E.tie] = T.front(shirt, white, this.tie); E.shades = T.shades(eyes, dark);

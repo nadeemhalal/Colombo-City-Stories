@@ -178,7 +178,7 @@ export class Character {
       shoe: std(0xe8e6e1, 0.6), shoeTrim: std(0xaaa59d, 0.6), watch: std(0x1e1c1b, 0.35),
     };
     this.mat.watch.metalness = 0.4;
-    for (const mt of Object.values(this.mat)) addLampLight(mt);
+    for (const mt of Object.values(this.mat)) addLampLight(mt, 1, 0);
     const m = this.mat;
     const mesh = (g: THREE.BufferGeometry, mt: THREE.Material, x = 0, y = 0, z = 0) => {
       const o = new THREE.Mesh(g, mt);
@@ -270,7 +270,7 @@ export class Character {
           }`);
     };
     faceMat.customProgramCacheKey = () => 'player-face';
-    addLampLight(faceMat);
+    addLampLight(faceMat, 1, 0);
     this.head.add(mesh(skullGeo, faceMat), mesh(jawGeo, faceMat));
     for (const s of [1, -1]) {
       const ear = mesh(new THREE.SphereGeometry(0.024, 8, 6), m.skin, 0.088 * s, 0.1, -0.005);

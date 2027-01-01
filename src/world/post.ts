@@ -331,8 +331,8 @@ export class Post {
     this.bloom.threshold = 3.4 - 1.5 * night;
     this.bloom.radius = 0.45;
     const u = this.grade.uniforms;
-    u.uSat.value = 1.02 - 0.02 * night;
-    u.uContrast.value = 1.13 - 0.05 * night;
+    u.uSat.value = 0.95 + 0.04 * night;
+    u.uContrast.value = 1.16 - 0.08 * night;
     (u.uWarm.value as THREE.Vector3).set(1.05, 1.0, 0.92).lerp(new THREE.Vector3(1.06, 0.99, 0.92), night);
     (u.uShadowTint.value as THREE.Vector3).set(1.0, 1.0, 1.02).lerp(new THREE.Vector3(0.9, 0.98, 1.12), night);
     u.uVignette.value = 0.26 + 0.04 * night;

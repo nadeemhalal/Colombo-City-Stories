@@ -125,7 +125,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
             vec3 e = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.3), smoothstep(0.5, 0.8, big) * 0.35) * (0.86 + 0.25 * mid);
             mixC += e * sCol * er; mixN += sNor * er; }
           if (gr > 0.01) { ${lay('grass', 0.55)}
-            mixC += mix(vec3(0.15, 0.225, 0.065), vec3(0.3, 0.27, 0.12), smoothstep(0.5, 0.85, big) * 0.6) * (0.8 + 0.4 * mid) * land * sCol * gr; mixN += sNor * gr; }
+            mixC += mix(vec3(0.155, 0.19, 0.072), vec3(0.29, 0.255, 0.13), smoothstep(0.5, 0.85, big) * 0.6) * (0.8 + 0.4 * mid) * land * sCol * gr; mixN += sNor * gr; }
           if (pv > 0.01) { ${lay('pavement', 0.5)}
             mixC += vec3(0.3, 0.285, 0.255) * (0.72 + 0.35 * big + 0.12 * mid) * sCol * pv; mixN += sNor * pv; }
           diffuseColor.rgb = mixC; sNor = normalize(mixN); sCol = vec3(1.0);` : lay(main, 0.7)}
@@ -153,7 +153,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
             // relaid pieces: fresh black tar with a hard edge
             float re = fbm(w * 0.19 + 77.0 + 0.12 * mid);
             float fresh = smoothstep(0.655, 0.665, re);
-            diffuseColor.rgb *= 1.0 - seen * (0.42 * fresh + 0.3 * (1.0 - smoothstep(0.0, 0.006, abs(re - 0.66))));
+            diffuseColor.rgb *= 1.0 - seen * (0.14 * fresh + 0.1 * (1.0 - smoothstep(0.0, 0.006, abs(re - 0.66))));
             // oil drips, and a manhole here and there
             vec2 oc = floor(w / 2.7), of = w - (oc + 0.25 + 0.5 * vec2(sh21(oc), sh21(oc + 9.0))) * 2.7;
             float oil = step(0.72, sh21(oc + 4.0)) * (1.0 - smoothstep(0.05, 0.42, length(of) * (0.8 + 0.6 * mid)));
@@ -177,7 +177,10 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           vec3 dry = vec3(0.62, 0.58, 0.36) * dot(diffuseColor.rgb, vec3(0.6));
           float isGreen = step(diffuseColor.r * 1.05, diffuseColor.g);
           diffuseColor.rgb = mix(diffuseColor.rgb, dry * 1.4, smoothstep(0.55, 0.85, big) * 0.6 * isGreen);
-          diffuseColor.rgb *= 0.84 + 0.3 * mid;` : ''}
+          // worn through to the earth where feet pass most, in ragged patches with thin grass around them
+          float bare = smoothstep(0.64, 0.8, fbm(w * 0.085 + 21.0) * 0.72 + sn(w * 1.3) * 0.2 + sn(w * 5.1 + 7.0) * 0.1);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.255, 0.17) * (0.55 + 1.2 * dot(sCol, vec3(0.16))), bare * 0.75 * isGreen);
+          diffuseColor.rgb *= 0.8 + 0.38 * mid;` : ''}
           ${KIND === 4 ? `
           diffuseColor.rgb *= 0.9 + 0.2 * mid;` : ''}
           if (uWet > 0.0) {
@@ -214,7 +217,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
 }
 
 const AREA_COLORS: Record<string, number> = {
-  grass: 0x6f8f45, park: 0x5d8a3a, wood: 0x48702f, sand: 0xd9c99b, paved: 0xa39d90, pitch: 0x5f9c48, cemetery: 0x77875a,
+  grass: 0x717f48, park: 0x64783f, wood: 0x4d6335, sand: 0xd9c99b, paved: 0xa39d90, pitch: 0x68874a, cemetery: 0x77805a,
 };
 
 /** Parks, grass, sand, plazas, roads, pavements, lane markings, rail lines, canals, piers. */

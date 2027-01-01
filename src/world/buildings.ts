@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SURFACE_GLSL, TILE as REPEAT, signSheet, useTextures } from './surfaceTextures';
-import { addLampLight } from './lamplight';
+import { addLampLight, wearNoise } from './lamplight';
 import { wet } from './weather';
 import type { Building, CityData, Flat } from '../types';
 import { BUILDING_STYLES, ROAD_TYPES } from '../types';
@@ -831,6 +831,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     shader.uniforms.uSigns = signSheet();
     shader.uniforms.uWet = wet.uWet;
     shader.uniforms.uKit = kit.uKit;
+    shader.uniforms.uWearN = wearNoise;
     const samplers = useTextures(shader.uniforms, ['plaster', 'tiles']);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -846,7 +847,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uKit; varying float vKit;
-        uniform float uNight, uWet; uniform vec4 uSun; uniform sampler2D uSigns;
+        uniform float uNight, uWet; uniform vec4 uSun; uniform sampler2D uSigns, uWearN;
         varying vec4 vWall; varying vec2 vSeed; varying vec3 vRel; varying vec3 vFace;
         ${samplers}
         ${SURFACE_GLSL}
@@ -898,7 +899,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         if (tag > 2.5 && tag < 3.5) surf(tex_tiles, nor_tiles, fp, fc, fdx, fdy, ${REPEAT.tiles.toFixed(1)}, 0.6);
         else if (tag < 3.5 || (tag > 4.5 && tag < 6.5)) surf(tex_plaster, nor_plaster, fp, fc, fdx, fdy, ${REPEAT.plaster.toFixed(1)}, 0.6);
         // plaster stains are softened so freshly painted walls don't all look derelict
-        diffuseColor.rgb *= tag > 2.5 && tag < 3.5 ? sCol : mix(vec3(1.0), sCol, 0.34);
+        diffuseColor.rgb *= tag > 2.5 && tag < 3.5 ? sCol : mix(vec3(1.0), sCol, 0.55);
         // weathered plaster: broad blotches and fine grain
         float blotch = mix(0.7, vnoise(vWall.xy * vec2(0.35, 0.5) + vSeed.x * 50.0), 0.55);
         float grain = vnoise(vWall.xy * 6.0);
@@ -1046,6 +1047,23 @@ export function buildBuildings(city: CityData): BuildingMeshes {
             diffuseColor.rgb *= 1.0 - 0.22 * streak * (0.5 + 0.5 * vnoise(vec2(vWall.x * 9.0, 0.0)));
           }
 
+          {
+            // what two monsoons a year do to paint: faded by the sun in patches, black runs from every ledge, damp at the foot
+            vec2 at = vWall.xy + vSeed.x * 311.0;
+            float old = h21(vSeed.xx * 57.0), age = 0.15 + 0.85 * old * old;
+            if (curtain || ribbon) age *= 0.35;
+            float broad = texture2D(uWearN, at / vec2(17.0, 12.0)).r, patchy = texture2D(uWearN, at / 4.1 + 0.3).r;
+            float run = texture2D(uWearN, vec2(at.x / 3.1, at.y / 46.0)).r, thin = texture2D(uWearN, vec2(at.x / 0.9 + 0.5, at.y / 21.0)).r;
+            vec3 c = diffuseColor.rgb;
+            c = mix(c, vec3(dot(c, vec3(0.333))) * 1.1 + 0.02, 0.45 * age * smoothstep(0.42, 0.7, broad));
+            c *= 1.0 - 0.2 * age * smoothstep(0.5, 0.75, patchy);
+            // the runs start under the ledge of each floor and thin out on the way down
+            float below = smoothstep(0.25, 0.8, f.y) * (1.0 - smoothstep(0.86, 1.0, f.y)), runs = smoothstep(0.5, 0.68, run) * (0.35 + 0.65 * below) + 0.7 * smoothstep(0.55, 0.7, thin) * below * below;
+            c = mix(c, c * vec3(0.44, 0.43, 0.4), min(0.62 * age * runs, 0.62));
+            float foot = 1.0 - smoothstep(0.1, 0.5 + 1.6 * patchy, vWall.y);
+            c = mix(c, c * vec3(0.52, 0.47, 0.38) + vec3(0.01, 0.008, 0.005), (0.35 + 0.4 * age) * foot);
+            diffuseColor.rgb = c;
+          }
           if (on > 0.5 && d0 < 0.0) {
             // look into the opening: either the glass at the back, or one of its sides
             vec2 p = m + slope * D;

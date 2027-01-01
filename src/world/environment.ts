@@ -169,7 +169,7 @@ export class Environment {
     // keep sunsets rich: less dimming when the sun is low
     this.sky.material.uniforms.uSkyGain.value = 0.4 + 0.9 * low;
     // (a low sun turns the clear part of the sky teal when its colour is pushed)
-    this.sky.material.uniforms.uSkySat.value = 1.62 - 0.7 * low;
+    this.sky.material.uniforms.uSkySat.value = 1.34 - 0.42 * low;
     this.sky.material.uniforms.uSkyTint.value.setRGB(1 + 0.3 * low, 1 - 0.03 * low, 1 + 0.12 * low);
 
     // the directional light is the sun by day and a faint moon by night
@@ -227,7 +227,7 @@ export class Environment {
     const twilight = 4 * day * day * this.night;
     // a low sun leaves whole streets in shade, lit only by the sky: lift the fill then too
     const golden = low * day;
-    this.hemi.intensity = 0.4 + 0.02 * day + 0.22 * this.night + 1.3 * twilight + 1.05 * golden + 0.75 * c * day;
+    this.hemi.intensity = 0.34 + 0.02 * day + 0.22 * this.night + 1.3 * twilight + 1.05 * golden + 0.75 * c * day;
     this.hemi.color.setRGB(0.78, 0.86, 0.95).lerp(new THREE.Color(0.42, 0.5, 0.72), this.night);
     this.hemi.groundColor.setRGB(0.42, 0.37, 0.29).lerp(new THREE.Color(0.4, 0.27, 0.18), this.night);
 

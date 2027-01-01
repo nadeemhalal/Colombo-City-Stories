@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { AREA_KINDS, type CityData, type Road } from '../types';
 import type { Collision } from './collision';
-import { addLampLight } from './lamplight';
+import { addLampLight, wearNoise } from './lamplight';
 import { isLand, type LandMask } from './landmask';
-import { bakeNoise, noiseTexture } from './noise';
+import { bakeNoise } from './noise';
 import { pettahSpots } from './pettah';
 import { RoadIndex } from './roads';
 
@@ -18,7 +18,7 @@ const noise = bakeNoise(N, 5, 4, 1301);
 export const greenUniforms = {
   uGreen: { value: null as THREE.Texture | null },
   uGreenBox: { value: new THREE.Vector4(0, 0, 1, 1) },
-  uGround: { value: noiseTexture(N, noise) },
+  uGround: wearNoise,
 };
 /** x: grass, y: paving */
 export const GREEN_GLSL = /* glsl */ `
@@ -115,7 +115,7 @@ export class Grass {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    const m = new THREE.MeshStandardMaterial({ color: 0x7c9a45, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ color: 0x7c8c4a, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.u);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uAt; uniform float uWindT;').replace('#include <begin_vertex>', `#include <begin_vertex>

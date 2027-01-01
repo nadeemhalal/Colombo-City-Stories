@@ -89,7 +89,9 @@ function foliageMaterial(map: THREE.Texture, near: boolean) {
           float lod = 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
           diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.3;
         }
-        #include <alphatest_fragment>`)
+        #include <alphatest_fragment>
+        // the leaves of this dusty city are a duller green than those in the picture
+        if (diffuseColor.g > diffuseColor.r) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.93) * vec3(0.93, 0.89, 0.8);`)
       // the normals fan out from the middle of the crown: don't flip them on the backs of leaves
       .replace('#include <normal_fragment_begin>', `vec3 normal = normalize(vNormal);
         vec3 nonPerturbedNormal = normal;`)

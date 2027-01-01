@@ -117,22 +117,49 @@ export function buildHome(city: CityData, collision: Collision) {
   const group = new THREE.Group();
   group.name = 'home';
   if (!city.home) return { group, update(_night: number, _dt: number, _p: { x: number; z: number }) {} };
-  const F = HOME, L = { ...F, ox: 0, oz: 0 }, mb = solidBuilder(), white = new THREE.Color(0xf0ead8), red = new THREE.Color(0x8a3a2c), tile = new THREE.Color(0xa5533a), blue = new THREE.Color(0x2463a8), clay = new THREE.Color(0xa8623e), green = new THREE.Color(0x3f6d34);
+  const F = HOME, L = { ...F, ox: 0, oz: 0 }, mb = solidBuilder(), white = new THREE.Color(0xf0ead8), red = new THREE.Color(0x8a3a2c), tile = new THREE.Color(0xa5533a), blue = new THREE.Color(0x35617f), clay = new THREE.Color(0xa8623e), green = new THREE.Color(0x3f6d34);
   const bx = (u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, c: THREE.Color) => box(mb, L, u0, u1, y0, y1, d0, d1, c);
   bx(-5, 5, 0, 0.13, -2.4, 0, red);
   for (const u of [-4.8, -1.5, 1.5, 4.8]) { bx(u - 0.1, u + 0.1, 0.1, 2.62, -2.3, -2.1, white); collision.addPolygon(rectOf(L, u - 0.1, u + 0.1, -2.3, -2.1, F.ox, F.oz), undefined, 2.6); }
   for (const s of [-1, 1]) { const a = s < 0 ? -4.8 : 1.5; bx(a, a + 3.3, 0.1, 0.72, -2.27, -2.13, white); bx(a - 0.04, a + 3.34, 0.72, 0.78, -2.32, -2.08, red); collision.addPolygon(rectOf(L, a, a + 3.3, -2.27, -2.13, F.ox, F.oz), undefined, 0.78); }
   // lean-to roof of tiles
   const slope = (d: number) => 3.25 + d * 0.24, P = (u: number, y: number, d: number): [number, number, number] => [px(L, u, d), y, pz(L, u, d)];
-  for (const [o, n, c] of [[0.07, 1, tile], [0, -1, white]] as const) {
+  for (const [o, n, c] of [[0.03, 1, tile], [0, -1, white]] as const) {
     const b = mb.count, l = Math.hypot(1, 0.24), q: [number, number, number] = [(-L.dx * 0.24 * n) / l, n / l, (-L.dz * 0.24 * n) / l];
     for (const [u, d] of [[-5.3, -2.75], [5.3, -2.75], [5.3, 0.05], [-5.3, 0.05]]) mb.vert(...P(u, slope(d) + o, d), ...q, c);
     mb.triFacing(b, b + 1, b + 2, ...q); mb.triFacing(b, b + 2, b + 3, ...q);
   }
-  bx(-5.3, 5.3, slope(-2.75) - 0.08, slope(-2.75) + 0.07, -2.8, -2.72, tile);
+  bx(-5.3, 5.3, slope(-2.75) - 0.1, slope(-2.75) + 0.02, -2.8, -2.72, new THREE.Color(0x5b4632));
+  // half-round clay tiles, each row lying over the one below it, no two burnt quite the same
+  let seed = 77;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, K = 44, ROWS = 9, tw = 10.6 / K, tl = 2.9 / ROWS, shade = new THREE.Color();
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < K; i++) {
+    const u0 = -5.3 + i * tw, d0 = -2.84 + j * tl + (rnd() - 0.5) * 0.025, d1 = d0 + tl + 0.05;
+    shade.copy(tile).offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.12, (rnd() - 0.5) * 0.09);
+    if (rnd() < 0.13) shade.lerp(new THREE.Color(0x4c443a), 0.55);
+    const b = mb.count, prof: [number, number, number][] = [[0, 0, -0.75], [0.22, 0.048, -0.5], [0.5, 0.066, 0], [0.78, 0.048, 0.5], [1, 0, 0.75]];
+    for (const [f, h, lean] of prof) for (const [d, up] of [[d0, 0.055], [d1, 0.03]]) { const nl = Math.hypot(lean, 1, 0.24); mb.vert(...P(u0 + f * tw, slope(d) + up + h, d), (L.ux * lean - L.dx * 0.24) / nl, 1 / nl, (L.uz * lean - L.dz * 0.24) / nl, shade); }
+    for (let q = 0; q < prof.length - 1; q++) { mb.triFacing(b + q * 2, b + q * 2 + 1, b + q * 2 + 2, 0, 1, 0); mb.triFacing(b + q * 2 + 1, b + q * 2 + 3, b + q * 2 + 2, 0, 1, 0); }
+  }
   // a shoe rack's worth of life beside the door
   bx(-4.4, -2.4, 0.5, 0.58, -0.62, -0.12, new THREE.Color(0x6b4a2c)); for (const u of [-4.3, -2.5]) bx(u - 0.05, u + 0.05, 0.1, 0.5, -0.58, -0.16, new THREE.Color(0x4a3220));
-  for (const [u, r] of [[-3.9, 0.3], [-2.4, 0.24], [2.3, 0.26], [3.3, 0.32], [4.2, 0.25]]) { bx(u - 0.13, u + 0.13, 0.78, 1, -2.32, -2.08, clay); bx(u - r / 2, u + r / 2, 1, 1 + r * 1.3, -2.2 - r / 2, -2.2 + r / 2, green); }
+  for (const [u, r] of [[-3.9, 0.3], [-2.4, 0.24], [2.3, 0.26], [3.3, 0.32], [4.2, 0.25]]) {
+    // a round clay pot with a lip, earth in it, and a plant of long hanging leaves
+    const N = 12, ring = (y: number, rad: number, c: THREE.Color, out: number) => { const b = mb.count; for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a); mb.vert(px(L, u, -2.2) + x * rad, y, pz(L, u, -2.2) + z * rad, x * out, 1 - out, z * out, c); } return b; };
+    const wall = (lo: number, hi: number) => { for (let i = 0; i < N; i++) { const j = (i + 1) % N, a = ((i + 0.5) / N) * Math.PI * 2; mb.triFacing(lo + i, lo + j, hi + i, Math.cos(a), 0, Math.sin(a)); mb.triFacing(lo + j, hi + j, hi + i, Math.cos(a), 0, Math.sin(a)); } };
+    wall(ring(0.78, 0.085, clay, 1), ring(0.97, 0.125, clay, 1)); wall(ring(0.97, 0.145, clay, 1), ring(1.01, 0.145, clay, 1));
+    const earth = ring(1, 0.14, new THREE.Color(0x33261a), 0);
+    for (let i = 1; i < N - 1; i++) mb.triFacing(earth, earth + i, earth + i + 1, 0, 1, 0);
+    const leaves = 34, leaf = new THREE.Color();
+    for (let i = 0; i < leaves; i++) {
+      const a = i * 2.39996 + rnd() * 0.5, up = 0.35 + 0.65 * rnd(), len = r * (1.1 + 0.7 * rnd()), cx = Math.cos(a), cz = Math.sin(a), w = 0.022 + 0.02 * rnd();
+      leaf.copy(green).offsetHSL((rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.15, (rnd() - 0.4) * 0.12);
+      const b = mb.count, X = px(L, u, -2.2), Z = pz(L, u, -2.2);
+      // out and up, then bending over under its own weight
+      for (let k = 0; k <= 4; k++) { const t = k / 4, o = 0.03 + len * t * (0.45 + 0.4 * (1 - up)), y = 1 + len * (1.5 * up * t - 1.05 * t * t * (0.5 + 0.5 * up)), e = w * Math.sin(Math.PI * (0.12 + 0.85 * t)); for (const s of [-1, 1]) mb.vert(X + cx * o - cz * e * s, y, Z + cz * o + cx * e * s, cx * 0.35 * (t * 2 - 0.6), 0.9, cz * 0.35 * (t * 2 - 0.6), leaf); }
+      for (let k = 0; k < 4; k++) { mb.triFacing(b + k * 2, b + k * 2 + 1, b + k * 2 + 2, 0, 1, 0); mb.triFacing(b + k * 2 + 1, b + k * 2 + 3, b + k * 2 + 2, 0, 1, 0); }
+    }
+  }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, emissive: 0xffd9a0, emissiveIntensity: 0 });
   addLampLight(mat);
   const m = new THREE.Mesh(mb.build(), mat);
