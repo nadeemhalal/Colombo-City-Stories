@@ -223,7 +223,7 @@ const SURFACES = /* glsl */ `
   vec3 b = vec3(dot(vP.xz, uAxis), vP.y, dot(vP.xz, vec2(-uAxis.y, uAxis.x))), m = abs(vec3(dot(vN.xz, uAxis), vN.y, dot(vN.xz, vec2(-uAxis.y, uAxis.x))));
   vec2 f = m.y > 0.6 ? b.xz : m.x > m.z ? b.zy : b.xy;
   vec3 c = diffuseColor.rgb, eye = normalize(cameraPosition - vP), n = normalize(vN);
-  float rim = 1.0 - abs(dot(eye, n));
+  float rim = clamp(1.0 - abs(dot(eye, n)), 0.0, 1.0);  // (a hair below nothing, and pow is undefined: black on some chips)
   #define NOISE(p) (texture2D(uWearN, p).r - 0.5)
   #define FINE(p) ${PHONE ? '0.0' : 'NOISE(p)'}
   if (stuff < 0.5) {
@@ -251,7 +251,7 @@ const SURFACES = /* glsl */ `
     c += vec3(1.0, 0.95, 0.86) * (0.012 + 0.16 * pow(rim, 4.0)) * (1.0 + brush);
   } else if (stuff < 5.5) {
     vec3 r = reflect(-eye, n);
-    float room = smoothstep(-0.35, 0.9, r.y) + 0.35 * smoothstep(0.1, 0.0, abs(r.y - 0.25));
+    float room = smoothstep(-0.35, 0.9, r.y) + 0.35 * (1.0 - smoothstep(0.0, 0.1, abs(r.y - 0.25)));
     c *= (0.45 + 0.85 * room) * (1.0 + 0.16 * NOISE(vec2(f.x / 0.8, f.y / 0.02)) + 0.2 * NOISE(f / 0.3));
   } else if (stuff < 6.5) {
     // red cement, polished for forty years: cloudy, pale where people walk, fine cracks, lines scored every metre
@@ -394,7 +394,7 @@ export class Interior {
             float tone = fract(sin(dot(floor(q), vec2(12.99, 78.2))) * 43758.5);
             float veins = sin(q.x * 5.1 + 2.3 * sin(q.y * 3.7 + 1.9 * sin(q.x * 2.3)));
             diffuseColor.rgb *= (0.955 + 0.06 * tone + 0.022 * veins) * (1.0 - 0.22 * joint);
-            float grazing = 1.0 - abs(dot(normalize(cameraPosition - vP), vN));
+            float grazing = clamp(1.0 - abs(dot(normalize(cameraPosition - vP), vN)), 0.0, 1.0);
             float cloud = texture2D(uWearN, q * vTile / 4.1).r - 0.5, foot = ${PHONE ? '0.0' : 'texture2D(uWearN, q * vTile / 0.9).r - 0.5'};
             diffuseColor.rgb *= 1.0 + 0.11 * cloud + 0.08 * foot;
             diffuseColor.rgb += vec3(1.0, 0.95, 0.86) * (0.22 + 0.2 * cloud) * pow(grazing, 4.0);
