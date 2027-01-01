@@ -26,8 +26,6 @@ interface Shop { id: string; name: string; x: number; z: number; price: number }
 interface Hooks {
   world: PropertyWorld; interiors: Interiors; wallet: Wallet; menu: Menu;
   vehicles: () => Vehicle[];
-  /** his net worth is only spoken of once Episode 1 is over */
-  worthShown: () => boolean;
   label: (type: string) => string;
   lead: (x: number, z: number, label: string) => void;
   fade: (text: string, then: () => void) => void;
@@ -238,7 +236,7 @@ export class Estate {
     const state = (s: Site) => { const o = this.s.own[s.id]; return !o.plan ? (s.kind === 'land' ? (this.cleared(o) ? 'Cleared, ready to build' : 'Has to be cleared') : o.let ? `Let: ${rs(this.rent(s))} a day` : 'Yours to live in') : this.stage(s) !== 'done' ? `Building: ${Math.floor(((o.done ?? 0) / PLANS[o.plan].hours) * 100)}%` : `${PLANS[o.plan].name}${o.let ? `, let: ${rs(this.rent(s))} a day` : ''}`; };
     const door = (s: Site) => { const d = this.home(s) ? doorOf(s) : s; return show(d.x + s.nx * 2, d.z + s.nz * 2, this.title(s)); };
     return {
-      total: this.h.worthShown() ? rs(w.all) : '', day: day ? `${rs(day)} comes in for every day you play` : 'Let a house or buy a business, and money comes in every day',
+      total: rs(w.all), day: day ? `${rs(day)} comes in for every day you play` : 'Let a house or buy a business, and money comes in every day',
       parts: [['Cash', rs(this.h.wallet.money)], ['Land and houses', rs(w.property)], ['Businesses', rs(w.business)], [`Vehicles (${w.cars})`, rs(w.vehicles)]],
       groups: [
         { title: 'Yours', none: 'Nothing yet. Start with a piece of land.', rows: [

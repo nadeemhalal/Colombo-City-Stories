@@ -60,7 +60,7 @@ const FIRSTS: Tip[] = [
 ];
 
 /** at the end of Episode 1 the number of all he owns comes on the screen */
-const WORTH: Tip = { id: 'worth', title: 'Your net worth', keys: 'The new number at the top right is everything you own: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', touch: 'Everything you own, added together: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', when: () => true };
+const WORTH: Tip = { id: 'worth', title: 'Your net worth', keys: 'The smaller number under your money is everything you own: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', touch: 'Everything you own, added together: cash, land, houses, businesses and vehicles. Open Property on your phone to make it grow.', when: () => true };
 const WORTH_KEY = 'seeColombo.worth';
 
 const $ = (id: string) => document.getElementById(id)!;

@@ -98,17 +98,17 @@
       <div id="loc"><div id="loc-area"></div><div id="loc-height"></div></div>
       <div id="vitals">
         <div class="row">
-          <div id="weapon" role="img" aria-label="In hand"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="3" width="58" height="58" rx="13" class="tile"/>
-            <g class="fist"><path d="M19 62V46h27v16" /><path d="M46 47l7-8V27l-6-4" /><rect x="10.500" y="19" width="10.500" height="25" rx="5"/><rect x="20" y="15" width="10.500" height="29" rx="5"/><rect x="29.500" y="15.500" width="10.500" height="28" rx="5"/><rect x="39" y="19" width="10" height="24" rx="5"/><path d="M12.500 43c-1-6 3-9 8-8.500l17 1.500c6 .6 6 9.500 0 10l-9 .8c-4 6-14 5-16-3.800z"/><path d="M14 27h4M23.500 24h4M33 24h4M42.300 27h3.500" class="line"/></g>
-            <g class="reel"><path d="M14 53 48 12" class="line"/><circle cx="23" cy="47" r="5"/><path d="M48 12c6 8 5 18 2 27" class="thin"/><path d="M50 39c-1 6-7 5-6 0" class="thin"/></g></svg></div>
-          <div id="clock"></div>
+          <div id="weapon" role="img" aria-label="In hand"><img class="fist" src="%BASE_URL%icons/fist.webp" width="160" height="160" alt="" /><svg class="reel" viewBox="0 0 64 64" aria-hidden="true"><g class="reel"><path d="M14 53 48 12" class="line"/><circle cx="23" cy="47" r="5"/><path d="M48 12c6 8 5 18 2 27" class="thin"/><path d="M50 39c-1 6-7 5-6 0" class="thin"/></g></svg></div>
+          <div class="side">
+            <div id="clock"></div>
+            <div id="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i><u></u></i></div>
+          </div>
         </div>
-        <div id="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i><u></u></i></div>
         <div id="money"></div>
+        <div id="net" title="Net worth"><b>Net worth</b><span id="worth"></span></div>
         <div id="gauges"><span id="g-fuel"><b>Fuel</b><i><u></u></i></span><span id="g-body"><b>Condition</b><i><u></u></i></span></div>
       </div>
       <div id="topright">
-        <div class="stat" title="Net worth"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18v-2H3zM5 16h3V9H5zm5 0h3V5h-3zm5 0h3v-9h-3z"/></svg><span id="worth"></span></div>
         <div id="stars" role="status"></div>
         <div id="phone-key"><b>P</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H10l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg><span id="phone-badge"></span></div>
         <div id="found" hidden></div><div id="fps" hidden></div>

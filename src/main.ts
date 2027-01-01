@@ -1414,14 +1414,13 @@ async function main() {
 
   // ---------------------------------------------------------------- what he owns
   const estate: Estate = new Estate({
-    world: propertyWorld, interiors, wallet, menu, vehicles: () => parked, worthShown: () => worthShown(), label: (t) => VEHICLE_TYPES.find((q) => q.name === t)!.label, lead,
+    world: propertyWorld, interiors, wallet, menu, vehicles: () => parked, label: (t) => VEHICLE_TYPES.find((q) => q.name === t)!.label, lead,
     fade: (text, then) => fade(text, then), deliver: (t) => deliver(t), scrap: (v) => scrap(v), wait: (m) => { minutes += m; }, sleep: () => sleep(),
     wanted: () => trouble.count > 0, police: (v) => emergency.owns(v) || !!v.type.service || v.type.len > 6, sound: () => sound.ding(),
   }, [...venues.map((v) => ({ id: v.id, name: v.name, x: v.x + v.nx * 3, z: v.z + v.nz * 3 })),
     ...places.all.filter((p) => p.kind === 'super').slice(0, 1).map((p) => ({ id: 'shop-super', name: p.name, x: p.wx + p.nx * 1.8 + p.nz * (p.w / 2 - 1), z: p.wz + p.nz * 1.8 - p.nx * (p.w / 2 - 1) }))]);
   phone.estate = () => estate.view();
   let toldDone = story.done;
-  const worthShown = () => story.done && !coach.worthWaits;
   let estateSeen = '', clockWas = minutes;
 
   // ---------------------------------------------------------------- where he was, for next time
@@ -2138,7 +2137,6 @@ async function main() {
       worthT = 0.3;
       const w = estate.worth;
       if (story.done && !toldDone) { toldDone = true; coach.introduceWorth(); }
-      document.body.classList.toggle('no-worth', !worthShown());
       hud.standing(rs(w.all), trouble.count, trouble.seen);
       if (estate.stamp !== estateSeen) { estateSeen = estate.stamp; bigmap.estate = minimap.estate = estate.places; }
     }

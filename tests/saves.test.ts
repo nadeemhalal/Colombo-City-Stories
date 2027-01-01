@@ -16,7 +16,7 @@ function game(vehicles: Vehicle[] = []) {
   type Hooks = ConstructorParameters<typeof Estate>[0];
   const estate = new Estate({
     world: { show: () => {}, update: () => {} } as unknown as Hooks['world'], interiors: { add: () => {}, remove: () => {} } as unknown as Hooks['interiors'],
-    wallet, menu, vehicles: () => vehicles, worthShown: () => true, label: (t) => t, lead: () => {}, fade: (_, then) => then(), deliver: () => true, scrap: () => {}, wait: () => {}, sleep: () => {},
+    wallet, menu, vehicles: () => vehicles, label: (t) => t, lead: () => {}, fade: (_, then) => then(), deliver: () => true, scrap: () => {}, wait: () => {}, sleep: () => {},
     wanted: () => state.wanted, police: () => state.police, sound: () => {},
   }, [{ id: 'g1', name: 'Gym', x: 0, z: 0 }]);
   const open = (id: string) => estate.open(SITES.find((s) => s.id === id)!, { x: 0, z: 0 });

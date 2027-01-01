@@ -1,6 +1,8 @@
-"""Draws the game's icon, a red tuk-tuk from the front against a Colombo sunset: python scripts/icon.py"""
+"""Draws the game's icon, a red tuk-tuk from the front against a Colombo sunset: python scripts/icon.py
+With the picture made by scripts/blender/fist.py after it, it makes the fist at the top left of the screen instead."""
+import sys
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 OUT = Path(__file__).resolve().parent.parent / 'public' / 'icons'
 K = 20  # drawn on a grid of 64, at 20 dots a step, then shrunk
@@ -55,6 +57,14 @@ def icon(rounded: bool, small: bool) -> Image.Image:
 
 
 OUT.mkdir(exist_ok=True)
+if len(sys.argv) > 1:
+    im = Image.open(sys.argv[1]).convert('RGBA').crop((74, 78, 342, 346))
+    im = ImageEnhance.Contrast(ImageEnhance.Brightness(im).enhance(1.12)).enhance(1.15)
+    # a thin dark edge, so that the hand stands out at any size
+    edge = Image.new('RGBA', im.size, (34, 16, 20, 255))
+    edge.putalpha(im.getchannel('A').filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(1)))
+    Image.alpha_composite(edge, im).resize((160, 160), Image.LANCZOS).save(OUT / 'fist.webp', quality=88, method=6)
+    sys.exit()
 icon(True, True).resize((32, 32), Image.LANCZOS).save(OUT / 'icon-32.png', optimize=True)
 icon(True, False).resize((192, 192), Image.LANCZOS).save(OUT / 'icon-192.png', optimize=True)
 # iPhones round the corners themselves, and show see-through parts as black

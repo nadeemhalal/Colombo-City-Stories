@@ -53,7 +53,7 @@ export class Hud {
   /** what he is worth and how badly they want him */
   standing(worth: string, wanted: number, seen: boolean) {
     const s = `${wanted}${seen}`;
-    if (worth !== this.shown) { this.shown = worth; $('worth').textContent = worth; }
+    if (worth !== this.shown) { this.shown = worth; blockText($('worth'), worth); }
     if (s !== this.stars) {
       this.stars = s;
       $('stars').innerHTML = wanted ? Array.from({ length: 5 }, (_, i) => `<i class="${i < wanted ? 'on' : ''}">★</i>`).join('') : '';

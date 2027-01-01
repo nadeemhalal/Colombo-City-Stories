@@ -65,12 +65,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #topright { position: absolute; right: 18px; top: 16px; text-align: right; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
-#topright .stat { display: flex; justify-content: flex-end; align-items: center; gap: 7px; font-size: 17px; font-weight: 700; line-height: 1.45; font-variant-numeric: tabular-nums; }
 #topright svg { width: 19px; height: 19px; fill: currentColor; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
-body.no-worth #topright .stat { display: none; }
-body:has(#tip.show[data-tip="worth"]) #topright .stat { animation: worth 1.1s ease-in-out infinite alternate; }
 @keyframes worth { to { color: #04ecce; } }
-#topright .stat, #stars { text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 5px rgba(0, 0, 0, 0.75); }
+#stars { text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 5px rgba(0, 0, 0, 0.75); }
 #stars { font-size: 23px; line-height: 1.15; letter-spacing: 2px; color: rgba(255, 255, 255, 0.5); }
 #stars:empty { display: none; }
 #stars i { font-style: normal; }
@@ -267,7 +264,6 @@ body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { padding: 22px; }
 body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
 body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
-body.touch #topright .stat { font-size: 13px; line-height: 1.35; gap: 5px; }
 body.touch #topright svg { width: 15px; height: 15px; }
 body.touch #stars { font-size: 17px; letter-spacing: 0; }
 body.touch #speed { right: auto; left: 50%; bottom: calc(84px + var(--b)); transform: translateX(-50%); text-align: center; }
@@ -515,28 +511,31 @@ body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card
 
 /* ---- top left: what is in his hand, the time, his health and money; under them the vehicle he is in ---- */
 #vitals { position: absolute; left: 18px; top: 16px; width: 236px; zoom: var(--text, 1); }
-#vitals .row { display: flex; align-items: flex-start; gap: 12px; }
-#weapon { width: 68px; height: 68px; flex: none; }
-#weapon svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)); }
-#weapon .tile { fill: #14171b; stroke: #14171b; stroke-width: 5; }
-#weapon g { fill: #fff; stroke: #14171b; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
-#weapon .tile { fill: #f7f5ef; }
-#weapon .line { fill: none; stroke-width: 2; }
-#weapon .reel .line { stroke-width: 4; }
+#vitals .row { display: flex; align-items: stretch; gap: 11px; }
+#vitals .side { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 2px; }
+#weapon { position: relative; box-sizing: border-box; width: 72px; height: 72px; flex: none; overflow: hidden; border: 3px solid #14121a; border-radius: 18px; background: radial-gradient(circle at 50% 62%, #ffe7a8 0 18%, #ffbe55 42%, #e9703c 72%, #8c3350); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.45); }
+#weapon .fist { position: absolute; inset: 0; width: 100%; height: 100%; }
+#weapon .reel { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); }
+#weapon .reel g { fill: #fff; stroke: #14121a; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+#weapon .reel .line { fill: none; stroke-width: 4; }
 #weapon .reel .thin { fill: none; stroke-width: 1.8; }
 #weapon .reel, #weapon.rod .fist { display: none; }
-#weapon.rod .reel { display: inline; }
-#clock { color: #f1f1ee; margin-top: 2px; }
-#clock svg { display: block; height: 37px; }
-#clock.fast::after { display: block; text-align: right; margin-top: 3px; text-shadow: 0 1px 3px #000; }
-#life { margin-top: 9px; }
-#life i { display: block; height: 17px; box-sizing: border-box; border: 3px solid #14171b; background: #4a1c20; overflow: hidden; }
-#life u { display: block; height: 100%; transform-origin: left; background: #cf4a50; transition: transform 0.25s; }
+#weapon.rod .reel { display: block; }
+#clock { position: relative; color: #f6f3ea; }
+#clock svg { display: block; height: 38px; }
+#clock.fast::after { position: absolute; right: 0; top: 50%; transform: translateY(-50%); text-shadow: 0 1px 3px #000; }
+#life i { display: block; height: 18px; box-sizing: border-box; border: 3px solid #14121a; border-radius: 9px; background: #45191f; overflow: hidden; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35); }
+#life u { display: block; height: 100%; transform-origin: left; background: linear-gradient(#ff8b7c, #e5383f 45%, #b81f31); transition: transform 0.25s; }
 #life.hit i { border-color: #fff; }
 #life.low u { animation: low 0.6s infinite alternate; }
-@keyframes low { to { background: #ff9a8f; } }
-#money { margin-top: 7px; color: #6fae62; transform-origin: left center; }
-#money svg { display: block; width: 100%; }
+@keyframes low { to { filter: brightness(1.6); } }
+#money { margin-top: 8px; color: #3fce74; transform-origin: left center; }
+#money svg { display: block; height: 36px; max-width: 100%; }
+#net { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: #ffcb52; }
+#net b { flex: none; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 4px rgba(0, 0, 0, 0.8); }
+#worth { min-width: 0; }
+#worth svg { display: block; height: 22px; max-width: 100%; }
+body:has(#tip.show[data-tip="worth"]) #net { animation: worth 1.1s ease-in-out infinite alternate; }
 #gauges { display: none; flex-direction: column; gap: 5px; margin-top: 9px; font-size: 12.5px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 4px rgba(0, 0, 0, 0.8); }
 #gauges.show { display: flex; }
 #gauges span { display: flex; align-items: center; gap: 8px; }
@@ -556,12 +555,15 @@ body:not(.touch) #speed { bottom: 72px; }
 #fam u { display: block; height: 100%; transform-origin: left; border-radius: 5px; background: #04ecce; transition: transform 1.4s 0.6s ease-out; }
 /* on a phone: beside the small map at the top, and the place under the buttons */
 body.touch #vitals { left: calc(126px + var(--l)); top: calc(10px + var(--t)); width: min(140px, 21vw); zoom: 1; }
-body.touch #vitals .row { gap: 8px; }
-body.touch #weapon { width: 40px; height: 40px; }
+body.touch #vitals .row { gap: 7px; }
+body.touch #weapon { width: 44px; height: 44px; border-width: 2px; border-radius: 12px; }
 body.touch #clock svg { height: 24px; }
-body.touch #life { margin-top: 5px; }
 body.touch #life i { height: 12px; border-width: 2px; }
 body.touch #money { margin-top: 4px; }
+body.touch #money svg { height: 23px; }
+body.touch #net { margin-top: 2px; gap: 5px; }
+body.touch #net b { font-size: 10px; }
+body.touch #worth svg { height: 15px; }
 body.touch #gauges { margin-top: 5px; gap: 3px; font-size: 10.5px; }
 body.touch #gauges b { min-width: 51px; }
 body.touch #gauges i { height: 8px; border-width: 1.5px; }
@@ -572,11 +574,9 @@ body.touch #fam { margin-top: 5px; font-size: 11.5px; }
   body.touch #speed { left: auto; right: calc(204px + var(--r)); bottom: calc(18px + var(--b)); text-align: right; min-width: 0; max-width: 190px; }
 }
 @media (orientation: portrait) {
-  /* no room for both beside the map: what he is worth is in the Property app */
-  body.touch #vitals { width: 112px; }
-  body.touch #weapon { width: 32px; height: 32px; }
+  body.touch #vitals { width: 122px; }
+  body.touch #weapon { width: 38px; height: 38px; border-radius: 10px; }
   body.touch #clock svg { height: 20px; }
-  body.touch #topright .stat { display: none; }
   body.touch #speed { left: auto; right: calc(18px + var(--r)); bottom: calc(196px + var(--b)); text-align: right; }
   body.touch #card { width: 70vw; }
 }
