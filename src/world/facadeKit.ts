@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { addLampLight } from './lamplight';
+import { addLampLight, wearNoise } from './lamplight';
 import { wet } from './weather';
 import { PHONE } from '../ui/device';
 import type { CityData } from '../types';
@@ -184,37 +184,117 @@ export class FacadeKit {
   private material() {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.86 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uKit: this.uKit, uNight: this.uNight, uWet: wet.uWet });
+      Object.assign(sh.uniforms, { uKit: this.uKit, uNight: this.uNight, uWet: wet.uWet, uWearN: wearNoise });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec4 aCol; attribute vec2 aSlot; attribute vec3 iWall, iTrim; attribute vec2 iMore;
-          uniform vec4 uKit; varying vec3 vCol; varying vec3 vAt; varying float vSlot; varying vec2 vMore;`)
+          uniform vec4 uKit; varying vec3 vCol; varying vec3 vAt; varying vec3 vN; varying vec3 vFaceAt; varying float vSlot; varying vec2 vMore;`)
         // parts sink back into the wall towards the edge of the range, so they don't pop in
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           {
             float far = iMore.y > 0.2 ? uKit.w : uKit.z, d = distance(uKit.xy, instanceMatrix[3].xz);
             transformed.z *= 1.0 - 0.96 * smoothstep(far - 14.0, far - 3.0, d);
           }
-          vCol = aCol.rgb * aCol.rgb; vSlot = aSlot.x; vMore = iMore; vAt = position;
+          vCol = aCol.rgb * aCol.rgb; vSlot = aSlot.x; vMore = iMore; vAt = position; vN = normal;
+          // (which corner of its face this is, and the number of the packet)
+          { float c = mod(aSlot.y, 4.0); vFaceAt = vec3(mod(c, 2.0), step(1.5, c), floor(aSlot.y / 4.0 + 0.01)); }
           if (vSlot > 0.5 && vSlot < 1.5) vCol *= iWall; else if (vSlot > 1.5 && vSlot < 2.5) vCol *= iTrim;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform float uNight, uWet; varying vec3 vCol; varying vec3 vAt; varying float vSlot; varying vec2 vMore; float kGlass; vec3 kLit;`)
+          uniform float uNight, uWet; uniform sampler2D uWearN; varying vec3 vCol; varying vec3 vAt; varying vec3 vN; varying vec3 vFaceAt; varying float vSlot; varying vec2 vMore; float kGlass; vec3 kLit;
+          float k1(float n) { return fract(sin(n * 91.7) * 4375.85); }
+          // what the goods are made of: the grain of wood, the weave of sacks, the print on packets. All of it fades before it is finer than a dot
+          vec3 stuff(vec3 c, float slot) {
+            vec3 an = abs(vN), w = fwidth(vAt);
+            vec2 p = an.y > 0.6 ? vAt.xz : an.x > an.z ? vAt.zy : vAt.xy, f = vFaceAt.xy, fw = fwidth(f) + 1e-4;
+            float px = max(w.x, max(w.y, w.z)), id = floor(vFaceAt.z + 0.5), near = 1.0 - smoothstep(0.004, 0.014, px);
+            float broad = texture2D(uWearN, p / 1.9 + id * 0.173).r, fine = texture2D(uWearN, p / 0.37 + id * 0.37).r;
+            if (slot < 6.5) return c * (0.9 + 0.2 * broad);
+            if (slot < 7.5) { // wood: id says which way the grain runs
+              vec2 g = id > 0.5 ? p.yx : p;
+              float gr = texture2D(uWearN, g * vec2(0.9, 13.0)).r, th = texture2D(uWearN, g * vec2(2.2, 47.0) + 0.3).r;
+              return mix(c, vec3(dot(c, vec3(0.333))) * 1.15, 0.3 * broad) * (0.5 + 0.7 * gr + 0.35 * (th - 0.4) * near);
+            }
+            if (slot < 8.5) { // cardboard: a strip of tape, stamped lines, scuffed corners
+              float side = an.y > 0.6 ? 0.0 : 1.0, k = mod(id, 32.0);
+              vec2 e = min(f, 1.0 - f);
+              c *= 0.84 + 0.26 * broad + 0.12 * fine;
+              c = mix(c, c * 1.25 + 0.02, 0.5 * (1.0 - smoothstep(0.0, 0.03, min(e.x, e.y))) * fine);
+              float tape = (1.0 - smoothstep(0.045, 0.045 + fw.x, abs(f.x - 0.5))) * mix(1.0, smoothstep(0.8, 0.8 + fw.y, f.y), side);
+              c = mix(c, vec3(0.42, 0.3, 0.17) * (0.8 + 0.4 * fine), 0.6 * tape);
+              // (stamped only on the sides)
+              float line = floor((f.y - 0.1) / 0.065), txt = step(0.3, k1(floor(f.x * 42.0) + line * 7.0 + k)) * step(0.35, fract((f.y - 0.1) / 0.065));
+              float ink = txt * step(0.0, line) * step(line, 2.5) * step(0.52, f.x) * step(f.x, 0.62 + 0.28 * k1(line + k));
+              vec2 q = (f - vec2(0.8, 0.68)) / vec2(0.1, 0.17); // this way up
+              float arrow = step(abs(abs(q.x) - 0.5), 0.12) * step(-0.9, q.y) * step(q.y, 0.5) + step(abs(abs(q.x) - 0.5), 0.42 * (1.0 - q.y)) * step(0.4, q.y) * step(q.y, 1.0);
+              return mix(c, vec3(0.06, 0.05, 0.05), 0.75 * side * max(ink * near, min(arrow, 1.0) * (1.0 - smoothstep(0.1, 0.3, fw.x / 0.1))));
+            }
+            if (slot < 9.5) { // jute
+              vec2 t = p / 0.009;
+              float weave = 0.5 + 0.5 * sin(t.x * 3.14) * sin(t.y * 3.14), on = 1.0 - smoothstep(0.0015, 0.005, px);
+              float thread = texture2D(uWearN, p * vec2(3.0, 31.0)).r + texture2D(uWearN, p * vec2(31.0, 3.0)).r;
+              return c * (0.72 + 0.28 * broad + 0.3 * (thread - 0.9)) * mix(1.0, 0.6 + 0.8 * weave, 0.6 * on);
+            }
+            if (slot < 10.5) { // plastic left out in the sun: paler on top, scratched
+              c = mix(c, c * 0.75 + 0.14, 0.45 * max(vN.y, 0.0) * step(0.0, vAt.z));
+              return c * (0.9 + 0.16 * broad) * (1.0 - 0.14 * smoothstep(0.55, 0.8, fine) * near);
+            }
+            if (slot < 11.5) { // cloth, and piles of it folded
+              if (id > 0.5) {
+                float l = an.y > 0.6 ? 0.5 : abs(fract(vAt.y / 0.021) - 0.5) * 2.0;
+                c *= mix(1.0, 0.55 + 0.6 * sqrt(l), 1.0 - smoothstep(0.006, 0.02, px));
+                float gold = 1.0 - smoothstep(0.1, 0.1 + fw.x, f.x);
+                c = mix(c, vec3(0.5, 0.34, 0.12) * (0.7 + 0.6 * step(0.5, fract(f.x * 30.0))), gold * 0.7 * step(0.35, k1(id)));
+              }
+              return c * (0.84 + 0.2 * broad + 0.16 * fine);
+            }
+            if (slot < 12.5) { // a printed packet: a band, a picture, a name in heavy letters, small print
+              if (an.y > 0.6) return c * (0.85 + 0.2 * broad);
+              float a = k1(id), b = k1(id + 17.0), d = k1(id + 31.0);
+              vec3 pale = vec3(0.78, 0.74, 0.64), dark = c * 0.25 + 0.01, other = mix(c.brg, pale, 0.35);
+              vec3 bg = mix(c, pale, step(0.62, a)), fg = a > 0.62 ? c : pale;
+              float y0 = 0.5 + 0.28 * b, band = smoothstep(y0 - fw.y, y0, f.y) * (1.0 - smoothstep(y0 + 0.24, y0 + 0.24 + fw.y, f.y));
+              vec3 r = mix(bg, a > 0.62 ? c : other, band);
+              float let1 = floor((f.x - 0.1) / 0.8 * (4.0 + floor(5.0 * d))), in1 = fract((f.x - 0.1) / 0.8 * (4.0 + floor(5.0 * d)));
+              float word = step(0.1, f.x) * step(f.x, 0.9) * step(0.16, in1) * step(abs(f.y - y0 - 0.12), 0.065 + 0.02 * k1(let1 + id)) * (1.0 - step(0.35, k1(let1 * 3.0 + id)) * step(abs(f.y - y0 - 0.12), 0.02) * step(0.45, in1) * step(in1, 0.72));
+              float seen = 1.0 - smoothstep(0.06, 0.2, max(fw.x, fw.y * 0.6));
+              r = mix(r, a > 0.62 ? pale : dark, word * seen * 0.9);
+              vec2 o = (f - vec2(0.3 + 0.4 * d, 0.27)) * vec2(1.0, 1.15);
+              float blob = 1.0 - smoothstep(0.17, 0.17 + 2.0 * fw.x, length(o) * (0.85 + 0.5 * texture2D(uWearN, f * 0.9 + a).r));
+              r = mix(r, mix(other, c.gbr, b) * (0.6 + 0.8 * texture2D(uWearN, f * 1.3 + b).r), blob * step(0.3, b));
+              float small = step(0.05, f.y) * step(f.y, 0.17) * step(0.4, fract(f.y * 26.0)) * step(0.3, k1(floor(f.x * 30.0) + floor(f.y * 26.0) * 5.0 + id)) * step(abs(f.x - 0.5), 0.4);
+              r = mix(r, fg * 0.5, small * seen * near * 0.8);
+              vec2 e = min(f, 1.0 - f);
+              return r * (0.82 + 0.18 * smoothstep(0.0, 0.05, min(e.x, e.y))) * (0.9 + 0.16 * broad);
+            }
+            // plush
+            float pile = texture2D(uWearN, p / 0.11).r, tuft = texture2D(uWearN, p / 0.43 + 0.4).r;
+            return c * (0.55 + 0.45 * tuft + 0.6 * pile * near + 0.25 * (1.0 - near));
+          }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-          diffuseColor.rgb = vCol; kLit = vec3(0.0);
-          float slot = floor(vSlot + 0.5), room = step(0.5, vMore.y) * step(vAt.z, 0.02);
+          float slot = floor(vSlot + 0.5); kLit = vec3(0.0);
+          // (walls, their trim, glass and lights have a look of their own)
+          vec3 col = vCol;
+          if (slot > 6.5 || (slot < 0.5 && vMore.y > 0.2)) {
+            col = stuff(vCol, slot);
+            if (slot > 9.5 && slot < 11.5) col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.84);
+            // the dust of the street on what stands low
+            if (vAt.z > 0.05) col = mix(col, vec3(0.2, 0.165, 0.12), 0.42 * (1.0 - smoothstep(0.02, 0.5, vAt.y)) * smoothstep(0.25, 0.7, texture2D(uWearN, vAt.xy + vAt.z).r));
+          }
+          diffuseColor.rgb = col;
+          float room = step(0.5, vMore.y) * step(vAt.z, 0.02);
           kGlass = step(2.5, slot) * step(slot, 3.5);
-          float cloth = step(5.5, slot);
+          float cloth = step(5.5, slot) * step(slot, 6.5);
           // rooms behind the windows are lit here and there in the evening; shops nearly all are
           float on = step(0.6, fract(vMore.x * 7.31));
           vec3 lamp = mix(vec3(1.0, 0.7, 0.42), vec3(0.86, 0.94, 1.0), step(0.6, fract(vMore.x * 3.77)));
-          if (vMore.y < 0.5) kLit += (kGlass * 0.55 + cloth * vCol * 1.3) * lamp * on * uNight;
+          if (vMore.y < 0.5) kLit += (kGlass * 0.55 + cloth * col * 1.3) * lamp * on * uNight;
           // no daylight reaches far into a shop: its own tubes do the work
-          kLit += room * vCol * vec3(1.0, 0.94, 0.84) * (0.24 + 0.48 * uNight) * (1.0 - kGlass);
+          kLit += room * col * vec3(1.0, 0.94, 0.84) * (0.24 + 0.48 * uNight) * (1.0 - kGlass);
           diffuseColor.rgb *= mix(1.0, 0.8 * exp(vAt.z * 0.35), room);
           if (slot > 4.5 && slot < 5.5) kLit += vCol * (0.35 + 1.1 * uNight);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = kGlass > 0.5 ? 0.08 : slot > 3.5 && slot < 4.5 ? 0.42 : cloth > 0.5 ? 0.35 : roughnessFactor;
+          roughnessFactor = kGlass > 0.5 ? 0.08 : slot > 3.5 && slot < 4.5 ? 0.42 : cloth > 0.5 ? 0.35 : slot > 9.5 && slot < 10.5 ? 0.42 : slot > 11.5 && slot < 12.5 ? 0.55 : slot > 6.5 ? 0.95 : roughnessFactor;
           diffuseColor.rgb *= 1.0 - 0.18 * uWet * (1.0 - kGlass) * (1.0 - room);`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           if (slot > 3.5 && slot < 4.5) metalnessFactor = 0.35;`)
