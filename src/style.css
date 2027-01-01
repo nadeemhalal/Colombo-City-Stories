@@ -513,14 +513,8 @@ body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card
 #vitals { position: absolute; left: 18px; top: 16px; width: 236px; zoom: var(--text, 1); }
 #vitals .row { display: flex; align-items: stretch; gap: 11px; }
 #vitals .side { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 2px; }
-#weapon { position: relative; box-sizing: border-box; width: 72px; height: 72px; flex: none; overflow: hidden; border: 3px solid #14121a; border-radius: 18px; background: radial-gradient(circle at 50% 62%, #ffe7a8 0 18%, #ffbe55 42%, #e9703c 72%, #8c3350); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.45); }
-#weapon .fist { position: absolute; inset: 0; width: 100%; height: 100%; }
-#weapon .reel { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); }
-#weapon .reel g { fill: #fff; stroke: #14121a; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
-#weapon .reel .line { fill: none; stroke-width: 4; }
-#weapon .reel .thin { fill: none; stroke-width: 1.8; }
-#weapon .reel, #weapon.rod .fist { display: none; }
-#weapon.rod .reel { display: block; }
+#weapon { box-sizing: border-box; width: 72px; height: 72px; flex: none; overflow: hidden; border: 3px solid #14121a; border-radius: 18px; background: #f7f5ef; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+#weapon svg { display: block; width: 100%; height: 100%; }
 #clock { position: relative; color: #f6f3ea; }
 #clock svg { display: block; height: 38px; }
 #clock.fast::after { position: absolute; right: 0; top: 50%; transform: translateY(-50%); text-shadow: 0 1px 3px #000; }

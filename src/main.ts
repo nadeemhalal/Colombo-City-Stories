@@ -64,6 +64,7 @@ import { renderCityMap } from './ui/mapRender';
 import { Minimap } from './ui/minimap';
 import { BigMap } from './ui/bigmap';
 import { Hud } from './ui/hud';
+import { showHeld } from './ui/held';
 import { TouchControls } from './ui/touch';
 import { Tilt } from './player/tilt';
 import { FirstPerson } from './player/firstPerson';
@@ -1991,7 +1992,8 @@ async function main() {
       $('drive-keys').textContent = trainJob.train ? '' : info;
     } else if (driving) $('drive-keys').textContent = '';
 
-    $('weapon').classList.toggle('rod', fishing.busy);
+    const gym = workout.task;
+    showHeld($('weapon'), gym === 'press' ? 'dumbbell' : gym === 'bench' ? 'barbell' : gym === 'triceps' ? 'grip' : gym === 'eat' ? 'food' : fishing.busy ? 'rod' : character.phone ? 'phone' : 'fist');
 
     // the vehicle you're in is solid to traffic and people along its whole length (a bus is 11 m)
     const mine = driving ? driving.circles() : [];

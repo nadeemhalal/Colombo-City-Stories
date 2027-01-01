@@ -1,21 +1,10 @@
-"""Makes the game's icons from the picture of the tuk-tuk, scripts/art/tuktuk.webp: python scripts/icon.py
-With the picture made by scripts/blender/fist.py after it, it makes the fist at the top left of the screen instead."""
-import sys
+"""Makes the game's icons from the picture of the tuk-tuk, scripts/art/tuktuk.webp: python scripts/icon.py"""
 from pathlib import Path
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT.parent / 'public' / 'icons'
 OUT.mkdir(exist_ok=True)
-
-
-def fist(path: str):
-    im = Image.open(path).convert('RGBA').crop((74, 78, 342, 346))
-    im = ImageEnhance.Contrast(ImageEnhance.Brightness(im).enhance(1.12)).enhance(1.15)
-    # a thin dark edge, so that the hand stands out at any size
-    edge = Image.new('RGBA', im.size, (34, 16, 20, 255))
-    edge.putalpha(im.getchannel('A').filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(1)))
-    Image.alpha_composite(edge, im).resize((160, 160), Image.LANCZOS).save(OUT / 'fist.webp', quality=88, method=6)
 
 
 def tuktuk(size: int, fill: float, behind=None) -> Image.Image:
@@ -36,11 +25,8 @@ def tuktuk(size: int, fill: float, behind=None) -> Image.Image:
     return im
 
 
-if len(sys.argv) > 1:
-    fist(sys.argv[1])
-else:
-    small = tuktuk(32, 1)
-    small.filter(ImageFilter.UnsharpMask(0.6, 60, 0)).save(OUT / 'icon-32.png', optimize=True)
-    tuktuk(192, 1).save(OUT / 'icon-192.png', optimize=True)
-    # iPhones round the corners themselves, and show see-through parts as black: a sunset behind it
-    tuktuk(180, 0.86, ((70, 30, 96), (255, 158, 60))).convert('RGB').save(OUT / 'apple-touch-icon.png', optimize=True)
+small = tuktuk(32, 1)
+small.filter(ImageFilter.UnsharpMask(0.6, 60, 0)).save(OUT / 'icon-32.png', optimize=True)
+tuktuk(192, 1).save(OUT / 'icon-192.png', optimize=True)
+# iPhones round the corners themselves, and show see-through parts as black: a sunset behind it
+tuktuk(180, 0.86, ((70, 30, 96), (255, 158, 60))).convert('RGB').save(OUT / 'apple-touch-icon.png', optimize=True)
