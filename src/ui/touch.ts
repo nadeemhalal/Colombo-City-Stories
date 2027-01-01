@@ -93,7 +93,7 @@ export class TouchControls {
     }
     // in a seat, seen through his own eyes: out of either side while held, and the mirrors
     this.peek.className = 'peek';
-    for (const [code, text] of [['BracketRight', '◀ Left'], ['KeyM', 'Mirrors'], ['BracketLeft', 'Right ▶']] as const) {
+    for (const [code, text] of [['BracketLeft', '◀ Left'], ['KeyM', 'Mirrors'], ['BracketRight', 'Right ▶']] as const) {
       const b = code === 'KeyM' ? this.glass : document.createElement('button');
       b.type = 'button'; b.textContent = text;
       if (code === 'KeyM') b.addEventListener('click', key('KeyM'));

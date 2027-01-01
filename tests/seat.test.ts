@@ -18,11 +18,11 @@ describe('through his own eyes, in a seat', () => {
     run(r, { heading: 0, speed: 5 }); expect(way(r.cam.yaw)).toEqual([0, 1]); expect(r.cam.pitch).toBeCloseTo(0.06);
     run(r, { heading: Math.PI / 2, speed: 5 }, 1); expect(way(r.cam.yaw)).toEqual([1, 0]);
   });
-  it('looks out of the right side on [ and the left on ], and ahead again when let go', () => {
+  it('looks out of the left side on [ and the right on ], and ahead again when let go', () => {
     const r = rig(); r.cam.first = true;
     // (heading +z: his left is +x, his right -x)
-    r.keys.add('BracketLeft'); run(r, { heading: 0, speed: 5 }); expect(way(r.cam.yaw)[0]).toBe(-1);
-    r.keys.clear(); r.keys.add('BracketRight'); run(r, { heading: 0, speed: 5 }); expect(way(r.cam.yaw)[0]).toBe(1);
+    r.keys.add('BracketLeft'); run(r, { heading: 0, speed: 5 }); expect(way(r.cam.yaw)[0]).toBe(1);
+    r.keys.clear(); r.keys.add('BracketRight'); run(r, { heading: 0, speed: 5 }); expect(way(r.cam.yaw)[0]).toBe(-1);
     r.keys.clear(); run(r, { heading: 0, speed: 5 }); expect(r.cam.turned).toBe(0);
   });
   it('still looks around freely on foot, and from behind a vehicle', () => {

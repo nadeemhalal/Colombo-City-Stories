@@ -1993,7 +1993,7 @@ async function main() {
       }
       // looking over his shoulder, there is nothing of himself to see
       if (eyes.behind) character.root.visible = false;
-      if (!free && !viewTold && !touch.active && !coach.early) { viewTold = true; wallet.toast(`Hold [ to look out of the right side, ] for the left.${driving ? ' M: mirrors. Shift M: map.' : ''}`, 7); }
+      if (!free && !viewTold && !touch.active && !coach.early) { viewTold = true; wallet.toast(`Hold [ to look out of the left side, ] for the right.${driving ? ' M: mirrors. Shift M: map.' : ''}`, 7); }
     } else eyes.off();
     eyesX = player.pos.x; eyesZ = player.pos.z;
     fishing.update(dt, input, fishing.busy && !fly && !driving && !riding && !tumble.active && blackout <= 0 && !player.swimming ? character.root.localToWorld(handV.copy(ROD_HAND)) : null, rodH, !!warm);

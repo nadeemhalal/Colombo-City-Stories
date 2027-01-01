@@ -47,7 +47,7 @@ export class FollowCamera {
     if (!seated) this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
     this.pitch = THREE.MathUtils.clamp(this.pitch, this.first ? -1.2 : -0.5, 1.25);
     if (seated) {
-      const want = ((input.isDown('BracketRight') ? 1 : 0) - (input.isDown('BracketLeft') ? 1 : 0)) * SIDE;
+      const want = ((input.isDown('BracketLeft') ? 1 : 0) - (input.isDown('BracketRight') ? 1 : 0)) * SIDE;
       this.turned += (want - this.turned) * (1 - Math.exp(-14 * dt));
       if (Math.abs(want - this.turned) < 0.004) this.turned = want;
       this.yaw = vehicle!.heading + Math.PI + this.turned;
