@@ -500,6 +500,9 @@ body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note,
   body.touch.playing #rotate { top: 53%; animation: rotate-hint 7s forwards; }
   body.touch:has(#start.show) #rotate, body.touch.talking #rotate, body.touch.phoning #rotate, body.touch:has(#touch .menu.open) #rotate { visibility: hidden; }
 }
+#strip { display: none; position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 21; padding: 9px 16px; border-radius: 999px; background: rgba(16, 18, 22, 0.85); color: #f4f1ea; font: 600 14px/1.2 system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+body.playing:not(:has(#fade.show)) #strip.show { display: block; animation: rotate-hint 9s forwards; }
+body:has(#start.show) #strip, body.talking #strip, body.phoning #strip { visibility: hidden; }
 #rotate svg { width: 20px; height: 20px; fill: none; stroke: #04ecce; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @keyframes rotate-hint { 0%, 88% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 

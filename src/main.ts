@@ -17,6 +17,7 @@ import { plantStreets } from './world/streetTrees';
 import { Weather, wet as damp } from './world/weather';
 import { mendRoads, RoadIndex } from './world/roads';
 import { PHONE } from './ui/device';
+import { watchStrip } from './ui/strip';
 import { Sight } from './world/sight';
 import { skyUniforms } from './world/clouds';
 import { prepareHalts, Stations as Halts } from './world/stations';
@@ -1055,6 +1056,7 @@ async function main() {
 
   // overlays
   const pauseMenu = new PauseMenu();
+  watchStrip($('strip'));
   new Feedback(() => ({ place: $('loc-area').textContent ?? '', fps: $('fps').textContent ?? '', quality: `${quality}${spare.level ? `, ${spare.level} spared` : ''}`, build: /-([\w-]+)\.js/.exec(import.meta.url)?.[1] ?? 'dev' }));
   const loading = $('loading');
   setLoading('Setting everything up…', 0.95);
