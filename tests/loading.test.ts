@@ -36,7 +36,8 @@ describe('the shoreline', () => {
   const mask = buildWalkMask(city, 2.5), s = shoreMap(city, mask);
   const at = (x: number, z: number, k: number) => s.data[(Math.floor((z - s.box.y) / 5) * s.w + Math.floor((x - s.box.x) / 5)) * 4 + k];
 
-  it('is the one found by going over every cell', () => { expect(Buffer.from(s.data).equals(Buffer.from(slowShore(city, mask)))).toBe(true); });
+  it('is the one found by going over every cell', () => { // (the last of each four, how steep the ground goes in, is worked out apart)
+    expect(Buffer.from(s.data.map((v, i) => (i % 4 === 3 ? 255 : v))).equals(Buffer.from(slowShore(city, mask)))).toBe(true); });
   it('is as far away as it really is', () => {
     // straight out from the island, and from the west bank of the lake
     const isle = at(-950, 360, 0), off = at(-1200, 360, 0);

@@ -188,6 +188,8 @@ body:not(.touch):has(#card.show) #job { top: 132px; }
 #loc-height:empty { display: none; }
 #air { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); display: none; align-items: center; gap: 9px; font-size: 13px; background: var(--panel); padding: 7px 14px; border-radius: 16px; }
 #air.show { display: flex; }
+/* under the task and the message below it */
+body:not(.touch):has(#job.show) #air { top: 166px; }
 #air i { width: 150px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 #air u { display: block; height: 100%; transform-origin: left; background: #04ecce; }
 #speed .drive-keys { font-size: 11px; opacity: 0.75; }

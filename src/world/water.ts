@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import type { CityData } from '../types';
 import { buildLandMask, paintLines, waterBlocks, type LandMask } from './landmask';
+import { buildSlope, INLAND, REACH, SHORE_GLSL, shoreDepth, shoreUniforms, SLOPE, WATER_Y, waterKind } from './shore';
+import { surfaceMaterial } from './ground';
+import { addLampLight } from './lamplight';
 
 // The sea, harbour, river and lakes. One sheet of water that follows the camera, fine-meshed close by. Where the
 // shore is open to the ocean, swells rise as they come in, break, and wash up the beach; sheltered water stays calm.
 
-const RES = 5, REACH = 127, INLAND = 17; // metres: size of a shore cell, range of distances kept, share of it on land
-export const WATER_Y = -0.4;
-/** how far the water stands above its usual level right at an open shore, to cover the foot of the beach */
-const LIFT = 0.55;
+export { WATER_Y };
+const RES = 5; // metres: size of a shore cell
+/** how high the wash runs up an open beach above still water */
+const WASH = 0.27;
 
-/** for every 5 m of the map: distance from the shore, how open to the ocean it is, and where piers and bridges stand */
+/** for every 5 m of the map: distance from the shore, how open to the ocean it is, where piers and bridges stand, and how steeply the ground goes in */
 export function shoreMap(city: CityData, full: LandMask) {
   const b = { minX: full.minX, minZ: full.minZ, maxX: full.minX + full.w * full.res, maxZ: full.minZ + full.h * full.res };
   // the natural shore: swells run on past the piers
@@ -105,13 +108,27 @@ export function shoreMap(city: CityData, full: LandMask) {
     }
     [ex, o] = [o, ex];
   }
+  // a beach by the sea, a bank by a lake or the river, a quay in the harbour. On land the gentlest of those near by
+  let steep = new Uint8Array(N).fill(255);
+  for (let r = 0, i = 0; r < h; r++) {
+    let sea = m.data[i] < 128;
+    for (let c = 0; c < w; c++, i++) {
+      if (m.data[i] > 127) { sea = false; continue; }
+      if (sea || ex[i] > 0.05) steep[i] = 0;
+      else if (sd[i] < REACH) steep[i] = waterKind(b.minX + (c + 0.5) * RES, b.minZ + (r + 0.5) * RES) === 'harbour' ? 255 : 128;
+    }
+  }
+  for (let pass = 0, o = steep.slice(); pass < 5; pass++) {
+    for (const i of strip) if (m.data[i] > 127) o[i] = Math.min(steep[i], steep[i - 1], steep[i + 1], steep[i - w], steep[i + w]);
+    [steep, o] = [o, steep];
+  }
   const data = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) {
     const v = sd[i];
     data[i * 4] = v >= REACH ? 255 : v <= -INLAND ? 0 : Math.min(255, Math.round(((v + INLAND) / REACH) * 255));
     data[i * 4 + 1] = openAs[ways[i]];
     data[i * 4 + 2] = solid[i] && m.data[i] < 128 && sd[i] > 6 ? 255 : 0;
-    data[i * 4 + 3] = 255;
+    data[i * 4 + 3] = steep[i];
   }
   // (only along the shore has it changed since)
   for (const i of strip) data[i * 4 + 1] = Math.round(ex[i] * 255);
@@ -120,6 +137,10 @@ export function shoreMap(city: CityData, full: LandMask) {
   tex.needsUpdate = true;
   return { tex, data, w, h, box: new THREE.Vector4(b.minX, b.minZ, w * RES, h * RES) };
 }
+
+/** the deepest the picture of the depths goes, in metres */
+export const DEEPEST = 500;
+const shallow = () => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; };
 
 /** tiling noise: slopes of small waves (rg), a lace of foam (b), broad blotches (a) */
 function rippleTexture() {
@@ -177,14 +198,15 @@ const SURF = /* glsl */ `
   uniform vec4 uBox;
   uniform float uTime;
   uniform vec3 uCalm[4];
-  /** x: metres out from the shore (negative on land), y: open to the ocean, z: a pier or bridge */
-  vec3 shoreAt(vec2 p) {
-    vec3 s = textureLod(uShore, (p - uBox.xy) / uBox.zw, 0.0).xyz;
+  ${SHORE_GLSL}
+  /** x: metres out from the shore (negative on land), y: open to the ocean, z: a pier or bridge, w: how steep the ground goes in */
+  vec4 shoreAt(vec2 p) {
+    vec4 s = textureLod(uShore, (p - uBox.xy) / uBox.zw, 0.0);
     float sd = s.x * ${REACH}.0 - ${INLAND}.0;
     // past the edges of the map there is no picture of the shore: the sea and the rivers just go on
     vec2 o = max(uBox.xy - p, p - uBox.xy - uBox.zw);
     float out1 = max(o.x, o.y);
-    return vec3(out1 > 0.0 ? max(sd, 1.0) + out1 : sd, s.y, s.z);
+    return vec4(out1 > 0.0 ? max(sd, 1.0) + out1 : sd, s.y, s.z, s.w);
   }
   /** place in the train of waves: whole part = which wave, fraction = 0 at its foot, front face first */
   float train(vec2 p, float sd) {
@@ -196,10 +218,10 @@ const SURF = /* glsl */ `
     return 0.25 + 0.75 * smoothstep(0.32, 0.62, textureLod(uRipple, p / 420.0 + vec2(n * 0.137, n * 0.071), 0.0).a);
   }
   float shape(float f) { return f < 0.2 ? smoothstep(0.0, 0.2, f) : pow(1.0 - (f - 0.2) / 0.8, 2.6); }
-  float swell(vec2 p, vec3 s) {
+  float swell(vec2 p, vec4 s) {
     if (s.y < 0.02 || s.x > 108.0 || s.x < -8.0) return 0.0;
     float x = train(p, s.x);
-    float rise = smoothstep(108.0, 40.0, s.x) * smoothstep(-2.0, 24.0, s.x);
+    float rise = smoothstep(108.0, 40.0, s.x) * smoothstep(4.0, 30.0, s.x);
     return rise * s.y * strength(p, floor(x)) * shape(fract(x)) * 1.3;
   }
   /** no breakers through the decks of boats */
@@ -208,7 +230,19 @@ const SURF = /* glsl */ `
     for (int i = 0; i < 4; i++) k *= smoothstep(uCalm[i].z, uCalm[i].z * 2.2 + 1.0, distance(p, uCalm[i].xy));
     return k;
   }
-  float lift(vec3 s) { return ${LIFT.toFixed(2)} * s.y * smoothstep(20.0, 1.0, s.x); }
+  /** the tongue of water running up the beach and draining back */
+  float wash(vec2 p, vec4 s) {
+    if (s.y < 0.02 || s.x > 40.0) return 0.0;
+    float x0 = train(p, 7.0), g0 = fract(x0);
+    return s.y * (1.0 - smoothstep(14.0, 40.0, s.x)) * (${WASH} * strength(p, floor(x0)) * smoothstep(0.02, 0.3, g0) * (1.0 - smoothstep(0.34, 1.0, g0)) + 0.05 * (textureLod(uRipple, p / 23.0, 0.0).a - 0.5));
+  }
+  /** far out the whole sea heaves, slowly */
+  uniform sampler2D uDepth;
+  uniform vec4 uDepthBox;
+  float depthAt(vec2 p) { float d = textureLod(uDepth, (p - uDepthBox.xy) / uDepthBox.zw, 0.0).r; return d * d * ${DEEPEST}.0; }
+  float ocean(vec2 p, float deep) {
+    return smoothstep(8.0, 60.0, deep) * (0.55 * sin(p.x * 0.068 + p.y * 0.021 + uTime * 0.72) + 0.38 * sin(p.x * 0.047 - p.y * 0.06 + uTime * 0.61));
+  }
 `;
 
 /** offsets of the grid lines from the middle: 2 m steps close by, then ever wider out to the horizon */
@@ -220,9 +254,10 @@ function gridLines() {
   return [...half.slice(1).reverse().map((v) => -v), ...half];
 }
 
-/** ground: the picture the land is cut out by, so that the water knows where there is sand under it */
-export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture) {
+export function buildWater(city: CityData, mask: LandMask) {
   const shore = shoreMap(city, mask), ripple = rippleTexture();
+  shoreUniforms.uShoreMap.value = shore.tex; shoreUniforms.uShoreBox.value.copy(shore.box); shoreUniforms.uRippleMap.value = ripple;
+  const slope = buildSlope(addLampLight(surfaceMaterial('shore', { color: 0xd9c99b, roughness: 1 }), 0.8));
   const uniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -234,7 +269,7 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
     uFogColor: { value: new THREE.Color(0.8, 0.85, 0.9) },
     uFogDensity: { value: 0.0003 },
     uShore: { value: shore.tex }, uRipple: { value: ripple }, uBox: { value: shore.box },
-    uGround: { value: ground }, uGroundSize: { value: new THREE.Vector2(mask.w * mask.res, mask.h * mask.res) },
+    uDepth: { value: shallow() as THREE.Texture }, uDepthBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uSlope: { value: 1 }, uMid: { value: new THREE.Vector2() },
     uCalm: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(1e6, 1e6, 1)) },
   };
   const mat = new THREE.ShaderMaterial({
@@ -247,11 +282,11 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float near = 1.0 - smoothstep(95.0, 128.0, max(abs(position.x), abs(position.z)));
-        vec3 s = shoreAt(wp.xz);
+        vec4 s = shoreAt(wp.xz);
         // under piers and bridges it keeps its usual level
         float under = 1.0 - smoothstep(0.02, 0.3, s.z);
-        wp.y += lift(s) * under;
-        if (near > 0.0) wp.y += near * swell(wp.xz, s) * calm(wp.xz) * under;
+        wp.y += wash(wp.xz, s) * under;
+        if (near > 0.0) wp.y += near * (swell(wp.xz, s) * calm(wp.xz) * under + ocean(wp.xz, depthAt(wp.xz)));
         vWorld = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
         #include <logdepthbuf_vertex>
@@ -261,8 +296,8 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
       #include <logdepthbuf_pars_fragment>
       uniform vec3 uSunDir, uSunColor, uSkyColor, uDeep, uShallow, uSand, uFogColor;
       uniform float uFogDensity;
-      uniform sampler2D uGround;
-      uniform vec2 uGroundSize;
+      uniform float uSlope;
+      uniform vec2 uMid;
       varying vec3 vWorld;
       ${SURF}
       vec2 wave(vec2 p, vec2 d, float k, float a, float s) {
@@ -272,21 +307,14 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
       void main() {
         #include <logdepthbuf_fragment>
         vec2 p = vWorld.xz;
-        vec3 s = shoreAt(p);
+        vec4 s = shoreAt(p);
         float sd = s.x, ex = s.y;
-        float f = 0.0, n0 = 0.0, st = 0.0, run = 0.0;
-        // the tongue of water running up the beach and draining back
-        if (ex > 0.02 && sd < 30.0) {
-          float x0 = train(p, 0.0), g0 = fract(x0);
-          run = ex * (0.4 + 3.6 * strength(p, floor(x0)) * smoothstep(0.02, 0.3, g0) * (1.0 - smoothstep(0.34, 1.0, g0)));
-          run += (texture2D(uRipple, p / 23.0).a - 0.5) * 1.6 * ex;
-        }
-        bool sand = sd < 0.0 && textureLod(uGround, (p - uBox.xy) / uGroundSize, 0.0).r > 0.5;
-        if (sd < -5.0 && sand) discard;
-        // the film stands a little above the sand: where one would look through it past the edge of the beach, it is solid
-        vec3 ray = vWorld - cameraPosition;
-        vec2 seen = p + ray.xz * min(max(vWorld.y, 0.0) / max(-ray.y, 0.01), 4.0 / max(length(ray.xz), 0.01));
-        sand = sand && textureLod(uGround, (seen - uBox.xy) / uGroundSize, 0.0).r > 0.55;
+        float f = 0.0, n0 = 0.0, st = 0.0;
+        // how much water there is between here and the ground under it
+        float D = vWorld.y - (${WATER_Y.toFixed(2)} - shoreDepth(sd, s.w));
+        // round the camera the ground is really there; further off it is painted into the water
+        float there = uSlope * (1.0 - smoothstep(${SLOPE - 50}.0, ${SLOPE - 10}.0, max(abs(p.x - uMid.x), abs(p.y - uMid.y))));
+        if (D <= 0.0 && there > 0.99) discard;
 
         float dist = length(cameraPosition - vWorld);
         float open = 0.22 + 0.78 * ex;
@@ -312,19 +340,23 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
           f = fract(x); n0 = floor(x); st = strength(p, n0);
           float broken = smoothstep(70.0, 42.0, sd + (r1.a - 0.5) * 34.0) * ex * smoothstep(0.28, 0.62, st);
           // white water on the breaking face, a torn trail behind it, and lace left floating near the beach
-          front = broken * smoothstep(0.02, 0.1, f) * (1.0 - smoothstep(0.2, 0.3, f)) * smoothstep(3.0, 14.0, sd);
+          front = broken * smoothstep(0.02, 0.1, f) * (1.0 - smoothstep(0.2, 0.3, f)) * smoothstep(8.0, 18.0, sd);
           float trail = broken * step(0.1, f) * pow(1.0 - f, 2.2);
           // stretched and torn by the chop, so that it never looks like a pattern
           vec2 q = p + (r1.rg - 0.5) * 7.0 + (r2.rg - 0.5) * 4.0 + (r3.rg - 0.5) * 0.9;
           float fine = texture2D(uRipple, q / 5.1 + vec2(0.006, -0.004) * uTime).b;
           float net = texture2D(uRipple, q / 14.0 + vec2(0.004, 0.006) * uTime).b * (0.55 + 0.9 * texture2D(uRipple, p / 37.0 - 0.003 * uTime).a);
-          foam = front * (0.3 + 0.8 * fine + 0.5 * net) + smoothstep(1.0 - trail * 0.9, 1.25 - trail * 0.9, net * 0.6 + fine * 0.55);
-          float wash = ex * smoothstep(17.0, 1.0, sd);
-          foam += smoothstep(1.02 - wash * 0.55, 1.3 - wash * 0.55, net * 0.55 + fine * 0.5);
-          foam += 0.9 * smoothstep(1.3, 0.2, abs(sd + run - 0.5)) * smoothstep(0.25, 0.7, fine + net * 0.4) * step(sd, 6.0);
+          foam = front * (0.3 + 0.8 * fine + 0.5 * net) + smoothstep(1.0 - trail * 0.9, 1.25 - trail * 0.9, net * 0.6 + fine * 0.55) * smoothstep(0.02, 0.25, trail);
+          float lace = ex * (1.0 - smoothstep(0.15, 1.1, D));
+          foam += smoothstep(1.02 - lace * 0.5, 1.3 - lace * 0.5, net * 0.55 + fine * 0.5) * smoothstep(0.02, 0.3, lace);
+          // the white hem of each wave on the sand
+          foam += 0.9 * (1.0 - smoothstep(0.012, 0.07, D)) * smoothstep(0.25, 0.7, fine + net * 0.4) * ex;
         }
         // a few white horses further out
-        foam += smoothstep(0.75, 0.95, r1.b * 0.6 + patchy * 0.6) * smoothstep(0.55, 0.8, r3.b) * 0.35 * smoothstep(60.0, 110.0, sd) * ex * (1.0 - smoothstep(300.0, 1200.0, dist));
+        // (torn streaks at odd angles to each other, so that they never fall into rows)
+        vec2 h1 = vec2(dot(p, vec2(0.83, 0.55)), dot(p, vec2(-0.55, 0.83))), h2 = vec2(dot(p, vec2(0.96, -0.27)), dot(p, vec2(0.27, 0.96)));
+        float horse = texture2D(uRipple, h1 / vec2(67.0, 191.0) + 0.006 * uTime).a * 0.45 + texture2D(uRipple, h2 / vec2(19.0, 53.0) - 0.012 * uTime).a * 0.3 + r3.a * 0.25;
+        foam += smoothstep(0.66, 0.92, horse + (patchy - 0.5) * 0.35) * 0.4 * smoothstep(60.0, 110.0, sd) * ex * (1.0 - smoothstep(300.0, 1200.0, dist));
         foam = clamp(foam, 0.0, 1.0);
 
         vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
@@ -334,23 +366,27 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
         vec3 r = reflect(-v, n);
         float day = 0.35 + 0.65 * max(uSunDir.y, 0.05);
         float spec = pow(max(dot(r, normalize(uSunDir)), 0.0), 180.0) * step(0.0, uSunDir.y);
-        // paler over the shallows, sandy at the very edge; the face of a wave glows green
-        vec3 body = mix(uDeep, uShallow, ex * exp(-max(sd, 0.0) / 42.0) * (0.8 + 0.4 * patchy));
-        body = mix(body, uSand, ex * 0.75 * smoothstep(9.0, -1.0, sd));
+        // paler over the shallows, and nearly black where the floor is out of reach; the face of a wave glows green
+        float deep = depthAt(p), still = smoothstep(0.2, 0.5, s.w);
+        vec3 body = mix(uDeep, uShallow, (1.0 - still) * exp(-max(sd, 0.0) / 60.0) * (0.8 + 0.4 * patchy));
+        body = mix(body, vec3(0.045, 0.075, 0.05), still * 0.8);
+        body = mix(body, vec3(0.004, 0.022, 0.05), smoothstep(14.0, 140.0, deep));
         body *= 0.85 + 0.3 * patchy;
         float light = clamp(dot(uSkyColor, vec3(0.333)) * 0.75 + max(uSunDir.y, 0.0) * 0.45, 0.02, 1.1);
         body += uShallow * front * 0.25 * light;
-        vec3 col = mix(body * day * clamp(light * 1.6, 0.05, 1.0), uSkyColor, fres * (1.0 - 0.5 * smoothstep(6.0, -1.0, sd) * ex)) + uSunColor * spec * 2.5;
+        vec3 col = mix(body * day * clamp(light * 1.6, 0.05, 1.0), uSkyColor, fres) + uSunColor * spec * 2.5;
+        // clear at the edge, where the ground shows through it, and thicker the further the eye has to go through it
+        float thick = 1.0 - exp(-max(D, 0.0) / clamp(v.y, 0.3, 1.0) * mix(0.85, 2.6, still));
+        float edge = smoothstep(0.0, 0.035, D), a = 1.0 - (1.0 - thick) * (1.0 - fres);
+        // (what shines on top is as bright over the sand as over the deep)
+        col = mix(col, uSkyColor, fres * (1.0 - thick) * 0.8);
         col = mix(col, vec3(0.93, 0.97, 0.98) * light * (0.82 + 0.18 * n.y + 0.25 * g.x), foam * 0.92);
+        a = mix(a, 1.0, foam * 0.92) * edge;
+        vec3 floorC = 1.35 * mix(mix(vec3(0.6, 0.49, 0.29), vec3(0.16, 0.13, 0.085), still), vec3(0.3), smoothstep(0.7, 1.0, s.w)) * mix(1.0, 0.6, smoothstep(-0.28, -0.16, D)) * day * clamp(light * 1.6, 0.05, 1.0);
+        col = mix(col, mix(floorC, col, a), 1.0 - there);
+        a = mix(1.0, a, there);
         float fog = 1.0 - exp(-pow(uFogDensity * dist, 2.0));
         col = mix(col, uFogColor, fog);
-        // a thin film on the sand, and the dark wet mark it leaves
-        float a = 1.0;
-        if (ex > 0.02 && sand) {
-          float film = smoothstep(0.0, 0.6, sd + run), wet = 0.32 * smoothstep(-4.6, -2.0, sd);
-          a = mix(1.0, max(film * mix(0.55, 1.0, foam), wet * ex), smoothstep(0.0, -1.6, sd));
-          if (film < 0.5) col = mix(col, uSand * 0.35 * light, (1.0 - film) * smoothstep(0.0, -1.6, sd));
-        }
         if (a < 0.01) discard;
         gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
@@ -369,37 +405,63 @@ export function buildWater(city: CityData, mask: LandMask, ground: THREE.Texture
   mesh.renderOrder = -1; // before everything else see-through
   mesh.name = 'water';
 
-  /** how far the water stands above its usual level here (without the waves), for things afloat */
+  /** how deep it is anywhere (set by main once it is known) */
+  let bed: (x: number, z: number) => number = () => 0;
+  const setDepth = (sea: { tex: THREE.Texture; box: THREE.Vector4; depth(x: number, z: number): number }) => { uniforms.uDepth.value = sea.tex; uniforms.uDepthBox.value.copy(sea.box); bed = (x, z) => sea.depth(x, z); };
+  /** how far the heave of the open sea lifts the water here, for things afloat */
   const lift = (x: number, z: number) => {
-    const c = Math.floor((x - shore.box.x) / RES), r = Math.floor((z - shore.box.y) / RES);
-    if (c < 0 || r < 0 || c >= shore.w || r >= shore.h) return 0;
-    const i = (r * shore.w + c) * 4, sd = (shore.data[i] / 255) * REACH - INLAND;
-    return LIFT * (shore.data[i + 1] / 255) * (1 - THREE.MathUtils.smoothstep(sd, 1, 20));
+    const k = THREE.MathUtils.smoothstep(bed(x, z), 8, 60), t = uniforms.uTime.value;
+    return k && k * (0.55 * Math.sin(x * 0.068 + z * 0.021 + t * 0.72) + 0.38 * Math.sin(x * 0.047 - z * 0.06 + t * 0.61));
   };
+  /** the lie of the land just here: metres out, how open, how steep; null past the edges of the map */
+  const lie = (x: number, z: number) => {
+    const X = (x - shore.box.x) / RES - 0.5, Z = (z - shore.box.y) / RES - 0.5, c = Math.floor(X), r = Math.floor(Z), a = X - c, b = Z - r;
+    if (c < 0 || r < 0 || c + 1 >= shore.w || r + 1 >= shore.h) return null;
+    const q = (k: number) => { const at = (m: number, n: number) => shore.data[((r + n) * shore.w + c + m) * 4 + k] / 255; return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b; };
+    return { sd: q(0) * REACH - INLAND, open: q(1), steep: q(3), under: q(2) };
+  };
+  /** how deep it is near a shore (less than 0: dry beach); null further out */
+  const shelf = (x: number, z: number) => { const n = lie(x, z); return n && n.sd < REACH - INLAND - 1 ? { d: shoreDepth(n.sd, n.steep), k: 1 - THREE.MathUtils.smoothstep(n.sd, 70, 105) } : null; };
   // the same waves as in the shader above, for a swimmer to ride on
+  const looked = new THREE.Vector2(1e9, 1e9);
   const blot = (u: number, v: number) => {
     const d = ripple.image.data as Uint8Array, x = u * 256 - 0.5, y = v * 256 - 0.5, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j;
     const q = (m: number, n: number) => d[(((j + n) & 255) * 256 + ((i + m) & 255)) * 4 + 3] / 255;
     return (q(0, 0) * (1 - a) + q(1, 0) * a) * (1 - b) + (q(0, 1) * (1 - a) + q(1, 1) * a) * b;
   };
   const level = (x: number, z: number) => {
-    const X = (x - shore.box.x) / RES - 0.5, Z = (z - shore.box.y) / RES - 0.5, c = Math.floor(X), r = Math.floor(Z), a = X - c, b = Z - r;
-    if (c < 0 || r < 0 || c + 1 >= shore.w || r + 1 >= shore.h) return 0;
-    const q = (k: number) => { const at = (m: number, n: number) => shore.data[((r + n) * shore.w + c + m) * 4 + k] / 255; return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b; };
-    const S = THREE.MathUtils.smoothstep, sd = q(0) * REACH - INLAND, open = q(1), under = 1 - S(q(2), 0.02, 0.3);
-    let y = LIFT * open * (1 - S(sd, 1, 20));
+    const s = lie(x, z);
+    if (!s) return lift(x, z);
+    const S = THREE.MathUtils.smoothstep, { sd, open } = s, under = 1 - S(s.under, 0.02, 0.3);
+    let y = 0;
+    if (open >= 0.02 && sd < 40) {
+      const n = (7 + (blot(x / 900, z / 900) - 0.5) * 46) / 27 + uniforms.uTime.value * 0.125, w = Math.floor(n), f = n - w;
+      y = open * (1 - S(sd, 14, 40)) * (WASH * (0.25 + 0.75 * S(blot(x / 420 + w * 0.137, z / 420 + w * 0.071), 0.32, 0.62)) * S(f, 0.02, 0.3) * (1 - S(f, 0.34, 1)) + 0.05 * (blot(x / 23, z / 23) - 0.5));
+    }
     if (open >= 0.02 && sd <= 108 && sd >= -8) {
       const n = (sd + (blot(x / 900, z / 900) - 0.5) * 46) / 27 + uniforms.uTime.value * 0.125, w = Math.floor(n), f = n - w;
       const calm = uniforms.uCalm.value.reduce((k, v) => k * S(Math.hypot(x - v.x, z - v.y), v.z, v.z * 2.2 + 1), 1);
-      y += (1 - S(sd, 40, 108)) * S(sd, -2, 24) * open * (0.25 + 0.75 * S(blot(x / 420 + w * 0.137, z / 420 + w * 0.071), 0.32, 0.62)) * (f < 0.2 ? S(f, 0, 0.2) : (1 - (f - 0.2) / 0.8) ** 2.6) * 1.3 * calm;
+      y += (1 - S(sd, 40, 108)) * S(sd, 4, 30) * open * (0.25 + 0.75 * S(blot(x / 420 + w * 0.137, z / 420 + w * 0.071), 0.32, 0.62)) * (f < 0.2 ? S(f, 0, 0.2) : (1 - (f - 0.2) / 0.8) ** 2.6) * 1.3 * calm;
     }
-    return y * under;
+    return y * under + lift(x, z);
   };
   /** keep the fine part of the sheet round the camera; `afloat`: hulls near it as x, z, radius */
   const follow = (cam: THREE.Vector3, afloat: { x: number; z: number; r: number }[]) => {
     mesh.position.x = Math.round(cam.x / 2) * 2; mesh.position.z = Math.round(cam.z / 2) * 2;
+    slope.position.copy(mesh.position).setY(0); uniforms.uMid.value.set(mesh.position.x, mesh.position.z);
+    shoreUniforms.uShoreT.value = uniforms.uTime.value;
+    // the sloping ground is only drawn with a shore in sight
+    if (Math.hypot(cam.x - looked.x, cam.z - looked.y) > 12) {
+      looked.set(cam.x, cam.z);
+      let any = false;
+      for (let i = -12; i <= 12 && !any; i++) for (let j = -12; j <= 12 && !any; j++) { const n = lie(cam.x + i * 20, cam.z + j * 20); any = !!n && n.sd > -INLAND + 1 && n.sd < 60; }
+      slope.userData.on = any; uniforms.uSlope.value = any ? 1 : 0;
+    }
+    slope.visible = slope.userData.on && mesh.visible;
     const near = afloat.sort((a, b) => (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 - (b.x - cam.x) ** 2 - (b.z - cam.z) ** 2);
     uniforms.uCalm.value.forEach((v, i) => { const q = near[i]; if (q) v.set(q.x, q.z, q.r); else v.set(1e6, 1e6, 1); });
   };
-  return { mesh, uniforms, lift, level, follow };
+  /** the beach above the water, where nothing grows */
+  const sandy = (x: number, z: number) => { const n = lie(x, z); return !!n && n.sd > -8 && n.open > 0.2 && n.steep < 0.4; };
+  return { mesh, slope, sandy, uniforms, lift, level, follow, shelf, setDepth };
 }

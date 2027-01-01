@@ -3,15 +3,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityData } from '../types';
 import type { Environment } from './environment';
 import { isLand, type LandMask } from './landmask';
-import { WATER_Y } from './water';
+import { WATER_Y, waterKind } from './shore';
+import { DEEPEST } from './water';
 
 // Below the surface: a sea floor, the surface seen from underneath, rocks, corals, weed, fish and bubbles, all
 // kept round the camera and drawn only while it is under. The map has no depths, so the floor is a guess that
 // falls away from the shore; the Beira Lake and the river are shallow and murky, the harbour is dredged.
 
 const CELL = 20, EDGE = 600;
-type Kind = 'sea' | 'harbour' | 'lake' | 'river';
-export const waterKind = (x: number, z: number): Kind => (x > 2900 ? 'river' : x > 480 && z > 200 && z < 2200 ? 'lake' : x > 100 && z < -450 && z > -3000 ? 'harbour' : 'sea');
+export { waterKind };
 
 /** how deep the water is, everywhere */
 export class SeaBed {
@@ -20,7 +20,11 @@ export class SeaBed {
   private h: number;
   private x0: number;
   private z0: number;
-  constructor(b: CityData['bounds'], mask: LandMask) {
+  /** the same as a picture for the water to be coloured by: the root of the share of DEEPEST */
+  readonly tex: THREE.DataTexture;
+  readonly box: THREE.Vector4;
+  /** shelf: the depth close to a shore, worked out more finely */
+  constructor(b: CityData['bounds'], mask: LandMask, private shelf: (x: number, z: number) => { d: number; k: number } | null = () => null) {
     this.x0 = b.minX - EDGE; this.z0 = b.minZ - EDGE;
     const w = (this.w = Math.ceil((b.maxX - b.minX + EDGE * 2) / CELL)), h = (this.h = Math.ceil((b.maxZ - b.minZ + EDGE * 2) / CELL)), N = w * h, D = CELL * 1.4142;
     let d = new Float32Array(N);
@@ -31,7 +35,7 @@ export class SeaBed {
     for (let i = 0; i < N; i++) {
       if (!d[i]) continue;
       const far = Math.min(d[i], 4000), k = waterKind(this.x0 + ((i % w) + 0.5) * CELL, this.z0 + (Math.floor(i / w) + 0.5) * CELL);
-      d[i] = k === 'river' ? Math.min(5, 1.2 + far * 0.05) : k === 'lake' ? Math.min(2.8, 1.2 + far * 0.03) : k === 'harbour' ? Math.min(15, 4 + far * 0.07) : Math.min(45, 1.4 + far * 0.026);
+      d[i] = k === 'river' ? Math.min(5, 1.2 + far * 0.05) : k === 'lake' ? Math.min(2.8, 1.2 + far * 0.03) : k === 'harbour' ? Math.min(15, 4 + far * 0.07) : Math.min(45, 1.4 + far * 0.026) + 400 * THREE.MathUtils.smoothstep(far, 1100, 2900); // the edge of the shelf, and then the deep
     }
     for (let pass = 0; pass < 2; pass++) {
       const o = d.slice();
@@ -39,14 +43,21 @@ export class SeaBed {
       d = o;
     }
     this.d = d;
+    const px = Uint8Array.from(d, (v) => Math.round(255 * Math.sqrt(Math.min(1, v / DEEPEST))));
+    this.tex = new THREE.DataTexture(px, w, h, THREE.RedFormat);
+    this.tex.unpackAlignment = 1; this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter; this.tex.needsUpdate = true;
+    this.box = new THREE.Vector4(this.x0, this.z0, w * CELL, h * CELL);
   }
-  /** metres from the usual water level down to the floor (0 on land) */
+  /** metres from the usual water level down to the floor (less than 0 where a beach stands dry) */
   depth(x: number, z: number): number {
     const u = (x - this.x0) / CELL - 0.5, v = (z - this.z0) / CELL - 0.5, c = Math.max(0, Math.min(this.w - 2, Math.floor(u))), r = Math.max(0, Math.min(this.h - 2, Math.floor(v)));
     const a = Math.max(0, Math.min(1, u - c)), b = Math.max(0, Math.min(1, v - r)), i = r * this.w + c, d = this.d;
     const y = (d[i] * (1 - a) + d[i + 1] * a) * (1 - b) + (d[i + this.w] * (1 - a) + d[i + this.w + 1] * a) * b;
+    const s = this.shelf(x, z);
+    if (s && s.k >= 1) return s.d;
     // dunes, flattening out towards the shore
-    return y - Math.min(1, y * 0.12) * 0.55 * (Math.sin(x * 0.09 + Math.sin(z * 0.05) * 2) + Math.sin(z * 0.13 + x * 0.04) * 0.7);
+    const open = y - Math.min(1, y * 0.12) * 0.55 * (Math.sin(x * 0.09 + Math.sin(z * 0.05) * 2) + Math.sin(z * 0.13 + x * 0.04) * 0.7);
+    return s ? s.d * s.k + open * (1 - s.k) : open;
   }
 }
 

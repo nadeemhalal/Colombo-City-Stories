@@ -8,6 +8,8 @@ import { buildFarMask, buildWalkMask, isLand } from './world/landmask';
 import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
+import { BigWaves } from './world/bigWaves';
+import { SeaLife } from './world/seaLife';
 import { buildBuildings } from './world/buildings';
 import { cullByDistance, still } from './world/geom';
 import { Trees } from './world/trees';
@@ -264,9 +266,9 @@ async function main() {
   // (after that, as trees in the pavement don't turn a paved street green)
   plantStreets(city, collision, tarmac, mask, [...placeList, ...venueFronts(), ...showroomFronts(), ...propertyFronts()]);
   const ground = buildGround(city, mask);
-  const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
+  const water = buildWater(city, mask);
   const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
-  scene.add(water.mesh, ground, still(surfaces));
+  scene.add(water.mesh, water.slope, ground, still(surfaces));
   const buildings = buildBuildings(city);
   buildings.setGoods((ring) => collision.addPolygon(ring, undefined, 1.1));
   scene.add(buildings.group);
@@ -320,9 +322,17 @@ async function main() {
   let outfitBannerT = 0;
   const player = new PlayerController(collision, mask);
   player.water = (x, z) => SEA + water.level(x, z);
-  const seaBed = new SeaBed(city.bounds, mask), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
+  const seaBed = new SeaBed(city.bounds, mask, water.shelf), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
   scene.add(under.group);
   player.bed = (x, z) => seaBed.depth(x, z);
+  water.setDepth(seaBed);
+  const bigWaves = new BigWaves(water.uniforms.uRipple.value, water.uniforms, 1400), seaLife = new SeaLife();
+  scene.add(bigWaves.mesh, seaLife.group);
+  seaLife.onSplash = (far, hard) => { if (far < 420) sound.splash(5 * hard * (1 - far / 420)); };
+  seaLife.onShark = () => wallet.toast('A shark is going round you! Swim back to the shore, or get onto a boat.', 6);
+  seaLife.onBite = () => { sound.splash(4); health.hurt(0.16); wallet.toast('The shark bit you. Get out of the water!', 5); };
+  /** how deep the open sea is here; 0 on land and in every other water */
+  const openSea = (x: number, z: number) => (waterKind(x, z) !== 'sea' || x > 1400 || isLand(mask, x, z) ? 0 : seaBed.depth(x, z));
   let worthT = 0;
   const moves = new Moves();
   /** how hard he hits */
@@ -376,7 +386,7 @@ async function main() {
   const halts = new Halts(city, collision, tarmac, mask), limits = new CityLimits(city.bounds, graph, collision);
   scene.add(halts.group, limits.group);
   await nextFrame();
-  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || onVenue(x, z) || onMuseum(x, z) || onTheatre(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z) || !!EXTRA?.bare(x, z));
+  const grass = new Grass(city, growth, tarmac, collision, mask, (x, z) => inShowroom(x, z) || onVenue(x, z) || onMuseum(x, z) || onTheatre(x, z) || inPits(x, z) || kept(x, z) || onStrip(x, z) || !!EXTRA?.bare(x, z), water.sandy);
   scene.add(grass.mesh);
   void post.warmUp(scene, 0, startPos);
   peds.setSpots([...halts.spots, ...fortStation.spots, ...temples.spots, ...independence.spots]);
@@ -633,7 +643,7 @@ async function main() {
   let flying: Aircraft | null = null;
   let boardT = 0;
   const skies = { ...city.bounds, minZ: NORTH.minZ };
-  Boat.lift = water.lift;
+  Boat.lift = water.lift; Boat.deep = (x, z) => seaBed.depth(x, z);
   const harbour = new Fleet(mask, collision);
   scene.add(harbour.group);
   bigmap.boats = harbour.mine;
@@ -1514,7 +1524,7 @@ async function main() {
   let dived = false, gasping = false;
   const headV = new THREE.Vector3();
   let windT = 0;
-  const skyTint = new THREE.Color();
+  const skyTint = new THREE.Color(), duskTint = new THREE.Color(0.31, 0.155, 0.15);
   const mirrors = new Mirrors(scene, PHONE);
   let viewTold = false;
   const eyes = new FirstPerson(camera, scene), eyeV = new THREE.Vector3(), sat = new THREE.Object3D();
@@ -1656,13 +1666,13 @@ async function main() {
     // water within a cast: from the shore the way you face, from a boat over the side
     let cast: Spot | null = null, castH = 0;
     if (free && player.onGround && !player.swimming && !interiors.inside && player.pos.y < 1.5 && !onHolyGround(player.pos.x, player.pos.z)) {
-      cast = Fishing.spot(mask, player.pos.x, player.pos.z, castH = player.facing);
+      cast = Fishing.spot(mask, player.pos.x, player.pos.z, castH = player.facing, -1, player.bed);
       // the float needs open water, not the floor of something built over it
       if (cast && collision.groundAt(cast.x, cast.z, 3, 0.5) > 0.05) cast = null;
     }
     else if (sailing && sailing.kind !== 'ship' && !fishing.busy && Math.abs(sailing.speed) < 1.2) {
       castH = sailing.heading + Math.PI / 2;
-      if (!(cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH, sailing.spec.beam + 1))) cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH += Math.PI, sailing.spec.beam + 1);
+      if (!(cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH, sailing.spec.beam + 1, player.bed))) cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH += Math.PI, sailing.spec.beam + 1, player.bed);
     }
     const nearTrain = free && !interiors.inside && player.pos.y < 1 ? trains.nearDoor(player.pos.x, player.pos.z) : null;
     // somebody to talk to: the two with names come first, passers-by after everything else
@@ -2083,7 +2093,7 @@ async function main() {
     for (const r of circuitRace.rivals) contact.add(r.v.pos.x, r.v.pos.z, r.v.heading, r.v.type.width / 2, r.v.type.len / 2, 0.6, 0);
     emergency.shade((x, z, h, w, l) => contact.add(x, z, h, w, l, 0.6, 0));
     for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45, p.y);
-    if (!driving && !rides.on && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2), footLift - 0.08);
+    if (!driving && !rides.on && !riding && !sailing && !player.swimming && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2), footLift - 0.08 + Math.min(0, player.pos.y));
     else if (onDeck && free) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5, player.pos.y);
     contact.end();
 
@@ -2134,6 +2144,9 @@ async function main() {
       const diving = player.swimming && free && player.depth > 0.35, c = camera.position;
       under.update(paused ? 0 : dt, t, c, player.water(c.x, c.z), diving, env, diving ? headV.set(player.pos.x + Math.sin(player.facing) * 0.5, player.pos.y + 0.1, player.pos.z + Math.cos(player.facing) * 0.5) : null, !!warm);
       water.mesh.visible = !under.active;
+      bigWaves.update(t, c, under.active);
+      seaLife.light(env.night);
+      seaLife.update(paused ? 0 : dt, { cam: c, deep: openSea, level: (x, z) => SEA + water.level(x, z), me: player.swimming && free ? { x: player.pos.x, y: player.pos.y, z: player.pos.z, depth: player.depth } : null, warm: !!warm });
       if (under.active) post.submerge(waterKind(c.x, c.z) === 'lake' || waterKind(c.x, c.z) === 'river');
       if (diving && !dived) { dived = true; wallet.toast(touch.active ? 'Hold Dive to go deeper and Up to come back.' : 'Hold C to go deeper and Space to come back up.', 6); }
       if (diving && player.air < 0.25 && !gasping) { gasping = true; wallet.toast('You are running out of air. Go up!'); } else if (player.air > 0.5) gasping = false;
@@ -2173,12 +2186,15 @@ async function main() {
     venueWalls.update(player.pos.x, player.pos.z, env.night);
     itc.update(env.night, camera.position.x, camera.position.z);
     water.follow(camera.position, harbour.boats.map((b) => ({ x: b.pos.x, z: b.pos.z, r: b.spec.half })));
+    if (warm) water.slope.visible = bigWaves.mesh.visible = true; // drawn once behind the loading screen, so that the first sight of the sea doesn't stall
     water.uniforms.uTime.value = t;
     water.uniforms.uSunDir.value.copy(env.sunDir);
     water.uniforms.uSunColor.value.copy(env.sunColor);
     skyTint.copy(env.horizon).lerp(new THREE.Color(0.55, 0.7, 0.85), 0.4 * (1 - env.night));
-    water.uniforms.uSkyColor.value.copy(skyTint);
-    water.uniforms.uFogColor.value.copy(env.horizon);
+    // with the sun going down the sky over the sea is red and dim, and so is what the sea gives back of it
+    const dusk = (1 - THREE.MathUtils.smoothstep(env.sunDir.y, -0.02, 0.16)) * (1 - THREE.MathUtils.smoothstep(env.night, 0.55, 1));
+    water.uniforms.uSkyColor.value.copy(skyTint).lerp(duskTint, dusk * 0.92);
+    water.uniforms.uFogColor.value.copy(env.horizon).lerp(duskTint, dusk * 0.92);
     water.uniforms.uFogDensity.value = env.fog.density;
 
     const wet = boat || (player.swimming && free) ? player.pos : null;
@@ -2188,7 +2204,7 @@ async function main() {
     {
       const p = player.pos, sea = !isLand(mask, p.x, p.z);
       // the sea floor isn't in the map data: it falls away from the shore at about the slope of Colombo's coast
-      const deep = sea ? Math.max(1.2, seaBed.depth(p.x, p.z)) : 0;
+      const deep = sea ? Math.max(0, seaBed.depth(p.x, p.z)) : 0;
       const bridge = sea && !wet && p.y < 3 && !fly; // roads over water
       // (the lakes and the sea lie a little below the streets)
       hud.height(boat || player.swimming || driving || rides.on || riding ? 0 : Math.max(0, p.y - (sea ? water.level(p.x, p.z) + SEA : 0)), sea ? 'water' : 'ground', bridge ? 0 : deep, player.swimming && free ? player.depth : 0, !!flying);
@@ -2349,7 +2365,7 @@ async function main() {
   });
 
   // debug hook for testing in the console
-  (window as unknown as Record<string, unknown>).seeColombo = { entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, homecoming, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
+  (window as unknown as Record<string, unknown>).seeColombo = { bigWaves, seaLife, entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, homecoming, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
 countVisit();

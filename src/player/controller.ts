@@ -13,6 +13,7 @@ const STEP = 0.3; // kerbs and stairs up to this height are walked up
 const MANTLE = 1.8; // walls up to this height can be got over. Nobody climbs the front of a house
 const VEHICLE = 3.6; // onto the roof of a bus: a jump, and up
 const BANK = 4; // out of the water, up a quay
+const STILL = -0.4; // the level of the water without its waves
 const WADE = 1.02; // water up to the waist is walked through
 
 /** getting up onto something: which way it is, how far along he is (0..1), how high it is from where he stood, and from
@@ -265,7 +266,7 @@ export class PlayerController {
     }
 
     // in the water: float, rising and falling a little with it
-    const wet = this.overWater(), floor = wet ? this.water(this.pos.x, this.pos.z) - this.bed(this.pos.x, this.pos.z) : 0;
+    const wet = this.overWater(), floor = wet ? STILL - this.bed(this.pos.x, this.pos.z) : 0;
     // he starts to swim when it is over his waist, and stands up again when he can
     if (wet && this.bed(this.pos.x, this.pos.z) > (this.swimming ? WADE - 0.12 : WADE)) {
       this.wading = 0;

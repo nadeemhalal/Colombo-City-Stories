@@ -10,6 +10,8 @@ import { AROUND, type LandMask } from './landmask';
 import { NORTH } from './airportSite';
 import { GREEN_GLSL, greenUniforms } from './greenery';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
+import { canalMaterial, digCanal } from './canals';
+import { SHORE_GLSL, shoreUniforms, WATER_Y } from './shore';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 import { wildMask } from './outline';
 
@@ -69,20 +71,57 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
 
 const aroundUniforms = { uFar: { value: null as THREE.Texture | null }, uFarBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uWild: { value: null as THREE.Texture | null }, uWildBox: { value: new THREE.Vector4(0, 0, 1, 1) } };
 
+const SAND = 'vec3(0.6, 0.49, 0.29)';
+/** land by the open sea turns to sand before it reaches the water; what is paved stays as it is */
+const BEACH = (lay: string, lawn: boolean) => `{
+            vec2 u4 = (w - uShoreBox.xy) / uShoreBox.zw;
+            vec4 sh4 = texture2D(uShoreMap, u4);
+            if (abs(u4.x - 0.5) > 0.499 || abs(u4.y - 0.5) > 0.499) sh4 = vec4(0.0); // past the edge of the map
+            float by = sh4.y * (1.0 - smoothstep(2.0, 4.0, sh4.x * 127.0 - 17.0)) * (1.0 - smoothstep(0.1, 0.4, sh4.w)) * smoothstep(-8.0, -4.5, sh4.x * 127.0 - 17.0 + (sn(w * 0.16) + 0.5 * mid - 0.75) * 5.0)${lawn ? ' * step(diffuseColor.r * 1.03, diffuseColor.g)' : ''};
+            // piers and breakwaters are concrete
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.37, 0.355, 0.32) * (0.85 + 0.3 * mid), smoothstep(2.0, 4.0, sh4.x * 127.0 - 17.0));
+            if (by > 0.01) { vec3 was = diffuseColor.rgb, wasN = sNor; ${lay} diffuseColor.rgb = mix(was, ${SAND} * sCol, by); sNor = normalize(mix(wasN, sNor, by)); sCol = vec3(1.0); }
+          }`;
+const SLOPE_VERTEX = `vec3 transformed = position;
+        {
+          vec2 q = (modelMatrix * vec4(position, 1.0)).xz;
+          vec4 s4 = textureLod(uShoreMap, (q - uShoreBox.xy) / uShoreBox.zw, 0.0);
+          float sd = s4.x * 127.0 - 17.0;
+          // (a hair lower than the water reckons with, so that the two never fight over the same dot)
+          transformed.y = ${WATER_Y.toFixed(2)} - shoreDepth(sd, s4.w) - 0.025 - 3.0 * (1.0 - smoothstep(-9.0, -5.0, sd));
+        }`;
+/** sand or earth, dark where the last wave reached, with a net of light on it under the water */
+const SLOPE_COLOR = `{
+            vec4 s4 = texture2D(uShoreMap, (w - uShoreBox.xy) / uShoreBox.zw);
+            float still = smoothstep(0.2, 0.5, s4.w), up = vWorldP.y - (${WATER_Y.toFixed(2)});
+            vec3 bank = mix(vec3(0.15, 0.12, 0.075), vec3(0.16, 0.165, 0.07), smoothstep(0.08, 0.3, up + (mid - 0.5) * 0.2));
+            diffuseColor.rgb = mix(${SAND}, mix(bank, vec3(0.27, 0.26, 0.235), smoothstep(0.7, 1.0, s4.w)), still) * sCol * (0.9 + 0.2 * mid);
+            float soak = 1.0 - smoothstep(0.06 + 0.2 * s4.y, 0.12 + 0.24 * s4.y, up + (mid - 0.5) * 0.05);
+            diffuseColor.rgb *= 1.0 - 0.42 * soak;
+            if (up < 0.0) {
+              float net1 = min(texture2D(uRippleMap, w / 9.0 + vec2(0.02, 0.013) * uShoreT).b, texture2D(uRippleMap, w.yx / 11.0 - vec2(0.017, 0.022) * uShoreT).b);
+              diffuseColor.rgb *= 1.0 + 1.5 * net1 * smoothstep(0.0, -0.4, up) * (1.0 - still);
+            }
+            gShine = (0.32 - 0.25 * still) * soak * step(0.0, up);
+          }`;
+
 // Photo textures laid out in world space, plus broad stains and patches in the shader.
-type Surface = 'asphalt' | 'pavement' | 'grass' | 'dirt' | 'footway' | 'paint';
+type Surface = 'asphalt' | 'pavement' | 'grass' | 'dirt' | 'footway' | 'paint' | 'shore';
 export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMaterialParameters) {
   const m = new THREE.MeshStandardMaterial(params);
-  const KIND = { asphalt: 0, pavement: 1, grass: 2, dirt: 3, footway: 4, paint: 5 }[kind];
+  const KIND = { asphalt: 0, pavement: 1, grass: 2, dirt: 3, footway: 4, paint: 5, shore: 6 }[kind], coast = kind === 'dirt' || kind === 'grass' || kind === 'shore';
   const main: SurfaceTexture = kind === 'asphalt' || kind === 'paint' ? 'asphalt' : kind === 'pavement' ? 'pavement' : kind === 'grass' ? 'grass' : 'sand';
   const lay = (t: SurfaceTexture, chroma: number) => `surf(tex_${t}, nor_${t}, vRel.xz * vec2(1.0, -1.0), cameraPosition.xz * vec2(1.0, -1.0), gdx, gdy, ${TILE[t].toFixed(1)}, ${chroma.toFixed(2)});`;
   m.onBeforeCompile = (sh) => {
     const samplers = useTextures(sh.uniforms, kind === 'grass' ? ['grass', 'sand'] : kind === 'dirt' ? ['grass', 'sand', 'pavement'] : [main]);
     if (kind === 'dirt') Object.assign(sh.uniforms, greenUniforms, aroundUniforms);
     Object.assign(sh.uniforms, wet);
+    if (coast) Object.assign(sh.uniforms, shoreUniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWorldP; varying vec3 vRel;`)
+        varying vec3 vWorldP; varying vec3 vRel;
+        ${kind === 'shore' ? `uniform sampler2D uShoreMap; uniform vec4 uShoreBox; ${SHORE_GLSL}` : ''}`)
+      .replace('#include <begin_vertex>', kind === 'shore' ? SLOPE_VERTEX : '#include <begin_vertex>')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vRel = vWorldP - cameraPosition;`);
@@ -93,6 +132,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
         varying vec3 vWorldP; varying vec3 vRel;
         uniform float uWet, uRain, uRainT;
         ${kind === 'dirt' ? 'uniform sampler2D uFar, uWild; uniform vec4 uFarBox, uWildBox;' : ''}
+        ${coast ? 'uniform sampler2D uShoreMap, uRippleMap; uniform vec4 uShoreBox; uniform float uShoreT;' : ''}
         float gShine = 0.0; vec2 gRing = vec2(0.0); // how mirror-like the water on it is, and the rings of drops falling in
         ${samplers}
         ${SURFACE_GLSL}
@@ -131,6 +171,7 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
             mixC += vec3(0.3, 0.285, 0.255) * (0.72 + 0.35 * big + 0.12 * mid) * sCol * pv; mixN += sNor * pv; }
           diffuseColor.rgb = mixC; sNor = normalize(mixN); sCol = vec3(1.0);` : lay(main, 0.7)}
           diffuseColor.rgb *= sCol;
+          ${kind === 'dirt' || kind === 'grass' ? BEACH(lay('sand', 0.6), kind === 'grass') : ''}${kind === 'shore' ? SLOPE_COLOR : ''}
           ${KIND === 0 ? `
           // asphalt: patched and faded, with darker oil and tar seams
           diffuseColor.rgb *= 0.82 + 0.3 * big;
@@ -257,7 +298,7 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
 
   const tracks = buildTracks(city);
 
-  const canals = new MeshBuilder();
+  const rims = new MeshBuilder(), dug = new Map<number, MeshBuilder>();
   // (the map also runs a line down the middle of every river: only what is on dry land is a canal)
   const span = city.water.map((p) => { let lo = Infinity, hi = -Infinity; for (let i = 1; i < p.length; i += 2) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return [lo, hi]; });
   const river = (x: number, z: number) => city.water.reduce((n, p, k) => {
@@ -266,8 +307,10 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
     return n;
   }, false);
   for (const w of city.waterways) {
+    const canals = dug.get(w.w) ?? new MeshBuilder(false, { aBank: 3 });
+    dug.set(w.w, canals);
     let run: number[] = [];
-    const end = () => { if (run.length > 2) ribbon(canals, run, w.w, 0.035); run = []; };
+    const end = () => { if (run.length > 2) digCanal(canals, rims, run, w.w); run = []; };
     for (let i = 0; i + 3 < w.p.length; i += 2) {
       if (river((w.p[i] + w.p[i + 2]) / 2, (w.p[i + 1] + w.p[i + 3]) / 2)) { end(); continue; }
       if (!run.length) run.push(w.p[i], w.p[i + 1]);
@@ -300,7 +343,8 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
   add(tracks.bed, bedMaterial(), 'ballast');
   add(tracks.top, new THREE.MeshStandardMaterial({ color: 0xa3a6a8, roughness: 0.34, metalness: 0.7 }), 'rails');
   add(tracks.sides, new THREE.MeshStandardMaterial({ color: 0x4a2f20, roughness: 0.9 }), 'rails-sides');
-  add(canals, new THREE.MeshStandardMaterial({ color: 0x35584f, roughness: 0.15 }), 'canals');
+  add(rims, surfaceMaterial('footway', { color: 0x8d8777, roughness: 1 }), 'canal-rims');
+  for (const [w, c] of dug) add(c, canalMaterial(w), 'canals');
   add(piers, new THREE.MeshStandardMaterial({ color: 0xa6a298, roughness: 0.95 }), 'piers');
   return g;
 }

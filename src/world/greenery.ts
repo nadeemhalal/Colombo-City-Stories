@@ -92,11 +92,13 @@ export class Grass {
   private reach = 0;
   private feet: RoadIndex;
   private rails: RoadIndex;
+  private canals: RoadIndex;
   private areas = new Map<string, { p: number[]; size: number; lawn: boolean }[]>();
   private u = { uAt: { value: new THREE.Vector3() }, uWindT: { value: 0 } };
 
-  constructor(city: CityData, private growth: Growth, private tarmac: RoadIndex, private collision: Collision, private mask: LandMask, private indoors: (x: number, z: number) => boolean) {
+  constructor(city: CityData, private growth: Growth, private tarmac: RoadIndex, private collision: Collision, private mask: LandMask, private indoors: (x: number, z: number) => boolean, private sand: (x: number, z: number) => boolean = () => false) {
     this.feet = new RoadIndex(city.roads, (r) => r.t === 7);
+    this.canals = new RoadIndex(city.waterways.map(({ p, w }) => ({ p, w: w + 1.3, t: 5 }) as unknown as Road));
     this.rails = new RoadIndex([...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ p, w: 3.9, t: 5 }) as unknown as Road));
     for (const a of city.areas) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -151,7 +153,7 @@ export class Grass {
         if (n) on = q;
       }
       if (on ? !on.lawn : this.growth.grass(x, z) < 0.35 + 0.6 * k) continue;
-      if (!isLand(this.mask, x, z) || this.tarmac.on(x, z, 2) || this.feet.on(x, z, 0.25) || this.rails.on(x, z, 0.3) || this.collision.pointBlocked(x, 0.04, z) || this.indoors(x, z)) continue;
+      if (!isLand(this.mask, x, z) || this.tarmac.on(x, z, 2) || this.feet.on(x, z, 0.25) || this.rails.on(x, z, 0.3) || this.canals.on(x, z, 0.3) || this.sand(x, z) || this.collision.pointBlocked(x, 0.04, z) || this.indoors(x, z)) continue;
       const size = on ? 0.13 + 0.1 * k * k : 0.2 + 0.3 * k * k * k, c = Math.cos(a) * size, n = Math.sin(a) * size;
       // the turned and scaled frame, then a colour
       out.push(c, 0, -n, 0, 0, size * (0.8 + 0.4 * v), 0, 0, n, 0, c, 0, x, y, z, 1, 0.8 + 0.4 * v, 0.88 + 0.2 * k, 0.75 + 0.3 * k);

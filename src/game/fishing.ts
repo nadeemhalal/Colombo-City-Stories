@@ -74,11 +74,12 @@ export class Fishing {
   get holding() { return this.box.length; }
 
   /** water in reach of a cast from (x, z), facing h; afloat: how far the hull sticks out, for casting from a boat */
-  static spot(mask: LandMask, x: number, z: number, h: number, afloat = -1): Spot | null {
+  static spot(mask: LandMask, x: number, z: number, h: number, afloat = -1, deep: (x: number, z: number) => number = () => 9): Spot | null {
     const sx = Math.sin(h), sz = Math.cos(h);
+    const dry = (px: number, pz: number) => isLand(mask, px, pz) || deep(px, pz) < 0.3;
     let d = afloat >= 0 ? afloat : 1;
-    if (afloat < 0) while (d < 8 && isLand(mask, x + sx * d, z + sz * d)) d += 1;
-    if (isLand(mask, x + sx * d, z + sz * d) || isLand(mask, x + sx * (d + 3), z + sz * (d + 3)) || isLand(mask, x + sx * (d + 6), z + sz * (d + 6))) return null;
+    if (afloat < 0) while (d < 15 && dry(x + sx * d, z + sz * d)) d += 1;
+    if (dry(x + sx * d, z + sz * d) || dry(x + sx * (d + 3), z + sz * (d + 3)) || dry(x + sx * (d + 6), z + sz * (d + 6))) return null;
     const X = x + sx * (d + 6), Z = z + sz * (d + 6);
     const lake = X > 480 && Z > 200 && Z < 2200 || X > 1500 && Z > -400 && Z < 6000;
     let open = afloat >= 0 && !lake;

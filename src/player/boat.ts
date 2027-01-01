@@ -94,6 +94,10 @@ class Wake {
 export class Boat {
   /** how far the water stands above SEA at a place */
   static lift: (x: number, z: number) => number = () => 0;
+  /** how deep the water is at a place */
+  static deep: (x: number, z: number) => number = () => 9;
+  /** somewhere to stand: dry land, or water no higher than the knees */
+  private static footing(mask: LandMask, x: number, z: number) { return isLand(mask, x, z) || Boat.deep(x, z) < 0.6; }
   readonly frame: Airframe;
   readonly spec: Spec;
   readonly wake: Wake;
@@ -146,12 +150,12 @@ export class Boat {
     const { half, beam } = this.spec, hx = Math.sin(this.heading), hz = Math.cos(this.heading), far = this.kind === 'ship' ? 12 : 5;
     for (let d = 0.6; d <= far; d += 0.6) for (const u of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1]) for (const s of [1, -1]) {
       const w = beam + d, x = this.pos.x + hx * half * u + hz * w * s, z = this.pos.z + hz * half * u - hx * w * s;
-      if (isLand(mask, x, z) && !collision.pointBlocked(x, 0.5, z)) return [x, z];
+      if (Boat.footing(mask, x, z) && !collision.pointBlocked(x, 0.5, z)) return [x, z];
     }
     // or over the bow
     for (let d = 0.6; d <= far; d += 0.6) for (const s of [1, -1]) {
       const x = this.pos.x + hx * (half + d) * s, z = this.pos.z + hz * (half + d) * s;
-      if (isLand(mask, x, z) && !collision.pointBlocked(x, 0.5, z)) return [x, z];
+      if (Boat.footing(mask, x, z) && !collision.pointBlocked(x, 0.5, z)) return [x, z];
     }
     return null;
   }
@@ -160,7 +164,7 @@ export class Boat {
     const { half, beam } = this.spec, hx = Math.sin(h), hz = Math.cos(h), n = Math.max(4, Math.ceil(half / 1.8));
     for (let i = -n; i <= n; i++) {
       const u = i / n, w = beam * Math.sqrt(Math.max(0, 1 - Math.max(0, u) ** 3));
-      for (const s of [1, -1]) if (isLand(mask, x + hx * half * u + hz * w * s, z + hz * half * u - hx * w * s)) return true;
+      for (const s of [1, -1]) { const px = x + hx * half * u + hz * w * s, pz = z + hz * half * u - hx * w * s; if (isLand(mask, px, pz) || Boat.deep(px, pz) < 0.3) return true; }
     }
     for (const o of others) {
       if (o === this) continue;
@@ -248,7 +252,7 @@ export class Boat {
     this.t += dt;
     const g = this.group, S = this.spec, t = this.t, b = S.bob;
     const up = Boat.lift(this.pos.x, this.pos.z);
-    this.rise = dt ? this.rise + (up - this.rise) * Math.min(1, dt * 2) : up;
+    this.rise = dt ? this.rise + (up - this.rise) * Math.min(1, dt * (S.half > 20 ? 1 : 4)) : up;
     g.position.set(this.pos.x, SEA + this.rise + b * (0.07 * Math.sin(t * 1.15) + 0.045 * Math.sin(t * 1.9 + 1)) + Math.max(0, -this.trim) * S.half * 0.35, this.pos.z);
     g.rotation.set(this.trim + b * 0.022 * Math.sin(t * 1.35 + 0.6), this.heading, this.lean + b * 0.035 * Math.sin(t * 0.95));
     g.updateMatrixWorld();
