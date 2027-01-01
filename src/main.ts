@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { countPlay, countStart, countVisit } from './visits';
 import { earlySamples } from './world/earlyShaders';
 import { unpackCity } from './world/cityFile';
 import { fetchTextures } from './world/surfaceTextures';
@@ -83,6 +84,7 @@ import { Health, HealthBars, wardBill } from './game/health';
 import { Services } from './world/services';
 import { dishesOf, onVenue, prepareVenues, type Spot as VenueSpot, VenueFronts, venueFronts, venues, venueSpots } from './world/venues';
 import { PauseMenu } from './ui/pauseMenu';
+import { Feedback } from './ui/feedback';
 import { SettingsPanel } from './ui/settings';
 import { SeaBed, Underwater, waterKind } from './world/underwater';
 import { Garage } from './game/garage';
@@ -1053,6 +1055,7 @@ async function main() {
 
   // overlays
   const pauseMenu = new PauseMenu();
+  new Feedback(() => ({ place: $('loc-area').textContent ?? '', fps: $('fps').textContent ?? '', quality: `${quality}${spare.level ? `, ${spare.level} spared` : ''}`, build: /-([\w-]+)\.js/.exec(import.meta.url)?.[1] ?? 'dev' }));
   const loading = $('loading');
   setLoading('Setting everything up…', 0.95);
   await nextFrame();
@@ -1088,6 +1091,7 @@ async function main() {
       loading.classList.add('hidden');
       setTimeout(() => loading.remove(), 700);
       if (cutOff) wallet.toast('Your phone stopped the game last time, so it now draws a little less. Closing other apps helps too.', 8);
+      countStart();
     }
     if (!started && touch.active) {
       // more room to play, where the browser allows it (iPhones don't)
@@ -1528,6 +1532,7 @@ async function main() {
     if (paused || card >= 0) { input.clearFrame(); punchQueued = false; }
     // (the counter needs the true time a frame took, however long)
     const real = timer.getDelta(), dt = paused ? 0 : Math.min(real, LONGEST);
+    if (!paused) countPlay(Math.min(real, 1));
     const t = timer.getElapsed();
     fitCanvas();
 
@@ -2304,6 +2309,7 @@ async function main() {
   (window as unknown as Record<string, unknown>).seeColombo = { entered, visited, more, estate, deliver, shownCar, venues, spots, body, workout, admirers, moves, seaBed, circuitRace, circuit, showrooms, skids, aid, angry, weather, health, emergency, services, bigmap, minimap, settings, tilt, eyes, grass, growth, halts, limits, rides, jumpOut, jumpTrain, mended, tarmac, sight, trouble, keep, life, homecoming, phone, story, garage, stations, smoke, talk, talkTo, book, showStories, wallet, menu, places, fishing, busJob, trainJob, stands, showJobs, LINES, water, harbour, takeHelm, leaveBoat, get sailing() { return sailing; }, sound, flyMask: mask, interiors, fleet, airfield, tumble, takeOff, throwOff, leaveAircraft, get flying() { return flying; }, VT: VEHICLE_TYPES, player, follow, input, travel, traffic, peds, trains, furniture, taxi, boardTrain, leaveTrain, get riding() { return riding; }, parked, collision, mask, character, getIn, getOut, takeFromTraffic, get driving() { return driving; }, city, renderer, scene, camera, post, lamps, env, airports, flights, statues, getQuality: () => quality, setTime: (h: number) => (minutes = h * 60) };
 }
 
+countVisit();
 main().catch((e) => {
   console.error(e);
   $('loading').classList.add('failed');

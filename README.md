@@ -257,7 +257,13 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 
 Every push to `main` is built and published to https://nadeemhalal.github.io/Colombo-City-Stories/ by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
-The game is a static site (`npm run build` outputs `dist/`). Any static host works (Vercel, Netlify, GitHub Pages, Cloudflare Pages). It uses no user data and needs no environment variables; see [.env.example](.env.example).
+The game is a static site (`npm run build` outputs `dist/`). Any static host works (Vercel, Netlify, GitHub Pages, Cloudflare Pages). It needs no environment variables; see [.env.example](.env.example).
+
+The picture and words shown when the link is shared are `public/share.jpg` and the `og:` tags in [index.html](index.html); they hold the full web address, so change them if the game moves.
+
+Visits are counted by [src/visits.ts](src/visits.ts) with GoatCounter, without cookies: visits, how many people start playing, and how many reach 5 and 20 minutes. It is off until a site code is filled in there.
+
+The feedback page of the pause menu ([src/ui/feedback.ts](src/ui/feedback.ts)) lets players share, copy or post a message. Set `FORM` there to use a form of your own instead of GitHub.
 
 ## Attribution
 

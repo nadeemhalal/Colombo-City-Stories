@@ -1,7 +1,7 @@
-type Page = 'main' | 'over' | 'settings' | 'controls' | 'about';
+type Page = 'main' | 'over' | 'settings' | 'controls' | 'feedback' | 'about';
 const $ = (id: string) => document.getElementById(id)!;
 
-/** What Esc brings up: Resume, Start over (which asks first), Settings, Controls and About, each on a page of its own. */
+/** What Esc brings up: Resume, Start over (which asks first), Settings, Controls, Feedback and About, each on a page of its own. */
 export class PauseMenu {
   onResume = () => {};
   onStartOver = () => {};
@@ -21,9 +21,11 @@ export class PauseMenu {
       if (e.code === 'Escape') return;
       // what is pressed in here is not for the game: Enter on Resume must not also open a car door
       e.stopPropagation();
+      // (in the feedback box the letters and arrows are for writing)
+      if (e.target instanceof HTMLTextAreaElement) return;
       const d = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0;
       if (!d) return;
-      const all = [...this.root.querySelectorAll<HTMLElement>('.page:not([hidden]) :is(button, input)')].filter((b) => b.offsetParent);
+      const all = [...this.root.querySelectorAll<HTMLElement>('.page:not([hidden]) :is(button, input, textarea)')].filter((b) => b.offsetParent);
       e.preventDefault();
       if (this.page === 'controls' || this.page === 'about') { this.root.querySelector('.panel')!.scrollBy({ top: d * 90 }); return; }
       all[(all.indexOf(document.activeElement as HTMLElement) + d + all.length) % all.length]?.focus();

@@ -62,6 +62,7 @@
           <button type="button" data-go="over">Start over</button>
           <button type="button" data-go="settings">Settings</button>
           <button type="button" data-go="controls">Controls</button>
+          <button type="button" data-go="feedback">Send feedback</button>
           <button type="button" data-go="about">About</button>
         </nav>
         <section class="page" data-page="over" hidden>
@@ -80,6 +81,19 @@
           <h2>Controls</h2>
           <div class="fingers">Left thumb runs and steers: push gently to walk. Drag anywhere else to look. Two fingers zoom. Buttons on the right change with what you are doing, and ☰ has everything else.</div>
           <div id="controls"></div>
+          <button type="button" class="back" data-go="main">Back</button>
+        </section>
+        <section class="page" data-page="feedback" hidden>
+          <h2>Send feedback</h2>
+          <p>Something broken, slow or confusing? Or something you liked? Tell us in your own words.</p>
+          <textarea id="fb-words" rows="3" maxlength="1200" aria-label="Your feedback" placeholder="What happened, and where?"></textarea>
+          <div class="ways">
+            <button type="button" id="fb-share">Share</button>
+            <button type="button" id="fb-copy">Copy</button>
+            <button type="button" id="fb-open">Post on GitHub</button>
+          </div>
+          <p id="fb-note" role="status"></p>
+          <p class="small">Your browser, screen size, game speed and place in the city are added, to help find the fault. Nothing is sent until you send it. GitHub needs an account, and everybody can read what is posted there.</p>
           <button type="button" class="back" data-go="main">Back</button>
         </section>
         <section class="page" data-page="about" hidden>
