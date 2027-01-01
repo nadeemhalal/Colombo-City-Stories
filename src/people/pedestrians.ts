@@ -115,8 +115,6 @@ export interface Threat { x: number; z: number; heading: number; speed: number }
 
 // adults and children are two instanced meshes (two draw calls for everyone)
 const ADULTS = 150, KIDS = 40, COUNT = ADULTS + KIDS;
-/** people closer than this (m) get the middle body and cast shadows; the close-up one starts at closeUp */
-const NEAR = 40;
 
 interface Layer {
   mesh: THREE.InstancedMesh;
@@ -192,6 +190,8 @@ export class Pedestrians {
   private time = 0;
   /** distance (m) within which people get the close-up body */
   closeUp = 11;
+  /** people closer than this (m) get the middle body, the rest the plain one */
+  near = 40;
   /** time of day, 0 to 24 */
   hour = 12;
   private frustum = new THREE.Frustum();
@@ -1565,7 +1565,7 @@ export class Pedestrians {
       if (camera) {
         // room to spare for the camera moving before the frame is drawn, and close by for long shadows
         this.ball.center.set(p.x, 1, p.z);
-        this.ball.radius = d < NEAR ? 7 : 3;
+        this.ball.radius = d < this.near ? 7 : 3;
         if (!this.frustum.intersectsSphere(this.ball)) continue;
       }
       {
@@ -1579,7 +1579,7 @@ export class Pedestrians {
         }
         this.m4.compose(this.v.set(p.x, y, p.z), this.q, this.sc.set(p.scale * p.girth, p.scale, p.scale * p.girth));
       }
-      const L = this.layers[p.mesh][d < this.closeUp ? 0 : d < NEAR ? 1 : 2];
+      const L = this.layers[p.mesh][d < this.closeUp ? 0 : d < this.near ? 1 : 2];
       const k = L.n++;
       if (L.occ[k] !== i) {
         L.occ[k] = i;

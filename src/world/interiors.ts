@@ -1,4 +1,5 @@
 import { GALADARI_DOOR, HILTON_DOOR } from './fort';
+import { stillWhenHidden } from './geom';
 import { HAVELOCK, HAVELOCK_H, MAJESTIC, MAJESTIC_DOOR, hasHavelock, hasMajestic } from './malls';
 import { HOTEL, HOTEL_DOOR, hasGalleFaceHotel } from './galleFaceHotel';
 import * as THREE from 'three';
@@ -446,7 +447,7 @@ export class Interiors {
     finishFittings(b);
     b.build();
     this.collision.spaces.push(b.space);
-    this.group.add(b.group);
+    this.group.add(stillWhenHidden(b.group));
     this.list.push({ b, near: true });
     const spot = this.spots?.find((s) => s.p === p);
     if (spot) spot.built = true;
@@ -496,7 +497,7 @@ export class Interiors {
     k.pane(-1, 1, F0, 3, 4, 0); k.text('A', 0, 1, 1, 2, 1, '#ffffff');
     b.build();
     b.group.visible = false;
-    this.group.add(b.group);
+    this.group.add(stillWhenHidden(b.group));
   }
   private moreNear(): boolean {
     const home = this.spots!.find((s) => s.keep && !s.built);

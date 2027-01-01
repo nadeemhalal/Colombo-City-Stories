@@ -85,6 +85,8 @@ export interface BuildingMeshes {
   update(x: number, z: number, budget?: number): void;
   /** Low quality: modelled street fronts nearer the player only */
   setLow(low: boolean): void;
+  /** 0 to 2: the same again, step by step, when the game can't keep up */
+  setSpare(n: number): void;
   /** fetch the modelled street fronts (base: folder with facades.glb) */
   loadKit(base: string): Promise<void>;
   /** and those of Pettah and Fort (oldtown.glb), once the game is running */
@@ -1387,6 +1389,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     loadLate: (base) => kit.loadLate(base),
     setGoods: (to) => (onGoods = to),
     setLow: (low) => kit.setLow(low),
+    setSpare: (n) => kit.setSpare(n),
     setNight: (v) => (uNight.value = v),
     setSun: (d) => uSun.value.set(d.x, d.y, d.z, THREE.MathUtils.smoothstep(d.y, 0, 0.12)),
     get detailChunks() { return detailChunks; },

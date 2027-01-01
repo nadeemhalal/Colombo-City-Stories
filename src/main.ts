@@ -8,7 +8,7 @@ import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
 import { buildBuildings } from './world/buildings';
-import { cullByDistance } from './world/geom';
+import { cullByDistance, still } from './world/geom';
 import { Trees } from './world/trees';
 import { ContactShadows } from './world/contactShadows';
 import { Beams } from './world/beams';
@@ -51,7 +51,8 @@ import { Airports } from './world/airports';
 import { showFlights } from './world/airportInside';
 import { apronLamps, closeBorder, keepOnMap, kept, NORTH, prepareAirports } from './world/airportSite';
 import { Post } from './world/post';
-import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle, cutOff } from './world/quality';
+import { detectQuality, applyQuality, saveQuality, easeDevice, resetEase, goGentle, cutOff, Spare } from './world/quality';
+import { inSteps, LONGEST, stepsFor } from './player/steps';
 import { setVehicleNight, VEHICLE_TYPES, loadDetailedVehicles, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
@@ -260,7 +261,7 @@ async function main() {
   const ground = buildGround(city, mask);
   const water = buildWater(city, mask, (ground.material as THREE.MeshStandardMaterial).alphaMap!);
   const surfaces = buildSurfaces(city, decks), fine = surfaces.getObjectByName('surface-details')!;
-  scene.add(water.mesh, ground, surfaces);
+  scene.add(water.mesh, ground, still(surfaces));
   const buildings = buildBuildings(city);
   buildings.setGoods((ring) => collision.addPolygon(ring, undefined, 1.1));
   scene.add(buildings.group);
@@ -272,7 +273,7 @@ async function main() {
   setLoading('Creating hope…', 0.5);
   await nextFrame();
   const trees = await Trees.load(city, collision, `${import.meta.env.BASE_URL}models/`);
-  scene.add(trees.far, trees.near);
+  scene.add(still(trees.far), trees.near);
   const landmarks = buildLandmarks(city, collision);
   const itc = buildItc(city, collision);
   const towers = buildTowers(collision);
@@ -288,7 +289,7 @@ async function main() {
   const statues = new Statues();
   scene.add(statues.group, landmarks.group, itc.group, towers.group, townHall.group, redMosque.group, museum.group, theatre.group, fortStation.group, temples.group, independence.group, malls.group, fort.group, fortOld.group, hotel.group, home.group, kalyani.group, portCity.group);
   const lamps = new StreetLights(city, mask, collision, decks, tarmac, [...portCity.lights, ...circuit.lights, ...apronLamps()]);
-  scene.add(lamps.group, lamps.wires);
+  scene.add(still(lamps.group), still(lamps.wires));
   const contact = new ContactShadows();
   let footLift = 0;
   const beams = new Beams(), weather = new Weather(scene);
@@ -347,7 +348,11 @@ async function main() {
   const traffic = new Traffic(graph, startPos.clone());
   scene.add(traffic.group);
   const peds = new Pedestrians(city, collision, startPos.clone(), gf ? [{ look: MANOJ_OUTFITS[0].look, wardrobe: MANOJ_OUTFITS.map((o) => o.look), x: gf.x - 5, z: gf.z - 11, heading: Math.PI / 2, name: 'manoj' }] : [], [...CAST, ...(EXTRA?.cast ?? []), ...STAFF], (x, z) => isLand(mask, x, z));
-  const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; buildings.setLow(quality === 'low'); };
+  const spare = new Spare();
+  const crowdDetail = () => {
+    peds.closeUp = (quality === 'high' ? 14 : 6) * [1, 0.7, 0.5][spare.level]; peds.near = [40, 26, 16][spare.level];
+    buildings.setLow(quality === 'low' || spare.level > 1); buildings.setSpare(spare.level);
+  };
   crowdDetail();
   scene.add(peds.group);
   setLoading('Loading experiences…', 0.88);
@@ -1522,7 +1527,7 @@ async function main() {
     // while paused the world stands still: no time passes and key presses are ignored
     if (paused || card >= 0) { input.clearFrame(); punchQueued = false; }
     // (the counter needs the true time a frame took, however long)
-    const real = timer.getDelta(), dt = paused ? 0 : Math.min(real, 0.05);
+    const real = timer.getDelta(), dt = paused ? 0 : Math.min(real, LONGEST);
     const t = timer.getElapsed();
     fitCanvas();
 
@@ -1582,8 +1587,8 @@ async function main() {
       quality = quality === 'high' ? 'low' : 'high';
       saveQuality(quality);
       goGentle(false);
-      resetEase();
-      applyQuality(quality, renderer, post, env.sun);
+      resetEase(); spare.reset();
+      applyQuality(quality, renderer, post, env.sun, spare.level);
       crowdDetail();
       $('banner').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'}`;
       $('banner').classList.add('show');
@@ -1733,7 +1738,7 @@ async function main() {
         for (const a of fleet) a.circles(solid, driving.pos.y);
         flights.circles(solid, driving.pos.x, driving.pos.y, driving.pos.z);
         // in short steps at speed, so that nothing thin is jumped over
-        const steps = driving.steps = Math.min(9, Math.max(1, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y);
+        const parts = stepsFor(dt), steps = driving.steps = Math.min(9 * parts, Math.max(parts, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y);
         let impact = 0, sideways = 0, along = 0;
         // waiting for the lights: no going anywhere, but the handlebars and wheels turn
         if (circuitRace.holding) { driving.speed = 0; driving.drive(dt, { isDown: () => false, axis: () => ({ f: 0, r: input.axis().r }) }, collision, mask, []); driving.speed = 0; }
@@ -1772,12 +1777,16 @@ async function main() {
           else if (knock > HARD_HIT) throwOff(hx * sp, hz * sp, knock);
         }
       } else if (flying) {
-        const hit = flying.fly(dt, input, collision, mask, skies) || (flights.hits(flying.pos, Math.min(9, flying.size * 0.4)) ? 40 : 0);
+        const a: Aircraft = flying;
+        let hit = 0;
+        inSteps(dt, input, (h) => (hit = a.fly(h, input, collision, mask, skies) || (flights.hits(a.pos, Math.min(9, a.size * 0.4)) ? 40 : 0)) > 0);
         player.pos.copy(flying.pos);
         if (hit > 0) crash(flying, hit === 100);
       } else if (sailing) {
         if (fishing.busy && input.axis().f) fishing.stop('You packed up your rod.');
-        const hit = sailing.sail(dt, input, mask, harbour.boats, city.bounds);
+        const b: Boat = sailing;
+        let hit = 0;
+        inSteps(dt, input, (h) => { hit = Math.max(hit, b.sail(h, input, mask, harbour.boats, city.bounds)); });
         if (hit > 1.5) sound.bump(Math.min(16, hit * 1.2));
         if (input.wasPressed('KeyQ')) sound.horn(sailing.spec.horn);
         player.pos.copy(sailing.pos);
@@ -1785,7 +1794,7 @@ async function main() {
       } else if (blackout > 0) {
         if ((blackout -= dt) < 1.4 && !tumble.active && $('crash').classList.contains('show')) { $('crash').classList.remove('show'); tumble.start(0, 0, 0.4, 14); }
       } else if (tumble.active) {
-        tumble.update(dt);
+        inSteps(dt, input, (h) => tumble.update(h));
         // not through whatever stands in the way
         if (player.pos.y < 1.2 || onDeck) for (const c of traffic.circles(level(others), player.pos.y)) {
           const dx = player.pos.x - c.x, dz = player.pos.z - c.z, d = Math.hypot(dx, dz), m = c.r + 0.3;
@@ -1812,7 +1821,7 @@ async function main() {
         const near = (b: Box) => (b.h ?? 0) > 0 && Math.hypot(b.x - player.pos.x, b.z - player.pos.z) < b.l + 2;
         player.roofs = interiors.inside ? [] : traffic.boxes(emergency.boxes()).filter(near);
         if (!interiors.inside) for (const v of parked) if (!v.fallen && Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z) < v.type.len / 2 + 2 && roofOf(v.typeIndex)) player.roofs.push({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2, h: roofOf(v.typeIndex), y: v.pos.y, v: v.speed });
-        player.update(dt, input, follow.yaw, solid);
+        inSteps(dt, input, (h) => player.update(h, input, follow.yaw, solid));
         if (player.splash) { sound.splash(player.splash); player.splash = 0; }
         const by = (player.pos.y < 0.5 || onDeck) && !player.climb && !interiors.inside ? traffic.striking(player.pos.x, player.pos.z, 0.35, player.pos.y) ?? struckBy([...emergency.cars, ...angry], player.pos.x, player.pos.z, 0.35, player.pos.y) : null;
         if (by) { sound.bump(by.speed); health.knock(by.speed, 2, 18); tumble.start(by.vx * 0.8, by.vz * 0.8, 2 + by.speed * 0.15, by.speed); }
@@ -1846,9 +1855,11 @@ async function main() {
       }
     }
     if (!paused) {
-      for (const tk of parked) if (tk !== driving && !tk.manned) tk.coast(dt, collision, mask);
-      runaways(dt);
-      if (!bigmap.open) drivers(dt, traffic.circles(others.slice(), player.pos.y));
+      inSteps(dt, input, (h) => {
+        for (const tk of parked) if (tk !== driving && !tk.manned) tk.coast(h, collision, mask);
+        runaways(h);
+        if (!bigmap.open) drivers(h, traffic.circles(others.slice(), player.pos.y));
+      });
       for (const a of fleet) if (a !== flying) a.idle(dt);
       blast.update(dt);
       harbour.update(dt, sailing, camera.position, env.night, !!warm);
@@ -2046,7 +2057,7 @@ async function main() {
     const focus = driving ? driving.pos : player.pos;
     buildings.update(focus.x, focus.z, (driving && Math.abs(driving.speed) > 15) || (fly && fly.groundSpeed > 15) || (boat && boat.speed > 15) ? 2 : 1);
     trees.update(focus.x, focus.z, windT += dt);
-    grass.update(focus.x, focus.z, windT, player.pos.y > 12 ? 0 : quality === 'high' ? 46 : PHONE ? 20 : 30);
+    grass.update(focus.x, focus.z, windT, player.pos.y > 12 ? 0 : (quality === 'high' ? 46 : PHONE ? 20 : 30) * [1, 0.8, 0.6][spare.level]);
     skyUniforms.uDrift.value.set(windT * 0.0011, windT * 0.0006);
     skyUniforms.uCover.value = 0.5 + 0.09 * Math.sin(dayOfYear * 2.3 + minutes / 170) + 0.25 * weather.cloud;
     cullByDistance(fine, focus.x, focus.z, 700 + Math.max(0, camera.position.y) * 5);
@@ -2153,7 +2164,7 @@ async function main() {
     garage.update(paused || bigmap.open ? 0 : dt, driving);
     stations.update(env.night, focus.x, focus.z);
     if (drove !== driving) { if (drove) { drove.driver = drove.braking = false; drove.slip = 0; } if (driving) driving.driver = true; drove = driving; }
-    if (!paused) { smoke.update(dt, parked, camera.position); skids.update(driving); circuitRace.update(dt); }
+    if (!paused) { smoke.update(dt, parked, camera.position); skids.update(driving); inSteps(dt, input, (h) => circuitRace.update(h)); }
     showrooms.update(paused ? 0 : dt, player.pos.x, player.pos.z, env.night);
     circuit.update(env.night, player.pos.x, player.pos.z);
     // buses go back to their stands once you've left them behind
@@ -2282,7 +2293,11 @@ async function main() {
     punchQueued = false;
 
     fpsN++; fpsT += real;
-    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; if (easeDevice(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun); fpsN = 0; fpsT = 0; }
+    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; 
+      // far-off detail goes first, and only then the sharpness
+      if (!document.hidden && !paused && spare.feel(fpsN / fpsT, fpsT)) { crowdDetail(); applyQuality(quality, renderer, post, env.sun, spare.level); }
+      else if (spare.level === 2 || fpsN / fpsT > 36 || document.hidden) { if (easeDevice(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun, spare.level); }
+      fpsN = 0; fpsT = 0; }
   });
 
   // debug hook for testing in the console

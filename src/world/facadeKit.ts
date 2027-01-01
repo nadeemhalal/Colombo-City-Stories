@@ -38,6 +38,8 @@ export const TRADES: [PartName, number[]][] = [
 
 /** how close parts are drawn (m): walls and roofs, and shops with their rooms */
 const FAR = { high: [115, 52], low: PHONE ? [62, 30] : [80, 42] };
+/** how much of that is left when the game can't keep up (see Spare in quality.ts) */
+const SPARED = [1, 0.76, 0.75];
 /** the parts that throw a shadow worth drawing on Low */
 const DEEP = /^(balcony|bay_fins|bay_shophouse|bay_loggia|door|turret|top|tower|billboard)/;
 
@@ -83,6 +85,7 @@ export class FacadeKit {
   private meshes: THREE.InstancedMesh[] = [];
   private mat: THREE.Material | null = null;
   private low = PHONE;
+  private spare = 0;
   private at = new THREE.Vector2(1e9, 1e9);
 
   constructor(private uNight: THREE.IUniform<number>) { this.group.name = 'facade-kit'; }
@@ -133,6 +136,8 @@ export class FacadeKit {
     this.meshes.forEach((m, i) => (m.castShadow = !SHOP[i] && !/^(bay_side|bay_glass|pier|washing)$/.test(m.name) && (!low || DEEP.test(m.name))));
     this.redo();
   }
+  /** 0 all of it, to 2: drawn less far because the game can't keep up */
+  setSpare(n: number) { if (n !== this.spare) { this.spare = n; this.redo(); } }
   /** lay the parts out again at the next fill */
   redo() { this.at.set(1e9, 1e9); }
 
@@ -147,7 +152,7 @@ export class FacadeKit {
   fill(x: number, z: number, lists: Iterable<number[]>) {
     if (!this.meshes.length || (this.at.x - x) ** 2 + (this.at.y - z) ** 2 < 16) return;
     this.at.set(x, z);
-    const [WALL_FAR, SHOP_FAR] = FAR[this.low ? 'low' : 'high'];
+    const [WALL_FAR, SHOP_FAR] = FAR[this.low ? 'low' : 'high'].map((d) => d * SPARED[this.spare]);
     this.uKit.value.set(x, z, WALL_FAR, SHOP_FAR);
     const near: number[][] = NAMES.map(() => []), all: number[][] = [];
     for (const l of lists) {

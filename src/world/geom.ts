@@ -206,6 +206,23 @@ export function chunkedInstances<T extends { x: number; z: number }>(
 
 /** Hide the chunk meshes in a group whose bounding sphere lies further than `radius` from (x,z). */
 /** hide a group's meshes further than `radius` from (x, z); with `shadowRadius`, only those within it cast shadows */
+/**
+ * For a large group that never moves and gets nothing more: its places are worked out once instead of every picture.
+ * Three.js goes through all of them each time, also through what can't be seen, and the city has thousands.
+ */
+export function still<T extends THREE.Object3D>(group: T): T {
+  group.updateMatrixWorld(true);
+  group.updateMatrixWorld = () => {};
+  return group;
+}
+
+/** the same, but only for as long as it is hidden */
+export function stillWhenHidden<T extends THREE.Object3D>(group: T): T {
+  const go = group.updateMatrixWorld;
+  group.updateMatrixWorld = function () { if (this.visible) go.call(this, true); };
+  return group;
+}
+
 export function cullByDistance(group: THREE.Object3D, x: number, z: number, radius: number, shadowRadius?: number) {
   for (const m of group.children) {
     const s = (m as THREE.InstancedMesh).boundingSphere ?? (m as THREE.Mesh).geometry?.boundingSphere;

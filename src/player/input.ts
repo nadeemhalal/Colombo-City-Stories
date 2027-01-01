@@ -69,7 +69,9 @@ export class Input {
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
   isDown(code: string) { return this.down.has(code); }
-  wasPressed(code: string) { return this.pressed.has(code) && !(this.calm && HUSHED.has(code)); }
+  wasPressed(code: string) { return !this.again && this.pressed.has(code) && !(this.calm && HUSHED.has(code)); }
+  /** a later step of the same picture: what was pressed has been dealt with (see steps.ts) */
+  again = false;
   /** a quiet moment: he only walks and looks */
   calm = false;
 
