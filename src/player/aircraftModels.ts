@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { dropAfterUpload } from '../world/geom';
+import { dropAfterUpload, packed } from '../world/geom';
 
 // The flyable aircraft, built in code: smooth lofted bodies, real wing sections, separate dark glass.
 // Forward is +z, left is +x, the wheels or skids stand on y = 0. Generic types and liveries.
@@ -148,6 +148,8 @@ export interface Airframe {
   strobes?: THREE.Object3D[];
   /** the glare of its landing lights, seen at night */
   glare?: THREE.Sprite;
+  /** boats: small fittings, only drawn closer than `far` metres */
+  fine?: { o: THREE.Object3D; far: number };
 }
 
 const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f1a20, roughness: 0.07, metalness: 0.55 });
@@ -156,7 +158,7 @@ const red = new THREE.MeshBasicMaterial({ color: 0xff2a20 }), green = new THREE.
 
 export function assemble(b: Body, lights: [number, number, number][]): Airframe {
   const group = new THREE.Group(), paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15 });
-  const merge = (l: G[]) => mergeGeometries(l.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; }))!, once = (g: G) => { g.computeBoundingSphere(); g.computeBoundingBox(); return dropAfterUpload(g); };
+  const merge = (l: G[]) => mergeGeometries(l.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; }))!, once = (q: G) => { const g = packed(q); g.computeBoundingSphere(); g.computeBoundingBox(); return dropAfterUpload(g); };
   const m = new THREE.Mesh(once(merge(b.paint)), paint);
   m.castShadow = m.receiveShadow = true;
   group.add(m);

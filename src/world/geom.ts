@@ -10,6 +10,35 @@ export function dropAfterUpload(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** Corners that are alike in everything are stored once, and normals and colours in fewer bytes: about a third of the memory. Position, normal and colour only. */
+export function packed(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = g.getAttribute('position').array, N = g.getAttribute('normal').array, C = g.getAttribute('color').array, n = P.length / 3;
+  const nor = new Int8Array(n * 4), col = new Uint16Array(n * 4), pos = new Float32Array(n * 3), ids = new Uint32Array(n), bits = new Int32Array(pos.buffer);
+  let size = 1; while (size < n * 2) size *= 2;
+  const table = new Int32Array(size).fill(-1);
+  let m = 0;
+  for (let i = 0; i < n; i++) {
+    // written at the end of the list, and left there if it is not in it already
+    for (let k = 0; k < 3; k++) { pos[m * 3 + k] = Math.round(P[i * 3 + k] * 1e4) / 1e4 + 0; nor[m * 4 + k] = Math.round(N[i * 3 + k] * 127); col[m * 4 + k] = Math.round(Math.min(1, Math.max(0, C[i * 3 + k])) * 65535); }
+    col[m * 4 + 3] = 65535;
+    let h = 7;
+    for (let k = 0; k < 3; k++) { h = Math.imul(h ^ bits[m * 3 + k], 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h ^ (nor[m * 4 + k] * 65536 + col[m * 4 + k]), 0x85ebca6b); h ^= h >>> 13; }
+    let s = (h >>> 0) & (size - 1);
+    for (; ; s = (s + 1) & (size - 1)) {
+      const q = table[s];
+      if (q < 0) { table[s] = ids[i] = m++; break; }
+      let same = true;
+      for (let k = 0; k < 3 && same; k++) same = bits[q * 3 + k] === bits[m * 3 + k] && nor[q * 4 + k] === nor[m * 4 + k] && col[q * 4 + k] === col[m * 4 + k];
+      if (same) { ids[i] = q; break; }
+    }
+  }
+  const from = g.index ? g.index.array : null, count = from ? from.length : n, idx = m > 65535 ? new Uint32Array(count) : new Uint16Array(count);
+  for (let i = 0; i < count; i++) idx[i] = ids[from ? from[i] : i];
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, m * 3), 3)); o.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, m * 4), 4, true)); o.setAttribute('color', new THREE.BufferAttribute(col.slice(0, m * 4), 4, true));
+  return o.setIndex(new THREE.BufferAttribute(idx, 1));
+}
+
 /** Accumulates triangles for one merged BufferGeometry. */
 export class MeshBuilder {
   pos: number[] = [];

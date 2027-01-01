@@ -5,7 +5,7 @@ import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
 import { OCEAN_WEST } from '../world/bigWaves';
 import type { Airframe } from './aircraftModels';
-import { cargoShip, fishingBoat, motorYacht, sailBoat, speedBoat } from './boatModels';
+import { cargoShip, fishingBoat, motorYacht, sailBoat, setBoatNight, speedBoat } from './boatModels';
 
 // Boats to sail, and the shipping out at sea. W and S set the engine, A and D the rudder. They are heavy:
 // they gather way slowly, lean in turns, ride up at speed and stop hard against the shore.
@@ -338,10 +338,14 @@ export class Fleet {
   }
 
   update(dt: number, sailing: Boat | null, cam: THREE.Vector3, night: number, all = false) {
+    setBoatNight(night);
     for (const b of this.boats) {
       const d = Math.hypot(b.pos.x - cam.x, b.pos.z - cam.z), seen = all || d < (b.kind === 'ship' ? 6500 : b === this.last ? 4500 : 2200);
       if (b !== sailing) b.idle(dt, this.mask, this.boats);
       b.group.visible = seen;
+      const F = b.frame;
+      if (F.fine) F.fine.o.visible = all || d < F.fine.far;
+      if (seen) for (const s of F.spinners) s.o.rotation[s.axis] += s.k * dt;
       if (seen) b.foam(dt, 1 - night * 0.85);
       b.wake.mesh.visible = all || (seen && d < 2500 && b.wake.live);
     }
