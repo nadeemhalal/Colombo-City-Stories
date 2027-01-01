@@ -67,6 +67,7 @@ import { renderCityMap } from './ui/mapRender';
 import { Minimap } from './ui/minimap';
 import { BigMap } from './ui/bigmap';
 import { Hud } from './ui/hud';
+import { tapAway, waits } from './ui/messages';
 import { showHeld } from './ui/held';
 import { TouchControls } from './ui/touch';
 import { Tilt } from './player/tilt';
@@ -1139,6 +1140,7 @@ async function main() {
     if (Date.now() - before < 60000) { words.textContent = 'The graphics stopped again. Close other apps or tabs, then tap to restart.'; words.style.pointerEvents = 'auto'; words.addEventListener('click', () => location.reload()); window.addEventListener('keydown', () => location.reload()); }
     else { words.textContent = 'The graphics stopped. Restarting…'; setTimeout(() => location.reload(), 1500); }
   });
+  tapAway({ job: () => { if (!coach.hush($('job-title').textContent!)) wallet.shrink(); }, 'job-toast': () => wallet.hush(), tip: () => coach.hushTip(), card: () => hud.hideCard(), 'phone-note': () => phone.hush() });
   $('help').addEventListener('click', () => $('help').classList.remove('show'));
   $('map-close').addEventListener('click', () => input.tap('OpenMap'));
   // switching to another app
@@ -2274,7 +2276,7 @@ async function main() {
         const tuk = coach.early && !driving ? parked.filter((v) => v.type.name === 'tuktuk' && !v.manned && !v.fallen && !v.dead).sort(near(player.pos))[0] : null;
         const said = coach.update({
           dt, touch: touch.active, x: player.pos.x, y: player.pos.y, z: player.pos.z, episode: onStory(), home: interiors.inside === HOME_NAME,
-          quiet: !phone.open && !talk.open && !menu.open && blackout <= 0 && fadeT <= 0 && !$('card').classList.contains('show') && !$('help').classList.contains('show'),
+          quiet: !phone.open && !talk.open && !menu.open && blackout <= 0 && fadeT <= 0 && !$('card').classList.contains('show') && !waits('tip') && !$('help').classList.contains('show'),
           earned: life.earned, paid: life.paid, unread: phone.waiting('grace'), phoneOpen: phone.open, amma: HOME_AMMA, door: { x: HOME_DOOR.x, y: HOME_FLOOR, z: HOME_DOOR.z }, tuk: tuk ? tuk.pos : null,
           driving: driving ? driving.type.name : '', speed: driving ? Math.abs(driving.speed) : 0, fuel: driving && driving.care.tank ? driving.fuel : 1, condition: driving ? driving.health : 1, hp: health.hp, wanted: trouble.count > 0,
           swimming: player.swimming && free, flying: flying ? flying.kind : '', sailing: !!sailing, fare: taxi.stage,

@@ -83,6 +83,11 @@ export class Coach {
   /** this player began with the guide */
   private began = false;
   private moved = 0;
+  /** seconds he has driven in the first lesson, and looked for a passenger after it */
+  private drove = 0;
+  private looked = 0;
+  /** the step whose words the player has tapped away */
+  private quiet = '';
   private lastX = NaN; private lastZ = 0;
   private payT = 0;
   private payD = Infinity;
@@ -192,6 +197,10 @@ export class Coach {
     g.position.set(at.x, at.y + h + 0.2 * k + Math.sin(this.bob * 3) * 0.06 * k, at.z);
     g.rotation.y = this.bob * 1.5;
   }
+  /** a tap on the panel: these words stay away until the next step. False when they aren't the guide's */
+  hush(title: string) { if (!title || title !== this.words[0]) return false; this.quiet = title; return true; }
+  /** the card with something new is put away */
+  hushTip() { if (this.up) { this.up = null; this.gap = 35; } $('tip').classList.remove('show'); }
   /** for the small map */
   get marker() { return this.group.visible && this.at ? [{ x: this.at.x, z: this.at.z, color: '#ffc928' }] : []; }
   /** where the blue line on the maps leads, while it is too far to see the marker */
@@ -235,7 +244,8 @@ export class Coach {
         if (n?.when(s, this)) this.tip(n, s);
       }
     }
-    return words;
+    if (!words) this.words[0] = '';
+    return words && words[0] !== this.quiet ? words : null;
   }
 
   private card(s: Scene) {
@@ -268,8 +278,11 @@ export class Coach {
       case 'fare':
         if (s.driving !== 'tuktuk') { this.pin(s.tuk, s, 2.05); return say('Get back in the tuk-tuk', far(s.tuk) > 10 ? `Follow the yellow marker · ${km(far(s.tuk))}` : s.touch ? 'Tap the yellow button to get in' : 'Press Enter to get in'); }
         this.group.visible = false;
-        // the taxi job has the panel; until somebody waves, this is how to drive
-        if (!s.fare) return say('Drive', s.touch ? 'Left thumb: up to go, sideways to steer · Brake stops' : 'W: go · A and D: steer · Space: stop');
+        // the taxi job has the panel; until somebody waves, this is how to drive. Once he can, it goes away
+        if (s.fare) return null;
+        if (s.speed > 2) this.drove += s.dt;
+        if (this.drove < 6) return say('Drive', s.touch ? 'Left thumb: up to go, sideways to steer · Brake stops' : 'W: go · A and D: steer · Space: stop');
+        if ((this.looked += s.dt) % 90 < 9) return say('Find a passenger', 'Drive along the streets until somebody waves');
         return null;
       case 'pay':
         // he may do something else with it: after four minutes without coming any nearer to home he is left alone

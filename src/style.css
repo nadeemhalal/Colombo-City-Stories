@@ -121,7 +121,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #choice div { display: flex; gap: 8px; }
 #choice span { padding: 8px 14px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); font-size: 15px; white-space: nowrap; }
 #choice b { color: var(--accent); margin-right: 7px; }
-body.touch #choice { pointer-events: auto; bottom: auto; top: 104px; }
 body.touch #choice span { padding: 12px 18px; }
 body.touch #menu.show { pointer-events: auto; touch-action: pan-y; }
 body.touch #menu span[data-pick] { padding: 11px 10px; }
@@ -145,7 +144,7 @@ body.touch #menu span[data-pick] { padding: 11px 10px; }
 #card.show { opacity: 1; transform: translate(-50%, 0); }
 #card-title { font-weight: 700; font-size: 18px; margin-top: 2px; }
 #card-info { font-size: 13px; opacity: 0.85; margin-top: 2px; }
-body:has(#card.show) #job { top: 132px; }
+body:not(.touch):has(#card.show) #job { top: 132px; }
 
 /* his health, top left; and the bars over people who have been hurt */
 #bars { position: absolute; inset: 0; overflow: hidden; }
@@ -282,11 +281,8 @@ body.touch #stars { font-size: 17px; letter-spacing: 0; }
 body.touch #speed { right: auto; left: 50%; bottom: calc(84px + var(--b)); transform: translateX(-50%); text-align: center; }
 body.touch #speed-val { font-size: 32px; }
 body.touch #speed .drive-keys { font-size: 12px; opacity: 0.95; }
-body.touch #card { top: calc(10px + var(--t)); width: min(286px, 34vw); padding: 6px 8px 8px; }
 body.touch #card-title { font-size: 14px; }
 body.touch #card-info { display: none; }
-body.touch #job { top: calc(64px + var(--t)); }
-body.touch #banner { font-size: 24px; text-align: center; width: 90vw; top: 26%; }
 body.touch #lift { bottom: auto; top: 50%; transform: translate(-50%, -50%); max-height: 80dvh; overflow-y: auto; touch-action: pan-y; }
 body.touch #lift.show { pointer-events: auto; }
 body.touch #lift span { padding: 11px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
@@ -295,33 +291,19 @@ body.touch #map-close { display: block; position: absolute; right: calc(12px + v
 @media (orientation: portrait) {
   body.touch #speed { bottom: calc(196px + var(--b)); }
   body.touch #touch .act { bottom: calc(142px + var(--b)); max-width: 70vw; }
-  body.touch #job { top: calc(126px + var(--t)); }
-  body.touch #card { top: calc(126px + var(--t)); width: 78vw; }
-  body.touch:has(#card.show) #job { top: calc(196px + var(--t)); }
 }
 @media (max-height: 460px) {
   #start .logo { width: 170px; }
 }
-@media (orientation: landscape) {
-  body.touch:has(#card.show) #job { top: calc(82px + var(--t)); }
-}
-body.touch:has(#lift.show) #job { visibility: hidden; }
 #touch .menu { scrollbar-width: none; }
 @media (orientation: landscape) { #touch .menu.open { display: grid; grid-template-columns: 1fr 1fr; } }
 @media (orientation: portrait) {
   body.touch #touch .act { bottom: calc(222px + var(--b)); }
   /* beside the car, clear of the thumb and the big button */
   body.touch #speed { left: calc(16px + var(--l)); bottom: calc(276px + var(--b)); transform: none; text-align: left; }
-  body.touch #banner { top: 38%; }
 }
 /* no room beside the street name on an upright phone */
-/* messages go under the job card, not over it; both make room for the phone in his hand */
-body.touch:has(#job.show) #job-toast { top: calc(136px + var(--t)); }
-@media (orientation: portrait) { body.touch:has(#job.show) #job-toast { top: calc(200px + var(--t)); } }
 @media (orientation: landscape) {
-  /* beside the round buttons at the top, and above the ones for the thumb */
-  body.touch #phone-note { right: calc(68px + var(--r)); top: calc(76px + var(--t)); width: min(320px, 44vw); font-size: 13px; padding: 7px 12px; }
-  body.touch.phoning #job, body.touch.phoning #job-toast { left: calc(126px + var(--l)); transform: none; max-width: calc(100% - 478px - var(--l) - var(--r)); min-width: 0; }
 }
 /* the list of keys needs the room (phones show a short text instead) */
 
@@ -483,17 +465,14 @@ body:has(#menu.show) #job-toast, body:has(#menu.show) #phone-note, body:has(#men
 @media (max-width: 1240px) { body:not(.touch):has(#job-toast.show) #phone-note { top: calc(22% + 104px); } }
 @media (max-width: 1000px) { #mousehint { left: auto; right: 18px; transform: none; white-space: normal; max-width: calc(100% - 330px); } }
 body:has(#card.show) #mousehint, body:has(#speed.show) #mousehint { visibility: hidden; }
-body:has(#job.show) #banner { top: 36%; }
+body:not(.touch):has(#job.show) #banner { top: 36%; }
 @media (max-height: 460px) { body.touch #start .panel { padding: 12px 22px; } #start .logo { margin-bottom: 8px; } #start .page { gap: 8px; } #start:not(:has([data-page='main']:not([hidden]))) .logo { display: none; } #settings { margin-bottom: 4px; } }
 body.touch .fingers { margin-bottom: 14px; }
 #choice { background: rgb(22, 24, 28); z-index: 9; }
 
-/* the card with something new sits under the health bar on a phone, clear of the thumb */
-body.touch #tip { left: calc(12px + var(--l)); top: calc(137px + var(--t)); width: min(250px, 60vw); font-size: 13px; padding: 7px 11px; }
 #touch .phone[data-n]::after { content: attr(data-n); position: absolute; right: -4px; top: -4px; min-width: 18px; padding: 3px 4px; box-sizing: border-box; border-radius: 9px; background: #e5432f; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
 /* a message never covers the menu, or the job at the top */
-body.touch:has(#touch .menu.open) #phone-note, body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
-@media (orientation: landscape) { body.touch:has(#job.show) #phone-note { top: calc(150px + var(--t)); } }
+body:has(#help.show) #phone-note, body:has(#help.show) #mousehint { visibility: hidden; }
 #tip > *, #start .page { zoom: var(--text, 1); }
 
 /* ---- an upright phone: turning it shows more of the city ---- */
@@ -511,7 +490,7 @@ body:has(#start.show) #strip, body.talking #strip, body.phoning #strip { visibil
 @keyframes rotate-hint { 0%, 88% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 
 /* ---- nothing over the open menu on a phone, and nothing under it ---- */
-body.touch:has(#touch .menu.open) :is(#speed, #topright, #job, #job-toast, #card, #tip, #banner), #touch:has(.menu.open) :is(.act, .pad, .view, .tilt, .phone) { visibility: hidden; }
+body.touch:has(#touch .menu.open) :is(#speed, #topright, #msgs), #touch:has(.menu.open) :is(.act, .pad, .view, .tilt, .phone) { visibility: hidden; }
 #touch .menu { background: rgba(16, 18, 22, 0.95); }
 @media (orientation: landscape) {
   #touch .menu { max-height: calc(100dvh - 72px); }
@@ -588,7 +567,6 @@ body.touch #fam { margin-top: 5px; font-size: 11.5px; }
   body.touch #weapon { width: 38px; height: 38px; border-radius: 10px; }
   body.touch #clock svg { height: 20px; }
   body.touch #speed { left: auto; right: calc(18px + var(--r)); bottom: calc(196px + var(--b)); text-align: right; }
-  body.touch #card { width: 70vw; }
 }
 @media (max-width: 1000px) { body:not(.touch) #mousehint { bottom: 62px; } }
 /* ---- in a seat, through his own eyes: room for Left, Mirrors and Right under the rest ---- */
@@ -600,3 +578,40 @@ body.touch:has(#touch .peek.show) #speed { bottom: calc(118px + var(--b)); }
   body.touch:has(#touch .peek.show) #speed { bottom: calc(330px + var(--b)); }
 }
 body.touch.talking #touch .peek, body.touch.phoning #touch .peek, #touch:has(.menu.open) .peek { display: none; }
+
+/* ---- messages on a phone: one column in the free space at the top, one under the other, never over anything.
+   Sideways it stands between the money and the round buttons; upright, and with the phone in his hand, under the small map ---- */
+body.touch #msgs { position: absolute; left: calc(276px + var(--l)); right: calc(66px + var(--r)); top: calc(10px + var(--t)); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+body.touch:has(#stars i) #msgs { right: calc(158px + var(--r)); }
+body.touch.phoning #msgs { left: calc(12px + var(--l)); right: calc(332px + var(--r)); top: calc(142px + var(--t)); }
+@media (orientation: portrait) { body.touch #msgs, body.touch:has(#stars i) #msgs, body.touch.phoning #msgs { left: calc(12px + var(--l)); right: calc(66px + var(--r)); top: calc(142px + var(--t)); } }
+body.touch #msgs > * { position: relative; left: auto; right: auto; top: auto; bottom: auto; transform: none; transition: none; display: none; width: auto; min-width: 0; max-width: min(310px, 100%); box-sizing: border-box; pointer-events: auto; cursor: pointer; }
+body.touch #msgs > .show { display: block; opacity: 1; animation: msg-in 0.25s; }
+body.touch #msgs > #air.show { display: flex; }
+@keyframes msg-in { from { opacity: 0; } }
+body.touch #msgs > #job { padding: 6px 30px 7px 14px; }
+body.touch #job-title { font-size: 14px; }
+body.touch #job-info { font-size: 12.5px; }
+body.touch #msgs > #job-toast { padding: 7px 30px 7px 14px; font-size: calc(13px * var(--text, 1)); }
+body.touch #msgs > :is(#tip, #phone-note) { padding: 7px 30px 7px 11px; font-size: 13px; line-height: 1.35; }
+body.touch #msgs > #card { width: min(286px, 100%); padding: 6px 30px 8px; }
+body.touch #msgs > #banner { font-size: 19px; text-align: center; letter-spacing: 0.06em; pointer-events: none; }
+body.touch #msgs > #choice span { padding: 11px 14px; font-size: 14px; }
+/* a tap puts it away: the small cross says so. A job only folds up to its name */
+body.touch #msgs > :is(#job, #job-toast, #tip, #card, #phone-note)::after { content: '✕'; position: absolute; right: 9px; top: 7px; font: 700 13px/1 system-ui, sans-serif; opacity: 0.75; }
+body.touch #msgs > #job.small { padding: 4px 28px 5px 12px; border-top-width: 2px; }
+body.touch #msgs > #job.small::after { content: '▾'; }
+body.touch #job.small :is(#job-info, #job-bar) { display: none; }
+body.touch #job.small #job-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* besides the job only one at a time; the order is the one in ui/messages.ts */
+body.touch #msgs:has(> :is(#choice, #banner).show) > :is(#job-toast, #card, #phone-note, #tip), body.touch #msgs:has(#job-toast.show) > :is(#card, #phone-note, #tip), body.touch #msgs:has(#card.show) > :is(#phone-note, #tip), body.touch #msgs:has(#phone-note.show) > #tip { display: none; }
+body.touch:is(.talking, :has(#lift.show)) #msgs > :is(#job, #air, #tip, #phone-note, #banner) { display: none; }
+body.touch:is(:has(#menu.show), :has(#help.show)) #msgs { display: none; }
+/* a small phone held sideways: while a message is up, the job is down to its name, clear of the buttons */
+@media (orientation: landscape) and (max-width: 740px) {
+  body.touch #msgs:has(> :is(#choice, #job-toast, #card, #phone-note, #tip).show) > #job { padding-top: 3px; padding-bottom: 4px; }
+  body.touch #msgs:has(> :is(#choice, #job-toast, #card, #phone-note, #tip).show) > #job :is(#job-info, #job-bar) { display: none; }
+  body.touch #msgs:has(> :is(#choice, #job-toast, #card, #phone-note, #tip).show) > #job #job-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touch #msgs > #choice { padding: 6px 10px 8px; }
+  body.touch #msgs > #choice h3 { margin-bottom: 5px; font-size: 14px; }
+}

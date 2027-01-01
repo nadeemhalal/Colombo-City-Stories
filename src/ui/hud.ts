@@ -1,4 +1,5 @@
 import { blockText } from './digits';
+import { waits } from './messages';
 import type { CityData, Landmark } from '../types';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -28,7 +29,7 @@ export class Hud {
     $('found').textContent = `${this.visited.size}/${this.city.landmarks.length}`;
   }
 
-  private hideCard() { $('card').classList.remove('show'); this.cardT = 0; }
+  hideCard() { $('card').classList.remove('show'); this.cardT = 0; }
   private showCard(l: Landmark) {
     const el = $('card');
     this.cardT = 7;
@@ -81,7 +82,7 @@ export class Hud {
         this.onVisit();
       }
     }
-    if (this.cardT > 0 && (this.cardT -= dt) <= 0) this.hideCard();
+    if (this.cardT > 0 && !waits('card') && (this.cardT -= dt) <= 0) this.hideCard();
     const hh = Math.floor(minutes / 60) % 24, mm = Math.floor(minutes % 60);
     blockText($('clock'), `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
   }

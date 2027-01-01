@@ -1,5 +1,6 @@
 import { read, rs, store } from '../game/wallet';
 import type { Line, Reply } from '../talk/talk';
+import { waits } from './messages';
 import { CONTACTS, contact, FEED, SMALL_TALK, TIKTOKS, type Contact } from '../story/people';
 
 // Midan's smartphone: calls, messages, a camera with a gallery, and made-up Facebook and TikTok feeds.
@@ -219,6 +220,8 @@ export class Phone {
     this.sfx('msg');
     this.save();
   }
+  /** the notice of a new message is put away; the message itself stays unread */
+  hush() { this.note = 0; }
   private say(id: string, m: Msg) { (this.s.threads[id] ??= []).push({ me: true, ...m }); this.save(); }
   after(secs: number, go: () => void) { this.later.push({ t: secs, go }); }
   /** something from this person has not been read */
@@ -261,7 +264,7 @@ export class Phone {
       else if (c.state === 'out' && c.t > 3) this.pickUp();
       else if (c.state === 'over' && c.t > 1.6) this.endCall();
     }
-    if (this.note > 0) this.note -= dt;
+    if (this.note > 0 && !waits('phone-note')) this.note -= dt;
     document.getElementById('phone-note')!.classList.toggle('show', this.note > 0 && !this.open);
     const badge = document.getElementById('phone-badge')!, n = this.unread;
     if (badge.dataset.n !== String(n)) { badge.dataset.n = String(n); badge.textContent = n ? String(n) : ''; this.onBadge(n); }

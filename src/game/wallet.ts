@@ -1,4 +1,5 @@
 import { blockText } from '../ui/digits';
+import { waits } from '../ui/messages';
 import * as THREE from 'three';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -16,6 +17,9 @@ export class Wallet {
   onEarn: (n: number) => void = () => {};
   private toastT = 0;
   private claimed = false;
+  /** the player made the job panel small: it stays so until the job is over */
+  private small = false;
+  private idle = 0;
 
   /** some job has the panel this frame */
   get busy() { return this.claimed; }
@@ -34,6 +38,10 @@ export class Wallet {
     $('job-toast').classList.add('show');
     this.toastT = secs;
   }
+  /** the message is put away */
+  hush() { this.toastT = 0; $('job-toast').classList.remove('show'); }
+  /** the job panel down to its name, and back */
+  shrink() { this.small = !this.small; $('job').classList.toggle('small', this.small); }
   /** what to do next; call every frame for as long as it should be up. bar: a gauge from 0 to 1 */
   panel(title: string, info: string, bar?: number) {
     this.claimed = true;
@@ -49,8 +57,10 @@ export class Wallet {
   }
   /** once a frame, after the jobs */
   update(dt: number) {
-    if (this.toastT > 0 && (this.toastT -= dt) <= 0) $('job-toast').classList.remove('show');
+    if (this.toastT > 0 && !waits('job-toast') && (this.toastT -= dt) <= 0) $('job-toast').classList.remove('show');
     $('job').classList.toggle('show', this.claimed);
+    this.idle = this.claimed ? 0 : this.idle + dt;
+    if (this.small && this.idle > 2) this.shrink();
     this.claimed = false;
   }
   private show(flash = false) {
