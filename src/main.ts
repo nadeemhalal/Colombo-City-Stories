@@ -70,7 +70,7 @@ import { Hud } from './ui/hud';
 import { showHeld } from './ui/held';
 import { TouchControls } from './ui/touch';
 import { Tilt } from './player/tilt';
-import { FirstPerson } from './player/firstPerson';
+import { FirstPerson, Mirrors } from './player/firstPerson';
 import { Taxi } from './game/taxi';
 import { Beacon, km, Menu, read, rs, store, Wallet, worthOf, type Option } from './game/wallet';
 import { secretFor } from './game/secrets';
@@ -1135,7 +1135,7 @@ async function main() {
     else { words.textContent = 'The graphics stopped. Restarting…'; setTimeout(() => location.reload(), 1500); }
   });
   $('help').addEventListener('click', () => $('help').classList.remove('show'));
-  $('map-close').addEventListener('click', () => input.tap('KeyM'));
+  $('map-close').addEventListener('click', () => input.tap('OpenMap'));
   // switching to another app
   document.addEventListener('visibilitychange', () => { if (document.hidden && touch.active && started && !paused) setPaused(true); });
   window.addEventListener('keydown', (e) => {
@@ -1503,6 +1503,8 @@ async function main() {
   const headV = new THREE.Vector3();
   let windT = 0;
   const skyTint = new THREE.Color();
+  const mirrors = new Mirrors(scene, PHONE);
+  let viewTold = false;
   const eyes = new FirstPerson(camera, scene), eyeV = new THREE.Vector3(), sat = new THREE.Object3D();
   /** the vehicle he looks out of, not drawn meanwhile */
   let unseen: Vehicle | null = null;
@@ -1538,7 +1540,10 @@ async function main() {
     const t = timer.getElapsed();
     fitCanvas();
 
-    if (input.wasPressed('KeyM')) {
+    // at the wheel, through his own eyes, M is for the mirrors; with Shift it is still the map
+    const mapKey = input.wasPressed('OpenMap') || (input.wasPressed('KeyM') && (bigmap.open || !follow.first || !driving || input.isDown('ShiftLeft') || input.isDown('ShiftRight')));
+    if (!mapKey && !paused && input.wasPressed('KeyM')) mirrors.on = !mirrors.on;
+    if (mapKey) {
       if (bigmap.open) { bigmap.hide(); input.free = input.wantLock = true; input.lock(); }
       else { bigmap.show(...whereabouts()); input.free = input.wantLock = false; input.unlock(); }
     }
@@ -1695,7 +1700,7 @@ async function main() {
     const ridePrompt = rides.on || free ? rides.prompt() : '';
     const promptText = workout.task ? (workout.task === 'eat' ? '' : 'Stop') : cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Buy or steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : getsIn(nearTuk.type)} the ${nearTuk.type.label}`
       : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearBay ? `Take the ${VEHICLE_TYPES[nearBay.type].label}` : nearCar ? `Take the ${carLabel}` : free && circuitRace.desk ? 'Enter a race' : trainStopped ? 'Get off the train' : riding ? 'Jump off' : driving && !stepOut() ? 'Jump out' : talkLabel || '';
-    const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
+    const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', free && player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;
     $('prompt').classList.toggle('show', !!hint && !bigmap.open && !menu.open);
     // the buttons in the lift
@@ -1710,7 +1715,7 @@ async function main() {
     touch.update({
       mode: flying ? flownLike(flying.kind) : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, race: !!raceText, taxi: driving?.type.name === 'tuktuk' || !!busy,
-      tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt && tilt.heard : null, first: ownEyes,
+      tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt && tilt.heard : null, first: ownEyes, seated: eyes.on && !free, mirrors: driving ? mirrors.on : null,
     }, started && !paused && !bigmap.open);
 
     // the phone as a wheel, or a flight stick. Getting in, or coming back from a break, sets what counts as level
@@ -1984,6 +1989,7 @@ async function main() {
       }
       // looking over his shoulder, there is nothing of himself to see
       if (eyes.behind) character.root.visible = false;
+      if (!free && !viewTold && !touch.active && !coach.early) { viewTold = true; wallet.toast(`Hold [ to look out of the right side, ] for the left.${driving ? ' M: mirrors. Shift M: map.' : ''}`, 7); }
     } else eyes.off();
     eyesX = player.pos.x; eyesZ = player.pos.z;
     fishing.update(dt, input, fishing.busy && !fly && !driving && !riding && !tumble.active && blackout <= 0 && !player.swimming ? character.root.localToWorld(handV.copy(ROD_HAND)) : null, rodH, !!warm);
@@ -2017,6 +2023,10 @@ async function main() {
     const mine = driving ? driving.circles() : [];
     const myR = driving ? Math.min(driving.reach, 1.6) : rides.on || player.pos.y > 0.7 ? 0 : 0.45;
     furniture.update(dt, env.night);
+    const back = mirrors.on && eyes.on && !!driving;
+    sight.rear = back ? 90 : 0; peds.rear = back ? 70 : 0;
+    peds.hideFare = !!unseen;
+    taxi.seat(driving?.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading } : null);
     sight.update(camera);
     traffic.share = trafficShare(minutes / 60);
     traffic.update(dt, driving ? driving.pos : player.pos, myR, others.concat(people, peds.crossers(), mine));
@@ -2273,6 +2283,7 @@ async function main() {
     minimap.draw(player.pos.x, player.pos.z, follow.yaw, fly ? fly.heading : boat ? boat.heading : driving ? driving.heading : rides.on ? rides.on.heading : ridePose ? ridePose.h : player.facing);
 
     if (warm > 0 && --warm === 0) for (const o of warmMeshes) o.frustumCulled = true;
+    mirrors.draw(renderer, scene, camera, eyes.on && driving && !follow.turned ? tempE.set(driving.pos.x - Math.sin(driving.heading) * driving.type.len * 0.5, driving.pos.y + 1.35, driving.pos.z - Math.cos(driving.heading) * driving.type.len * 0.5) : null, driving?.heading ?? 0, character.root);
     post.render();
     if (!drawn) {
       drawn = true;

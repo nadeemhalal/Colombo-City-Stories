@@ -190,6 +190,10 @@ export class Pedestrians {
   private time = 0;
   /** distance (m) within which people get the close-up body */
   closeUp = 11;
+  /** the tuk-tuk is not drawn around him now (he looks out of it), so neither is his passenger */
+  hideFare = false;
+  /** how far behind him people are drawn too (m), for the mirrors */
+  rear = 0;
   /** people closer than this (m) get the middle body, the rest the plain one */
   near = 40;
   /** time of day, 0 to 24 */
@@ -1012,7 +1016,7 @@ export class Pedestrians {
     const hx = Math.sin(heading), hz = Math.cos(heading);
     let best = -1, bestScore = -Infinity;
     this.peds.forEach((p, i) => {
-      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.way.length) return;
+      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.way.length || p.kind === 'police') return;
       const cls = this.graph.edges[p.edge].cls;
       if (cls === FOOTWAY || cls === SERVICE) return;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
@@ -1559,14 +1563,14 @@ export class Pedestrians {
     }
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
-      if (p.edge < 0 && p.fare !== 2) continue;
+      if (p.fare === 2 ? this.hideFare : p.edge < 0) continue;
       const d = Math.hypot(p.x - player.x, p.z - player.z);
       if (p.post && d > DESPAWN) continue;
       if (camera) {
         // room to spare for the camera moving before the frame is drawn, and close by for long shadows
         this.ball.center.set(p.x, 1, p.z);
         this.ball.radius = d < this.near ? 7 : 3;
-        if (!this.frustum.intersectsSphere(this.ball)) continue;
+        if (d > this.rear && !this.frustum.intersectsSphere(this.ball)) continue;
       }
       {
         this.q.setFromAxisAngle(this.up, p.heading);

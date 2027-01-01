@@ -6,7 +6,7 @@ import { PHONE } from './device';
 // needs no second set of controls.
 
 export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'ride' | 'cab' | 'boat' | 'fish' | 'swim';
-export interface TouchState { mode: TouchMode; prompt: string; /** the fuel button enters a race here */ race?: boolean; canLeave: boolean; taxi: boolean; /** steering by turning the phone (null: not possible here) */ tilt: boolean | null; first: boolean; /** the key the big button presses */ key?: string }
+export interface TouchState { mode: TouchMode; /** in a seat, through his own eyes */ seated: boolean; /** the mirrors, on or off (null: it has none) */ mirrors: boolean | null; prompt: string; /** the fuel button enters a race here */ race?: boolean; canLeave: boolean; taxi: boolean; /** steering by turning the phone (null: not possible here) */ tilt: boolean | null; first: boolean; /** the key the big button presses */ key?: string }
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
@@ -45,6 +45,8 @@ export class TouchControls {
   onTilt = () => {};
   private view = document.createElement('button');
   private tilt = document.createElement('button');
+  private peek = document.createElement('div');
+  private glass = document.createElement('button');
   private tilted = false;
   private root = document.createElement('div');
   private stick = document.createElement('div');
@@ -89,7 +91,20 @@ export class TouchControls {
       b.addEventListener('click', go);
       root.append(b);
     }
-    item('Map', key('KeyM')); item('Pause: resume, settings, start over', () => this.onPause()); item('Back home', key('GoHome'));
+    // in a seat, seen through his own eyes: out of either side while held, and the mirrors
+    this.peek.className = 'peek';
+    for (const [code, text] of [['BracketRight', '◀ Left'], ['KeyM', 'Mirrors'], ['BracketLeft', 'Right ▶']] as const) {
+      const b = code === 'KeyM' ? this.glass : document.createElement('button');
+      b.type = 'button'; b.textContent = text;
+      if (code === 'KeyM') b.addEventListener('click', key('KeyM'));
+      else {
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); capture(b, e.pointerId); b.classList.add('held'); input.hold(code, true); });
+        for (const end of ['pointerup', 'pointercancel']) b.addEventListener(end, () => { b.classList.remove('held'); input.hold(code, false); });
+      }
+      this.peek.append(b);
+    }
+    root.append(this.peek);
+    item('Map', key('OpenMap')); item('Pause: resume, settings, start over', () => this.onPause()); item('Back home', key('GoHome'));
     item('How to play', key('KeyH')); item('Dance', key('KeyX')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG')).className = 'extra';
     item('Jobs', key('KeyK')).className = 'jobs'; item('Stories', key('KeyL')).className = 'extra'; item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
@@ -104,7 +119,7 @@ export class TouchControls {
       const n = (e.target as HTMLElement).closest<HTMLElement>('[data-floor]')?.dataset.floor;
       if (n) input.tap(`Digit${n}`);
     });
-    document.getElementById('minimap')!.addEventListener('click', key('KeyM'));
+    document.getElementById('minimap')!.addEventListener('click', key('OpenMap'));
 
     root.addEventListener('pointerdown', (e) => {
       if (e.target !== root) return;
@@ -175,7 +190,8 @@ export class TouchControls {
     this.letGo();
     this.looks.clear();
     for (const l of [...Object.values(BUTTONS), [GO, SLOW]]) for (const b of l) this.input.hold(b.code, false);
-    this.input.hold('KeyS', false);
+    for (const c of ['KeyS', 'BracketLeft', 'BracketRight']) this.input.hold(c, false);
+    this.peek.querySelectorAll('.held').forEach((b) => b !== this.glass && b.classList.remove('held'));
     this.pad.querySelectorAll('.held').forEach((b) => b.classList.remove('held'));
   }
 
@@ -186,6 +202,9 @@ export class TouchControls {
       if (!playing) { this.release(); this.menu.classList.remove('open'); }
     }
     this.view.classList.toggle('held', s.first);
+    if (this.peek.classList.contains('show') && !s.seated) this.release();
+    this.peek.classList.toggle('show', s.seated);
+    this.glass.hidden = s.mirrors === null; this.glass.classList.toggle('held', !!s.mirrors);
     this.tilt.classList.toggle('show', s.tilt !== null);
     this.tilt.classList.toggle('held', !!s.tilt);
     if (s.mode !== this.mode || !!s.tilt !== this.tilted) {

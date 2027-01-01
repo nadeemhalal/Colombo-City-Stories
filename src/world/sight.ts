@@ -7,6 +7,8 @@ export class Sight {
   private m = new THREE.Matrix4();
   private ball = new THREE.Sphere();
   private eye = new THREE.Vector3();
+  /** how far behind the camera he can see too (m): the mirrors are on */
+  rear = 0;
   constructor(private collision: Collision) {}
 
   /** once a frame, after the camera has moved */
@@ -18,6 +20,7 @@ export class Sight {
 
   /** in front of the camera, whatever may stand in between; with room to spare for a turn before the frame is drawn */
   ahead(x: number, z: number, r: number): boolean {
+    if (this.rear && Math.hypot(x - this.eye.x, z - this.eye.z) < this.rear) return true;
     this.ball.center.set(x, 1, z);
     this.ball.radius = r + Math.hypot(x - this.eye.x, z - this.eye.z) * 0.12;
     return this.frustum.intersectsSphere(this.ball);
@@ -30,7 +33,7 @@ export class Sight {
     this.ball.center.set(x, 1, z);
     // room to spare for the camera turning a little
     this.ball.radius = r + d * 0.12;
-    if (!this.frustum.intersectsSphere(this.ball)) return false;
+    if (d > this.rear && !this.frustum.intersectsSphere(this.ball)) return false;
     // behind a building? Both sides of it have to be
     const nx = (dz / d) * r, nz = (-dx / d) * r;
     for (const k of [-1, 1]) {

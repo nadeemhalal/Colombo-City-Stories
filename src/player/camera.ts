@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { Input } from './input';
 import type { Collision } from '../world/collision';
 
+/** how far he turns his head to look out of the side: nearly square, with a little of the road ahead */
+const SIDE = 1.36;
+
 /** Over-the-shoulder third-person camera that pulls in when a wall is in the way. */
 export class FollowCamera {
   yaw = 0; // 0 = camera south of the player, looking north
@@ -13,7 +16,8 @@ export class FollowCamera {
   under: { top: number; floor: (x: number, z: number) => number } | null = null;
   /** through his own eyes: the camera turns with the vehicle instead of swinging round behind it */
   first = false;
-  private was: number | null = null;
+  /** in a vehicle, through his own eyes: how far his head is turned (left is more than 0) */
+  turned = 0;
   private cur = 4.6;
   private side = 0.35;
   /** squeezed in so tight against a wall that it would look through his head */
@@ -36,14 +40,19 @@ export class FollowCamera {
    * back behind the vehicle a moment after you stop moving the mouse.
    */
   update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean; /** a motorbike or the like: how far over it leans */ lean?: number; /** where the eyes rest, looking ahead */ down?: number }) {
-    const look = input.lookAxis();
-    this.yaw -= input.mouseDX * this.sensitivity + look.yaw * 2.2 * dt;
-    this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
+    const look = input.lookAxis(), seated = this.first && !!vehicle;
+    // in a seat he looks ahead, or out of the side while that key is held; the mouse does nothing
+    if (!seated) this.turned = 0;
+    if (!seated) this.yaw -= input.mouseDX * this.sensitivity + look.yaw * 2.2 * dt;
+    if (!seated) this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
     this.pitch = THREE.MathUtils.clamp(this.pitch, this.first ? -1.2 : -0.5, 1.25);
-    // just got in: look ahead
-    if (this.first && vehicle && this.was === null) { this.yaw = vehicle.heading + Math.PI; this.pitch = vehicle.down ?? 0.06; }
-    if (this.first && vehicle && this.was !== null) this.yaw += Math.atan2(Math.sin(vehicle.heading - this.was), Math.cos(vehicle.heading - this.was));
-    this.was = this.first && vehicle ? vehicle.heading : null;
+    if (seated) {
+      const want = ((input.isDown('BracketRight') ? 1 : 0) - (input.isDown('BracketLeft') ? 1 : 0)) * SIDE;
+      this.turned += (want - this.turned) * (1 - Math.exp(-14 * dt));
+      if (Math.abs(want - this.turned) < 0.004) this.turned = want;
+      this.yaw = vehicle!.heading + Math.PI + this.turned;
+      this.pitch = want ? 0.06 : vehicle!.down ?? 0.06;
+    }
     this.sinceMouse = input.mouseDX || input.mouseDY || look.yaw || look.pitch ? 0 : this.sinceMouse + dt;
     if (input.wheel) {
       if (vehicle) this.driveDist = THREE.MathUtils.clamp(this.driveDist + input.wheel * 0.8, 3, 18);
@@ -59,12 +68,12 @@ export class FollowCamera {
       dist = this.driveDist + (vehicle.size ?? 0) * 1.9;
       // close behind a two-wheeler, and turning with it at once
       if (vehicle.lean !== undefined) { dist *= 0.8; height = 1.5; }
-      if (this.sinceMouse > 1.2 && (Math.abs(vehicle.speed) > 1.5 || vehicle.still)) {
-        const behind = vehicle.heading + (vehicle.speed < 0 && !this.first ? 0 : Math.PI);
+      if (!seated && this.sinceMouse > 1.2 && (Math.abs(vehicle.speed) > 1.5 || vehicle.still)) {
+        const behind = vehicle.heading + (vehicle.speed < 0 ? 0 : Math.PI);
         let d = behind - this.yaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         this.yaw += d * (1 - Math.exp(-(vehicle.lean !== undefined ? 4.5 : 2.5) * dt));
-        this.pitch += ((this.first ? vehicle.down ?? 0.06 : 0.22 - (vehicle.climb ?? 0)) - this.pitch) * (1 - Math.exp(-1.5 * dt));
+        this.pitch += (0.22 - (vehicle.climb ?? 0) - this.pitch) * (1 - Math.exp(-1.5 * dt));
       }
     }
 

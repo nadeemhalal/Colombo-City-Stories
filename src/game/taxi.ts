@@ -128,6 +128,18 @@ export class Taxi {
     return [];
   }
 
+  /**
+   * Puts the passenger on the back bench, on the left. Call it once the tuk-tuk has moved and before people are drawn:
+   * a picture late, and at speed the passenger hangs in the air behind it.
+   */
+  seat(tuk: { x: number; z: number; heading: number } | null) {
+    const s = this.state;
+    if (s.kind !== 'ride' || !tuk) return;
+    const c = Math.cos(tuk.heading), sn = Math.sin(tuk.heading), lx = 0.22, lz = -0.7;
+    // bench top 0.92 + road 0.07; the canopy's underside is at about 1.87
+    this.peds.seatFare(s.ped, tuk.x + c * lx + sn * lz, 0.99, tuk.z - sn * lx + c * lz, tuk.heading, 1.85);
+  }
+
   update(dt: number, ctx: TaxiContext) {
     this.time += dt;
     const s = this.state;
@@ -162,12 +174,6 @@ export class Taxi {
       // widen the beam with distance so it stays a few pixels wide from across the city
       const far = Math.max(1, Math.hypot(s.x - ctx.px, s.z - ctx.pz) / 220);
       this.beam.scale.set(far, 1, far);
-      // sitting on the back bench, on the left
-      if (tuk) {
-        const c = Math.cos(tuk.heading), sn = Math.sin(tuk.heading), lx = 0.22, lz = -0.7;
-        // bench top 0.92 + road 0.07; the canopy's underside is at about 1.87
-        this.peds.seatFare(s.ped, tuk.x + c * lx + sn * lz, 0.99, tuk.z - sn * lx + c * lz, tuk.heading, 1.85);
-      }
       if (tuk && Math.hypot(s.x - tuk.x, s.z - tuk.z) < 14 && Math.abs(tuk.speed) < 1.5) { this.arrive(s); return; }
     }
     this.panel(ctx);

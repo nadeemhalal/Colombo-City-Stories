@@ -91,9 +91,71 @@ export class FirstPerson {
     this.glass.visible = glass;
     if (!glass) return;
     this.shape(c.aspect);
-    // one metre ahead of his eyes, turning with the vehicle and not with his head
-    this.glass.quaternion.copy(this.turn);
-    this.glass.position.set(0, 0, 1).applyQuaternion(this.turn).add(this.eye);
+    // one metre ahead of his eyes: the windscreen, or the side window when he looks out of that
+    this.glass.quaternion.copy(c.quaternion);
+    this.glass.position.set(0, 0, -1).applyQuaternion(c.quaternion).add(this.eye);
     this.glass.updateMatrixWorld();
+  }
+}
+
+/** the share of the view behind that each mirror shows, from its outer to its inner edge (1: far left, 0: far right) */
+export const MIRROR = { left: [1, 0.44], right: [0, 0.56] } as const;
+
+/**
+ * Two mirrors in front of his eyes. What is behind is drawn once, small, every other picture, and both show their
+ * part of it, turned round as a mirror does. Costs nothing while they are off.
+ */
+export class Mirrors {
+  on = false;
+  private group = new THREE.Group();
+  private both: THREE.Group[] = [];
+  private back = new THREE.PerspectiveCamera(30, 2.6, 0.3, 700);
+  private target: THREE.WebGLRenderTarget | null = null;
+  private turn = 0;
+  private shaped = 0;
+
+  constructor(scene: THREE.Scene, private small: boolean) {
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  private make(reversed: boolean) {
+    const w = this.small ? 384 : 560, h = Math.round(w / this.back.aspect);
+    this.target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture: reversed ? new THREE.DepthTexture(w, h, THREE.FloatType) : null });
+    const put = (g: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.MeshBasicMaterialParameters, order: number) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, transparent: true, fog: false, ...mat }));
+      m.renderOrder = order; m.frustumCulled = false; g.add(m);
+    };
+    for (const side of ['left', 'right'] as const) {
+      const g = new THREE.Group(), face = new THREE.ShapeGeometry(pane(0.5, 0.33, 0.1) as THREE.Shape, 8), p = face.attributes.position, uv = face.attributes.uv;
+      const [outer, inner] = MIRROR[side];
+      for (let i = 0; i < p.count; i++) {
+        const k = side === 'left' ? p.getX(i) + 0.5 : 0.5 - p.getX(i);
+        uv.setXY(i, outer + (inner - outer) * k, 0.5 + p.getY(i) * 1.5);
+      }
+      put(g, new THREE.ShapeGeometry(pane(0.545, 0.375, 0.13) as THREE.Shape, 8), { color: 0x0b0c0e }, 9002);
+      put(g, face, { map: this.target.texture, color: 0xdfe4e6 }, 9003);
+      this.both.push(g); this.group.add(g);
+    }
+  }
+  /** at: the back end of what he drives. Call it just before the picture is drawn. */
+  draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, at: THREE.Vector3 | null, heading: number, hide: THREE.Object3D) {
+    this.group.visible = false;
+    if (!this.on || !at) { this.turn = 0; return; }
+    if (!this.target) this.make(renderer.capabilities.reversedDepthBuffer);
+    if (this.turn++ % 2 === 0) {
+      const b = this.back, seen = hide.visible, was = renderer.getRenderTarget(), shade = renderer.shadowMap.autoUpdate;
+      b.position.copy(at); b.rotation.set(-0.04, heading, 0, 'YXZ'); b.updateMatrixWorld();
+      hide.visible = false; renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(this.target); renderer.render(scene, b); renderer.setRenderTarget(was);
+      hide.visible = seen; renderer.shadowMap.autoUpdate = shade;
+    }
+    if (Math.abs(camera.aspect - this.shaped) > 0.005) {
+      this.shaped = camera.aspect;
+      const h = Math.tan((camera.fov * Math.PI) / 360), w = h * camera.aspect, tall = camera.aspect < 1;
+      const size = tall ? w * 0.72 : Math.min(w * 0.42, h * 0.72), x = w * (tall ? 0.5 : this.small ? 0.4 : 0.66), y = h * (tall ? 0.16 : this.small ? 0.02 : -0.08);
+      this.both.forEach((g, i) => { g.scale.setScalar(size); g.position.set(i ? x : -x, y, -1); });
+    }
+    this.group.position.copy(camera.position); this.group.quaternion.copy(camera.quaternion);
+    this.group.visible = true;
   }
 }
