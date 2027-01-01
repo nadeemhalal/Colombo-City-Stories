@@ -8,7 +8,7 @@ import { buildFarMask, buildWalkMask, isLand } from './world/landmask';
 import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
-import { BigWaves } from './world/bigWaves';
+import { BigWaves, OCEAN_WEST } from './world/bigWaves';
 import { SeaLife } from './world/seaLife';
 import { buildBuildings } from './world/buildings';
 import { cullByDistance, still } from './world/geom';
@@ -109,7 +109,7 @@ import { TrainJob } from './game/trainJob';
 import { RoadGraph } from './traffic/roadGraph';
 import { Traffic, HARD_HIT, STOREY, roofOf, trafficShare, type Agent, type Box, type Circle } from './traffic/traffic';
 import { getsIn, TukTuk, Vehicle, isElectric } from './player/vehicle';
-import { Boat, Fleet, prepareHarbour, SEA } from './player/boat';
+import { Boat, Fleet, prepareHarbour, SEA, SEA_ROOM } from './player/boat';
 import { Aircraft, flownLike, type AircraftKind } from './player/aircraft';
 import { setCabinLight } from './player/airliners';
 import { Tumble } from './player/tumble';
@@ -322,11 +322,12 @@ async function main() {
   let outfitBannerT = 0;
   const player = new PlayerController(collision, mask);
   player.water = (x, z) => SEA + water.level(x, z);
+  const overSea = (x: number, z: number) => (isLand(mask, x, z) ? -Infinity : player.water(x, z));
   const seaBed = new SeaBed(city.bounds, mask, water.shelf), under = new Underwater(scene, seaBed, mask, water.uniforms.uRipple.value);
   scene.add(under.group);
   player.bed = (x, z) => seaBed.depth(x, z);
   water.setDepth(seaBed);
-  const bigWaves = new BigWaves(water.uniforms.uRipple.value, water.uniforms, 1400), seaLife = new SeaLife();
+  const bigWaves = new BigWaves(water.uniforms.uRipple.value, water.uniforms), seaLife = new SeaLife();
   scene.add(bigWaves.mesh, seaLife.group);
   seaLife.onSplash = (far, hard) => { if (far < 420) sound.splash(5 * hard * (1 - far / 420)); };
   seaLife.onShark = () => wallet.toast('A shark is going round you! Swim back to the shore, or get onto a boat.', 6);
@@ -337,8 +338,19 @@ async function main() {
   const moves = new Moves();
   /** how hard he hits */
   const body = new Body(), might = () => body.might;
-  player.keepIn = (p) => keepOnMap(p, city.bounds);
+  // on foot the map ends where the roads do; on the open sea he may go as far as a boat can take him
+  const offMap = { x: 1e9, z: 1e9 };
+  player.keepIn = (p) => {
+    const { x, z } = p, B = city.bounds;
+    keepOnMap(p, B);
+    if (p.x === x && p.z === z) return;
+    const sea = !isLand(mask, x, z) && seaBed.depth(x, z) > 1.2;
+    if (sea) { p.x = offMap.x = Math.min(B.maxX - 4, Math.max(OCEAN_WEST, x)); p.z = offMap.z = Math.min(B.maxZ + SEA_ROOM, Math.max(B.minZ - SEA_ROOM, z)); }
+    // (the shore beyond the map is as far as he gets, he isn't put down somewhere else)
+    else if (Math.hypot(offMap.x - x, offMap.z - z) < 6) { p.x = offMap.x; p.z = offMap.z; }
+  };
   const follow = new FollowCamera(camera, collision);
+  follow.surface = overSea;
 
   /** Midan lives at his mother's: every game starts at her door */
   const spawnAt = () => {
@@ -550,6 +562,14 @@ async function main() {
     ], { x: p.x, z: p.z });
   };
 
+  /** he wants to fish and may not yet: say why, and offer the way there */
+  const askPermit = () => {
+    const p = player.pos, office = places.all.find((q) => q.kind === 'office');
+    menu.show('You need a fishing permit', 'The Department of Fisheries in Maligawatta gives you one with a rod and an icebox. No money? You can pay from your first catch.', [
+      ...(office ? [{ label: 'Show me the way', note: km(Math.hypot(office.x - p.x, office.z - p.z)), go: () => lead(office.x, office.z, office.name) }] : []),
+    ], { x: p.x, z: p.z });
+  };
+
   // ---------- conversations and the stories people tell ----------
   const talk = new Talk(), book = new StoryBook();
   let facing: { x: number; z: number } | null = null; // who the player is talking to
@@ -643,7 +663,7 @@ async function main() {
   let flying: Aircraft | null = null;
   let boardT = 0;
   const skies = { ...city.bounds, minZ: NORTH.minZ };
-  Boat.lift = water.lift; Boat.deep = (x, z) => seaBed.depth(x, z);
+  Boat.lift = water.heave; Boat.giant = water.giant; Boat.deep = (x, z) => seaBed.depth(x, z);
   const harbour = new Fleet(mask, collision);
   scene.add(harbour.group);
   bigmap.boats = harbour.mine;
@@ -982,24 +1002,27 @@ async function main() {
     rollOff(player.pos.x, player.pos.z, 0.6, hx * v, hz * v, sx / l, sz / l);
   };
   const takeOff = (a: Aircraft) => { tumble.active = false; blackout = 0; flying = a; player.vel.set(0, 0); follow.yaw = a.heading + Math.PI; };
-  const takeHelm = (b: Boat) => { b.castOff(mask, harbour.boats); sailing = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
+  const takeHelm = (b: Boat) => { b.castOff(mask, harbour.boats); sailing = harbour.last = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
   /** ashore if there is land beside the boat */
+  let boatTold = false;
   const leaveBoat = () => {
     if (!sailing) return;
-    const at = sailing.landing(mask, collision);
-    if (at) player.teleport(at[0], at[1], 0);
+    const at = sailing.landing(mask, collision), q = at && { x: at[0], z: at[1] };
+    if (q) keepOnMap(q, city.bounds);
+    if (at && q && Math.hypot(q.x - at[0], q.z - at[1]) < 1) player.teleport(at[0], at[1], 0);
     else {
       // over the side and into the water
       const b = sailing, w = b.spec.beam + 1.2, hx = Math.sin(b.heading), hz = Math.cos(b.heading);
       const s = isLand(mask, b.pos.x + hz * w, b.pos.z - hx * w) ? -1 : 1;
-      player.teleport(b.pos.x + hz * w * s, b.pos.z - hx * w * s, 0.6);
+      player.teleport(b.pos.x + hz * w * s, b.pos.z - hx * w * s, 0.6 + b.up);
       player.onGround = false;
+      if (!boatTold) { boatTold = true; wallet.toast('Your boat waits where you left it: the green dot on the small map.', 6); }
     }
     sailing.speed = 0;
     sailing = null;
   };
   /** straight off, back to the shore (respawn, fast travel) */
-  const abandonBoat = () => { if (sailing) { sailing.reset(); sailing = null; } };
+  const abandonBoat = () => { if (sailing) { sailing.reset(); sailing = harbour.last = null; } };
   const leaveAircraft = () => {
     if (!flying) return;
     const a = flying;
@@ -1659,13 +1682,13 @@ async function main() {
       }
       if (!nearTuk) nearCar = traffic.nearest(player.pos.x, player.pos.z, 1.6, player.pos.y);
     }
-    const nearBoat = free && !interiors.inside && player.pos.y < 1.5 && player.depth < 1 ? harbour.nearest(player.pos) : null;
+    const nearBoat = free && !interiors.inside && player.pos.y - water.giant(player.pos.x, player.pos.z) < 1.5 && player.depth < 1 ? harbour.nearest(player.pos) : null;
     // looked for only when it could be used
     const slow = !!sailing && Math.abs(sailing.speed) < 2.5 && !fishing.busy, canLand = slow && !!sailing!.landing(mask, collision);
     const nearPlace = free && !interiors.inside && player.pos.y < 1 && !menu.open ? places.near(player.pos.x, player.pos.z) : null;
     // water within a cast: from the shore the way you face, from a boat over the side
     let cast: Spot | null = null, castH = 0;
-    if (free && player.onGround && !player.swimming && !interiors.inside && player.pos.y < 1.5 && !onHolyGround(player.pos.x, player.pos.z)) {
+    if (free && player.onGround && !player.swimming && player.wading <= 0 && !interiors.inside && player.pos.y < 1.5 && !onHolyGround(player.pos.x, player.pos.z)) {
       cast = Fishing.spot(mask, player.pos.x, player.pos.z, castH = player.facing, -1, player.bed);
       // the float needs open water, not the floor of something built over it
       if (cast && collision.groundAt(cast.x, cast.z, 3, 0.5) > 0.05) cast = null;
@@ -1674,6 +1697,7 @@ async function main() {
       castH = sailing.heading + Math.PI / 2;
       if (!(cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH, sailing.spec.beam + 1, player.bed))) cast = Fishing.spot(mask, sailing.pos.x, sailing.pos.z, castH += Math.PI, sailing.spec.beam + 1, player.bed);
     }
+    const fishHere = fishing.lacks === 'permit' ? 'Fish here (you need a permit)' : fishing.lacks ? 'Fish here (your icebox is full)' : 'Fish here';
     const nearTrain = free && !interiors.inside && player.pos.y < 1 ? trains.nearDoor(player.pos.x, player.pos.z) : null;
     // somebody to talk to: the two with names come first, passers-by after everything else
     const chat = free && !menu.open && !player.swimming && player.onGround;
@@ -1713,6 +1737,7 @@ async function main() {
       else if (circuitRace.desk) circuitRace.open();
       else if (someone) talkTo(nearPed, nearGuest);
     }
+    else if (!paused && cast && input.wasPressed('KeyB') && fishing.lacks === 'permit') askPermit();
     else if (!paused && cast && input.wasPressed('KeyB')) { rodH = castH; rodT = 0; if (fishing.cast(cast)) player.vel.set(0, 0); }
     else if (!paused && driving && !talk.open && input.wasPressed('KeyB')) { if (menu.open) menu.close(); else if (circuitRace.prompt(driving)) circuitRace.open(); else garage.open(driving); }
     const raceText = driving && !menu.open ? circuitRace.prompt(driving) : '', garageText = raceText || (driving ? garage.prompt(driving) : '');
@@ -1722,7 +1747,7 @@ async function main() {
     const ridePrompt = rides.on || free ? rides.prompt() : '';
     const promptText = workout.task ? (workout.task === 'eat' ? '' : 'Stop') : cue ? cue.text : ridePrompt ? ridePrompt : star ? talkLabel : free && interiors.atLift ? 'Call the lift' : nearAir ? `Fly the ${nearAir.label}` : nearTrain ? (canDrive ? 'Ride or drive the train' : `Board the train (${rs(TICKET)})`) : nearPlace ? (nearPlace.kind === 'office' ? `${nearPlace.name}: permits` : `${nearPlace.name}: ${fishing.holding ? 'sell your fish' : 'fish counter'}`) : nearTuk ? `${nearTuk.shown ? 'Buy or steal' : nearTuk.manned || emergency.owns(nearTuk) ? 'Take' : getsIn(nearTuk.type)} the ${nearTuk.type.label}`
       : nearBoat ? `${player.swimming ? 'Climb aboard' : 'Board'} the ${nearBoat.label}` : canLand ? 'Go ashore' : slow ? 'Go for a swim' : nearBay ? `Take the ${VEHICLE_TYPES[nearBay.type].label}` : nearCar ? `Take the ${carLabel}` : free && circuitRace.desk ? 'Enter a race' : trainStopped ? 'Get off the train' : riding ? 'Jump off' : driving && !stepOut() ? 'Jump out' : talkLabel || '';
-    const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && '<b>B</b> Fish here', player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', free && player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
+    const hint = [promptText && !(driving || riding || rides.on) && `<b>Enter</b> ${promptText}`, free && !rides.called && !interiors.inside && player.pos.y < 1 && atStop && '<b>V</b> Wait for a bus here', cast && `<b>B</b> ${fishHere}`, player.swimming && free && !dived && player.bed(player.pos.x, player.pos.z) > 1.3 && '<b>C</b> Dive', free && player.canClimb && '<b>Space</b> Climb', garageText && !(raceText && circuitRace.quiet) && `<b>B</b> ${garageText}`].filter(Boolean).join(' &nbsp; ');
     if (hint && $('prompt').dataset.t !== hint) $('prompt').innerHTML = $('prompt').dataset.t = hint;
     $('prompt').classList.toggle('show', !!hint && !bigmap.open && !menu.open);
     // the buttons in the lift
@@ -1735,7 +1760,7 @@ async function main() {
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
     $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active && !$('help').classList.contains('show'));
     touch.update({
-      mode: flying ? flownLike(flying.kind) : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? 'Fish here' : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
+      mode: flying ? flownLike(flying.kind) : fishing.busy ? 'fish' : driving ? 'drive' : rides.on ? 'ride' : sailing ? 'boat' : riding ? (trainJob.train ? 'cab' : 'train') : player.swimming ? 'swim' : 'foot', prompt: menu.open ? '' : promptText || (cast && !sailing ? fishHere : ''), key: !promptText && cast && !sailing ? 'KeyB' : 'Enter',
       canLeave: flying ? flying.canLeave : sailing ? slow : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, race: !!raceText, taxi: driving?.type.name === 'tuktuk' || !!busy,
       tilt: PHONE && Tilt.supported && (driving || flying || sailing && !fishing.busy) ? settings.s.tilt && tilt.heard : null, first: ownEyes, seated: eyes.on && !free, mirrors: driving ? mirrors.on : null,
     }, started && !paused && !bigmap.open);
@@ -1829,7 +1854,7 @@ async function main() {
         inSteps(dt, input, (h) => { hit = Math.max(hit, b.sail(h, input, mask, harbour.boats, city.bounds)); });
         if (hit > 1.5) sound.bump(Math.min(16, hit * 1.2));
         if (input.wasPressed('KeyQ')) sound.horn(sailing.spec.horn);
-        player.pos.copy(sailing.pos);
+        player.pos.copy(sailing.pos); player.pos.y += sailing.up;
         player.facing = sailing.heading;
       } else if (blackout > 0) {
         // (he falls and lies there while the picture goes dark)
@@ -1859,7 +1884,7 @@ async function main() {
         const solid: Circle[] = (player.pos.y < 1.6 || onDeck) && !interiors.inside ? traffic.circles(level(others.concat(people)), player.pos.y) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
         for (const a of fleet) a.circles(solid, player.pos.y);
         flights.circles(solid, player.pos.x, player.pos.y, player.pos.z);
-        if (player.pos.y < 1.5) for (const b of harbour.boats) if (Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z) < b.spec.half + 12) b.circles(solid);
+        if (player.pos.y - water.giant(player.pos.x, player.pos.z) < 1.5) for (const b of harbour.boats) if (Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z) < b.spec.half + 12) b.circles(solid);
         const near = (b: Box) => (b.h ?? 0) > 0 && Math.hypot(b.x - player.pos.x, b.z - player.pos.z) < b.l + 2;
         player.roofs = interiors.inside ? [] : traffic.boxes(emergency.boxes()).filter(near);
         if (!interiors.inside) for (const v of parked) if (!v.fallen && Math.hypot(v.pos.x - player.pos.x, v.pos.z - player.pos.z) < v.type.len / 2 + 2 && roofOf(v.typeIndex)) player.roofs.push({ x: v.pos.x, z: v.pos.z, hx: Math.sin(v.heading), hz: Math.cos(v.heading), l: v.type.len / 2, w: v.type.width / 2, h: roofOf(v.typeIndex), y: v.pos.y, v: v.speed });
@@ -1916,9 +1941,9 @@ async function main() {
     const ridePose = riding?.train.pose[riding.car];
     const fly = flying as Aircraft | null, boat = sailing as Boat | null;
     const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround, down: 0 } : driving ? { heading: driving.heading, speed: driving.speed, lean: driving.h.leans ? driving.leaning : undefined, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
-      : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
+      : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size, climb: boat.uphill }
       : riding && ridePose ? { heading: ridePose.h - (trainJob.train || follow.first ? 0 : riding.side * 0.62), speed: riding.train.speed, size: trainJob.train ? 5 : 0, down: trainJob.train ? 0 : 0.06 } : undefined;
-    follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;
+    follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water, floor: (x, z) => under.floorY(x, z) } : null;
     follow.first = ownEyes && !player.swimming && !fishing.busy && !tumble.active && blackout <= 0 && !driving?.fallen;
     if (phone.app === 'camera' && input.wheel) { phone.wheel(input.wheel); input.wheel = 0; }
     if (!bigmap.open && (!paused || shot.k <= 0)) follow.update(dt, input, driving ? driving.pos : riding && trainJob.train ? cabV.set(ridePose!.x, 1.2, ridePose!.z) : riding ? doorV : player.pos, drivingState);
@@ -2144,7 +2169,7 @@ async function main() {
       const diving = player.swimming && free && player.depth > 0.35, c = camera.position;
       under.update(paused ? 0 : dt, t, c, player.water(c.x, c.z), diving, env, diving ? headV.set(player.pos.x + Math.sin(player.facing) * 0.5, player.pos.y + 0.1, player.pos.z + Math.cos(player.facing) * 0.5) : null, !!warm);
       water.mesh.visible = !under.active;
-      bigWaves.update(t, c, under.active);
+      bigWaves.update(c, under.active);
       seaLife.light(env.night);
       seaLife.update(paused ? 0 : dt, { cam: c, deep: openSea, level: (x, z) => SEA + water.level(x, z), me: player.swimming && free ? { x: player.pos.x, y: player.pos.y, z: player.pos.z, depth: player.depth } : null, warm: !!warm });
       if (under.active) post.submerge(waterKind(c.x, c.z) === 'lake' || waterKind(c.x, c.z) === 'river');
@@ -2315,8 +2340,10 @@ async function main() {
     minimap.route = bigmap.route = busJob.route?.path ?? (taxi.to ? fareWay.path : goalWay ?? (coach.far ? fareWay.path : null));
     bigmap.goal = busJob.active ? busJob.beacon : taxi.to ?? goal;
     if (bigmap.open) bigmap.follow(...whereabouts());
+    // the boat he left: always shown to a swimmer, and from the shore when it isn't far
+    const moored = !boat && harbour.last && (player.swimming || Math.hypot(harbour.last.pos.x - player.pos.x, harbour.last.pos.z - player.pos.z) < 600) ? harbour.last : null;
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal && goal.label !== MARKER ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];
-    minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers().concat(coach.marker);
+    minimap.markers = boat ? harbour.mine.filter((b) => b !== boat).map((b) => ({ x: b.pos.x, z: b.pos.z, color: '#04ecce' })) : taxi.markers().concat(coach.marker, moored ? [{ x: moored.pos.x, z: moored.pos.z, color: '#04ecce' }] : []);
     if (rides.called) next.push({ x: rides.called.x, z: rides.called.z, color: '#ffc928' });
     // whoever is on the way with a siren
     for (const u of emergency.marks()) if (Math.hypot(u.x - player.pos.x, u.z - player.pos.z) < 400) next.push({ x: u.x, z: u.z, color: u.kind === 'police' ? '#3b6cff' : '#1fb866' });

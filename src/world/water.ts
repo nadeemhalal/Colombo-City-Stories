@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CityData } from '../types';
 import { buildLandMask, paintLines, waterBlocks, type LandMask } from './landmask';
 import { buildSlope, INLAND, REACH, SHORE_GLSL, shoreDepth, shoreUniforms, SLOPE, WATER_Y, waterKind } from './shore';
+import { GIANT_GLSL, giantAt } from './bigWaves';
 import { surfaceMaterial } from './ground';
 import { addLampLight } from './lamplight';
 
@@ -240,6 +241,7 @@ const SURF = /* glsl */ `
   uniform sampler2D uDepth;
   uniform vec4 uDepthBox;
   float depthAt(vec2 p) { float d = textureLod(uDepth, (p - uDepthBox.xy) / uDepthBox.zw, 0.0).r; return d * d * ${DEEPEST}.0; }
+  ${GIANT_GLSL}
   float ocean(vec2 p, float deep) {
     return smoothstep(8.0, 60.0, deep) * (0.55 * sin(p.x * 0.068 + p.y * 0.021 + uTime * 0.72) + 0.38 * sin(p.x * 0.047 - p.y * 0.06 + uTime * 0.61));
   }
@@ -277,7 +279,7 @@ export function buildWater(city: CityData, mask: LandMask) {
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
-      varying vec3 vWorld;
+      varying vec3 vWorld, vGiant;
       ${SURF}
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -287,6 +289,15 @@ export function buildWater(city: CityData, mask: LandMask) {
         float under = 1.0 - smoothstep(0.02, 0.3, s.z);
         wp.y += wash(wp.xz, s) * under;
         if (near > 0.0) wp.y += near * (swell(wp.xz, s) * calm(wp.xz) * under + ocean(wp.xz, depthAt(wp.xz)));
+        // the giant waves: here round the camera, further off they have a mesh of their own (bigWaves.ts)
+        vGiant = vec3(0.0);
+        float lifted = 1.0 - smoothstep(350.0, 700.0, max(abs(position.x), abs(position.z)));
+        if (lifted > 0.0 && wp.x < -4000.0) {
+          vec2 h = giant(wp.xz);
+          vGiant = vec3(giant(wp.xz + vec2(3.0, 0.0)).x - giant(wp.xz - vec2(3.0, 0.0)).x, giant(wp.xz + vec2(0.0, 3.0)).x - giant(wp.xz - vec2(0.0, 3.0)).x, 0.0) / 6.0;
+          vGiant.z = h.y * smoothstep(20.0, 120.0, h.x);
+          wp.y += h.x * lifted;
+        }
         vWorld = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
         #include <logdepthbuf_vertex>
@@ -298,7 +309,7 @@ export function buildWater(city: CityData, mask: LandMask) {
       uniform float uFogDensity;
       uniform float uSlope;
       uniform vec2 uMid;
-      varying vec3 vWorld;
+      varying vec3 vWorld, vGiant;
       ${SURF}
       vec2 wave(vec2 p, vec2 d, float k, float a, float s) {
         float ph = dot(p, d) * k + uTime * s;
@@ -330,7 +341,8 @@ export function buildWater(city: CityData, mask: LandMask) {
         float chop = (0.45 + 0.9 * patchy) * mix(0.55, 1.0, ex);
         g += ((r1.rg - 0.5) * 0.3 + (r2.gr - 0.5) * 0.34 + (r3.rg - 0.5) * 0.3) * chop;
 
-        float foam = 0.0, front = 0.0;
+        g += vGiant.xy;
+        float foam = smoothstep(0.35, 1.0, vGiant.z * 0.8 + (r2.a - 0.5) * 1.1 + (r3.a - 0.5) * 0.7) * 0.75, front = 0.0;
         if (ex > 0.02 && sd < 108.0) {
           // slope of the incoming swells
           float h = swell(p, s), e = 0.9;
@@ -409,10 +421,13 @@ export function buildWater(city: CityData, mask: LandMask) {
   let bed: (x: number, z: number) => number = () => 0;
   const setDepth = (sea: { tex: THREE.Texture; box: THREE.Vector4; depth(x: number, z: number): number }) => { uniforms.uDepth.value = sea.tex; uniforms.uDepthBox.value.copy(sea.box); bed = (x, z) => sea.depth(x, z); };
   /** how far the heave of the open sea lifts the water here, for things afloat */
-  const lift = (x: number, z: number) => {
+  const heave = (x: number, z: number) => {
     const k = THREE.MathUtils.smoothstep(bed(x, z), 8, 60), t = uniforms.uTime.value;
     return k && k * (0.55 * Math.sin(x * 0.068 + z * 0.021 + t * 0.72) + 0.38 * Math.sin(x * 0.047 - z * 0.06 + t * 0.61));
   };
+  const giant = (x: number, z: number) => giantAt(x, z, uniforms.uTime.value);
+  /** the same, and the giant waves far out */
+  const lift = (x: number, z: number) => heave(x, z) + giant(x, z);
   /** the lie of the land just here: metres out, how open, how steep; null past the edges of the map */
   const lie = (x: number, z: number) => {
     const X = (x - shore.box.x) / RES - 0.5, Z = (z - shore.box.y) / RES - 0.5, c = Math.floor(X), r = Math.floor(Z), a = X - c, b = Z - r;
@@ -463,5 +478,5 @@ export function buildWater(city: CityData, mask: LandMask) {
   };
   /** the beach above the water, where nothing grows */
   const sandy = (x: number, z: number) => { const n = lie(x, z); return !!n && n.sd > -8 && n.open > 0.2 && n.steep < 0.4; };
-  return { mesh, slope, sandy, uniforms, lift, level, follow, shelf, setDepth };
+  return { mesh, slope, sandy, uniforms, heave, giant, lift, level, follow, shelf, setDepth };
 }

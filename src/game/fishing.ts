@@ -19,6 +19,8 @@ const FISH: Species[] = [
   { name: 'Thilapiya', en: 'tilapia', kg: [0.4, 1.6], price: 280, pull: 0.2, odds: { lake: 80 }, color: 0x8a8f7c },
   { name: 'Lula', en: 'snakehead', kg: [0.6, 2.4], price: 480, pull: 0.4, odds: { lake: 20 }, color: 0x5d5a40 },
 ];
+/** three feet of water, or there are no fish in it */
+const DEEP_ENOUGH = 0.92;
 const FEE = 500, BOX = 10, PERMIT = 'seeColombo.fishPermit', OWED = 'seeColombo.fishOwed', CATCH = 'seeColombo.catch';
 
 export interface Spot { x: number; z: number; water: 'shore' | 'sea' | 'lake' }
@@ -72,6 +74,8 @@ export class Fishing {
   get pose(): number | null { return this.busy ? (this.s.k === 'reel' ? 0.75 + this.s.pull * 0.35 : this.s.k === 'cast' ? 1.3 - this.s.t : 0.62) : null; }
   private get kilos() { return this.box.reduce((a, q) => a + q.kg, 0); }
   get holding() { return this.box.length; }
+  /** what is still in the way of fishing, for the prompt: nothing when he can cast at once */
+  get lacks() { return !this.permit ? 'permit' as const : this.kilos >= BOX ? 'room' as const : null; }
 
   /** water in reach of a cast from (x, z), facing h; afloat: how far the hull sticks out, for casting from a boat */
   static spot(mask: LandMask, x: number, z: number, h: number, afloat = -1, deep: (x: number, z: number) => number = () => 9): Spot | null {
@@ -82,6 +86,8 @@ export class Fishing {
     if (dry(x + sx * d, z + sz * d) || dry(x + sx * (d + 3), z + sz * (d + 3)) || dry(x + sx * (d + 6), z + sz * (d + 6))) return null;
     const X = x + sx * (d + 6), Z = z + sz * (d + 6);
     const lake = X > 480 && Z > 200 && Z < 2200 || X > 1500 && Z > -400 && Z < 6000;
+    // no fish in the surf: off a beach it is too shallow as far as he can throw. From piers, quays, lake banks and boats it isn't
+    if (deep(X, Z) < DEEP_ENOUGH) return null;
     let open = afloat >= 0 && !lake;
     if (open) for (let k = 0; k < 12; k++) if (isLand(mask, X + Math.cos(k * 0.524) * 220, Z + Math.sin(k * 0.524) * 220)) { open = false; break; }
     return { x: X, z: Z, water: lake ? 'lake' : open ? 'sea' : 'shore' };
@@ -204,7 +210,7 @@ export class Fishing {
     const give = (owed: number) => {
       this.permit = true; store(PERMIT, 'yes');
       this.owed = owed; store(OWED, String(owed));
-      this.wallet.toast('Permit granted, with a rod and an icebox. Stand at the water’s edge, or stop a boat out at sea, and press B.', 8);
+      this.wallet.toast('Permit granted, with a rod and an icebox. Stand on a pier, a quay or the bank of a lake, or stop a boat out at sea, and press B.', 8);
     };
     const paid = this.wallet.money >= FEE;
     this.menu.show(p.name, 'New Secretariat, Maligawatta, Colombo 10. Apply for a fishing permit here.', [

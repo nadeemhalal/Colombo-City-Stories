@@ -14,6 +14,7 @@ const MANTLE = 1.8; // walls up to this height can be got over. Nobody climbs th
 const VEHICLE = 3.6; // onto the roof of a bus: a jump, and up
 const BANK = 4; // out of the water, up a quay
 const STILL = -0.4; // the level of the water without its waves
+const CHEST = 1.2; // no wave comes higher up him than this: it lifts him off his feet
 const WADE = 1.02; // water up to the waist is walked through
 
 /** getting up onto something: which way it is, how far along he is (0..1), how high it is from where he stood, and from
@@ -287,13 +288,13 @@ export class PlayerController {
       this.air = 1;
       this.velY = 0;
     }
-    this.wading = wet && this.pos.y < floor + 0.4 ? Math.max(0, this.bed(this.pos.x, this.pos.z)) : 0;
+    this.wading = wet && this.pos.y < Math.max(floor, this.water(this.pos.x, this.pos.z) - CHEST) + 0.4 ? Math.max(0, this.bed(this.pos.x, this.pos.z)) : 0;
 
     // vertical
     this.velY -= GRAVITY * dt;
     this.pos.y += this.velY * dt;
     const roof = this.roof(this.pos.x, this.pos.z, this.pos.y - this.velY * dt + 0.35, 0.12);
-    const ground = Math.max(wet ? (this.bed(this.pos.x, this.pos.z) > WADE ? -50 : floor) : this.collision.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, 0)), roof ? roof.h : -Infinity);
+    const ground = Math.max(wet ? (this.bed(this.pos.x, this.pos.z) > WADE ? -50 : this.wading > 0.2 ? Math.max(floor, this.water(this.pos.x, this.pos.z) - CHEST) : floor) : this.collision.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, 0)), roof ? roof.h : -Infinity);
     // keep to the floor walking down stairs or an escalator, or off a kerb instead of hopping
     const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3;
     if (this.pos.y <= ground || stick) {

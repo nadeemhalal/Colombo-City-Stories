@@ -74,20 +74,36 @@ function tread(t: number): Pose {
   const foot = (side: 1 | -1): Limb => { const b = a + (side > 0 ? 0 : PI); return { at: [side * (0.2 + 0.1 * cos(b)), -1.1 + 0.1 * sin(b), 0.02 + 0.16 * sin(b)], pole: [0.55 * side, 0.15, 1], toe: 0.7, out: 0.4 * side }; };
   return { hip: [0, -0.4 + 0.02 * sin(a), 0], turn: [0.16, 0, 0, 0], back: [0.04, 0, 0], head: [-0.02, 0, 0], handL: hand(1), handR: hand(-1), footL: foot(1), footR: foot(-1), rate: 4 };
 }
-/** under water: breaststroke. A pull, a frog kick, then a long glide */
-function breast(t: number, v: number): Pose {
-  const k = v < 0.1 ? 0.5 + 0.5 * (((t % 1) + 1) % 1) * 0.001 : ((t % 1) + 1) % 1;
-  const arm = (side: 1 | -1): Limb => {
-    const at = path(k, [[0, [-0.12, 0.05, 0.52]], [0.18, [0.3, -0.06, 0.36]], [0.32, [0.2, -0.26, 0.08]], [0.42, [-0.08, -0.2, 0.18]], [0.6, [-0.12, 0.05, 0.52]], [1, [-0.12, 0.05, 0.52]]]);
-    return { from: 'shoulder', at: [at[0] * side, at[1], at[2]], pole: [side, 0.25, -0.2], point: [k < 0.3 ? side * 0.6 : 0, -0.1, 1] };
+/** somewhere between two poses */
+function between(a: Pose, b: Pose, k: number): Pose {
+  const limb = (p: Limb, q: Limb): Limb => ({ from: p.from, at: mix3(p.at, q.at, k), pole: mix3(p.pole, q.pole, k), point: p.point && q.point ? mix3(p.point, q.point, k) : p.point, toe: mix(p.toe ?? 0, q.toe ?? 0, k), out: mix(p.out ?? 0, q.out ?? 0, k) });
+  return {
+    hip: mix3(a.hip, b.hip, k), turn: a.turn.map((v, i) => mix(v, b.turn[i], k)) as Pose['turn'], back: mix3(a.back, b.back, k), head: mix3(a.head, b.head, k),
+    handL: limb(a.handL, b.handL), handR: limb(a.handR, b.handR), footL: limb(a.footL, b.footL), footR: limb(a.footR, b.footR), rate: a.rate,
   };
-  const leg = (side: 1 | -1): Limb => {
-    const at = path(k, [[0, [0.07, -0.1, -1.15]], [0.25, [0.09, -0.12, -1.1]], [0.44, [0.17, -0.04, -0.66]], [0.55, [0.42, -0.08, -0.9]], [0.68, [0.09, -0.1, -1.15]], [1, [0.07, -0.1, -1.15]]]);
-    const whip = sm((k - 0.38) / 0.08) * (1 - sm((k - 0.58) / 0.1));
-    return { at: [at[0] * side, at[1], at[2]], pole: [mix(0.15, 1.1, whip) * side, -1, 0.35], toe: mix(2.8, 1.7, whip), out: 1.1 * whip * side };
-  };
-  return { hip: [0, -0.08, -0.3], turn: [1.52, 0, 0, 0], back: [-0.12 * sm(k / 0.3) * (1 - sm((k - 0.45) / 0.2)), 0, 0], head: [1.12, 0, 0], handL: arm(1), handR: arm(-1), footL: leg(1), footR: leg(-1), rate: 5 };
 }
+/** under water, going somewhere: stretched out flat, long kicks from the hip with the toes pointed, and now and then a
+ *  wide pull of both arms that ends along his sides before they go forward again */
+function dive(t: number): Pose {
+  const k = ((t % 1) + 1) % 1, a = t * PI * 2, wave = 0.05 * sin(a * 3);
+  const arm = (side: 1 | -1): Limb => {
+    // ahead, out to the sides, back to the hips, a glide, and up again close under the chest
+    const at = path(k, [[0, [-0.1, 0.06, 0.52]], [0.12, [-0.08, 0.05, 0.53]], [0.28, [0.38, 0.0, 0.3]], [0.42, [0.34, -0.06, -0.2]], [0.5, [0.1, -0.06, -0.48]], [0.7, [0.08, -0.05, -0.5]], [0.84, [0.0, -0.24, 0.05]], [1, [-0.1, 0.06, 0.52]]]);
+    const back = sm((k - 0.34) / 0.12) * (1 - sm((k - 0.74) / 0.1));
+    return { from: 'shoulder', at: [at[0] * side, at[1], at[2]], pole: [side, mix(0.1, 0.35, back), mix(-0.2, 0.1, back)], point: [k > 0.14 && k < 0.3 ? side * 0.7 : 0, -0.1, mix(1, -1, back)] };
+  };
+  const leg = (side: 1 | -1): Limb => { const s = sin(a * 3 + (side > 0 ? 0 : PI)); return { at: [0.09 * side, -0.07 + 0.15 * s, -1.12 + 0.03 * abs(s)], pole: [0.1 * side, -1, 0.15], toe: 2.75 + 0.25 * s, out: 0 }; };
+  return { hip: [0, -0.06 + wave * 0.3, -0.3], turn: [1.5 + wave * 0.5, 0, 0, 0.06 * sin(a)], back: [-0.08 - wave, 0, 0], head: [0.95, 0, 0], handL: arm(1), handR: arm(-1), footL: leg(1), footR: leg(-1), rate: 6 };
+}
+/** under water, staying where he is: hanging at a slant, the arms loose and sculling, a slow kick */
+function hover(t: number): Pose {
+  const a = t * PI * 2, lean = 0.5;
+  const hand = (side: 1 | -1): Limb => ({ from: 'shoulder', at: [side * (0.34 + 0.07 * sin(a)), -0.3 + 0.04 * cos(a), 0.16 + 0.07 * cos(a)], pole: [side * 0.7, -0.3, -1], point: [side * 0.45 * cos(a), -0.35, 1] });
+  const leg = (side: 1 | -1): Limb => { const s = sin(a + (side > 0 ? 0 : PI)); return { at: [0.11 * side, -0.24 - 0.8 * cos(lean) + 0.04 * abs(s), -0.06 - 0.8 * sin(lean) + 0.17 * s], pole: [0.2 * side, 0.1, 1], toe: 1.5, out: 0.1 * side }; };
+  return { hip: [0, -0.24 + 0.02 * sin(a), -0.06], turn: [lean, 0, 0, 0], back: [-0.05, 0, 0], head: [0.12, 0, 0], handL: hand(1), handR: hand(-1), footL: leg(1), footR: leg(-1), rate: 5 };
+}
+/** v: how hard he swims, 0 to 1 */
+const submerged = (t: number, v: number): Pose => { const k = sm((v - 0.05) / 0.3); return k <= 0 ? hover(t) : k >= 1 ? dive(t) : between(hover(t), dive(t), k); };
 
 /** up onto something: a dip (or a jump for the edge), both hands on it, a push until the arms are straight, one foot on
  *  top and then the other. lift, ahead: where its edge is from his feet; rise: how high it was from the ground */
@@ -207,7 +223,7 @@ export interface Doing {
 
 export class Moves {
   /** for looking at one by itself */
-  static poses = { crawl, tread, breast, vault, crouch, strike, dance };
+  static poses = { crawl, tread, submerged, vault, crouch, strike, dance };
   /** which dance, or -1 */
   style = -1;
   private beat = 0;
@@ -261,7 +277,7 @@ export class Moves {
   private pick(dt: number, d: Doing): Pose | null {
     if (d.swim !== null) {
       this.style = -1;
-      if (d.under) { this.name = 'under'; this.stroke += dt * (0.35 + 0.4 * d.swim); return breast(this.stroke, d.swim); }
+      if (d.under) { this.name = 'under'; this.stroke += dt * (0.3 + 0.22 * d.swim); return submerged(this.stroke, d.swim); }
       if (d.swim > 0.12) { this.name = 'crawl'; this.stroke += dt * (0.42 + 0.42 * d.swim); return crawl(this.stroke, d.swim); }
       this.name = 'tread';
       this.stroke += dt * 0.55;

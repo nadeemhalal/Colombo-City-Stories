@@ -14,6 +14,9 @@ const CELL = 20, EDGE = 600;
 export { waterKind };
 
 /** how deep the water is, everywhere */
+/** the floor of the sea so many metres from the shore: a shelf, and then a long slope down to the deep, with no cliff anywhere */
+export const seaDepth = (far: number) => Math.min(45, 1.4 + far * 0.026) + 400 * THREE.MathUtils.smoothstep(far, 900, 7200);
+
 export class SeaBed {
   private d: Float32Array;
   private w: number;
@@ -35,8 +38,11 @@ export class SeaBed {
     for (let i = 0; i < N; i++) {
       if (!d[i]) continue;
       const far = Math.min(d[i], 4000), k = waterKind(this.x0 + ((i % w) + 0.5) * CELL, this.z0 + (Math.floor(i / w) + 0.5) * CELL);
-      d[i] = k === 'river' ? Math.min(5, 1.2 + far * 0.05) : k === 'lake' ? Math.min(2.8, 1.2 + far * 0.03) : k === 'harbour' ? Math.min(15, 4 + far * 0.07) : Math.min(45, 1.4 + far * 0.026) + 400 * THREE.MathUtils.smoothstep(far, 1100, 2900); // the edge of the shelf, and then the deep
+      d[i] = k === 'river' ? Math.min(5, 1.2 + far * 0.05) : k === 'lake' ? Math.min(2.8, 1.2 + far * 0.03) : k === 'harbour' ? Math.min(15, 4 + far * 0.07) : seaDepth(far);
     }
+    // (the outermost cells were left out of the count)
+    for (let r = 0; r < h; r++) { d[r * w] = d[r * w + 1]; d[r * w + w - 1] = d[r * w + w - 2]; }
+    for (let c = 0; c < w; c++) { d[c] = d[w + c]; d[(h - 1) * w + c] = d[(h - 2) * w + c]; }
     for (let pass = 0; pass < 2; pass++) {
       const o = d.slice();
       for (let r = 1; r < h - 1; r++) for (let c = 1; c < w - 1; c++) { const i = r * w + c; if (d[i]) o[i] = (d[i] * 4 + d[i - 1] + d[i + 1] + d[i - w] + d[i + w]) / 8; }
@@ -52,7 +58,10 @@ export class SeaBed {
   depth(x: number, z: number): number {
     const u = (x - this.x0) / CELL - 0.5, v = (z - this.z0) / CELL - 0.5, c = Math.max(0, Math.min(this.w - 2, Math.floor(u))), r = Math.max(0, Math.min(this.h - 2, Math.floor(v)));
     const a = Math.max(0, Math.min(1, u - c)), b = Math.max(0, Math.min(1, v - r)), i = r * this.w + c, d = this.d;
-    const y = (d[i] * (1 - a) + d[i + 1] * a) * (1 - b) + (d[i + this.w] * (1 - a) + d[i + this.w + 1] * a) * b;
+    let y = (d[i] * (1 - a) + d[i + 1] * a) * (1 - b) + (d[i + this.w] * (1 - a) + d[i + this.w + 1] * a) * b;
+    // past the edge it goes on down from there
+    const past = Math.hypot(Math.max(0, -u, u - this.w + 1), Math.max(0, -v, v - this.h + 1)) * CELL;
+    if (past && y > 6) { let lo = 0, hi = 9000; for (let n = 0; n < 24; n++) { const m = (lo + hi) / 2; if (seaDepth(m) < y) lo = m; else hi = m; } y = seaDepth(lo + past); }
     const s = this.shelf(x, z);
     if (s && s.k >= 1) return s.d;
     // dunes, flattening out towards the shore

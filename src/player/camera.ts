@@ -13,7 +13,7 @@ export class FollowCamera {
   /** separate zoom while driving */
   driveDist = 6.5;
   /** set while diving: how high the water stands, and the floor under it */
-  under: { top: number; floor: (x: number, z: number) => number } | null = null;
+  under: { top: (x: number, z: number) => number; floor: (x: number, z: number) => number } | null = null;
   /** through his own eyes: the camera turns with the vehicle instead of swinging round behind it */
   first = false;
   /** in a vehicle, through his own eyes: how far his head is turned (left is more than 0) */
@@ -29,10 +29,15 @@ export class FollowCamera {
 
   constructor(public camera: THREE.PerspectiveCamera, private collision: Collision) {}
 
+  /** how high the water stands at a place, -Infinity on land (set by main). The camera never goes into it unless he dives */
+  surface: (x: number, z: number) => number = () => -Infinity;
+  /** the height he is looked at while in the water, following the waves softly */
+  private afloat: number | null = null;
+
   /** room for the camera itself at this point: r to every side, so that no corner of the picture reaches into a wall or a ceiling */
   private free(x: number, y: number, z: number, r: number) {
     const c = this.collision;
-    return !(y < 0.25 || c.pointBlocked(x, y, z) || c.pointBlocked(x + r, y, z) || c.pointBlocked(x - r, y, z) || c.pointBlocked(x, y, z + r) || c.pointBlocked(x, y, z - r) || c.pointBlocked(x, y + r, z) || c.pointBlocked(x, y - r, z));
+    return !((y < 0.25 && this.surface(x, z) === -Infinity) || c.pointBlocked(x, y, z) || c.pointBlocked(x + r, y, z) || c.pointBlocked(x - r, y, z) || c.pointBlocked(x, y, z + r) || c.pointBlocked(x, y, z - r) || c.pointBlocked(x, y + r, z) || c.pointBlocked(x, y - r, z));
   }
 
   /**
@@ -79,7 +84,14 @@ export class FollowCamera {
 
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     // on foot: how much room there is around his head, and how far out over the shoulder it goes
-    const hx = playerPos.x, hy = playerPos.y + height, hz = playerPos.z;
+    const hx = playerPos.x, hz = playerPos.z, sea = this.under || vehicle ? -Infinity : this.surface(hx, hz);
+    let hy = playerPos.y + height;
+    // in the water he is looked at from above it, whether he stands or swims, and it isn't thrown about by every wave
+    if (sea > -Infinity && playerPos.y < sea + 0.4) {
+      const want = Math.max(hy, sea + 1.15);
+      this.afloat = this.afloat === null || Math.abs(this.afloat - want) > 6 ? want : this.afloat + (want - this.afloat) * (1 - Math.exp(-5 * dt));
+      hy = this.afloat = Math.max(this.afloat, sea + 0.75);
+    } else this.afloat = null;
     const room = vehicle || this.under ? 0 : [0.2, 0.12, 0.05].find((r) => this.free(hx, hy, hz, r)) ?? 0;
     if (room) {
       let out = 0;
@@ -87,7 +99,7 @@ export class FollowCamera {
       this.side = out < this.side ? out : this.side + (out - this.side) * (1 - Math.exp(-6 * dt));
       shoulder = this.side;
     }
-    const tgt = this.target.set(playerPos.x + rx * shoulder, playerPos.y + height, playerPos.z + rz * shoulder);
+    const tgt = this.target.set(playerPos.x + rx * shoulder, hy, playerPos.z + rz * shoulder);
     const dx = Math.sin(this.yaw) * Math.cos(this.pitch);
     const dy = Math.sin(this.pitch);
     const dz = Math.cos(this.yaw) * Math.cos(this.pitch);
@@ -98,12 +110,14 @@ export class FollowCamera {
       for (let d = 0.1; d <= dist; d += 0.1) if (!this.free(tgt.x + dx * d, tgt.y + dy * d, tgt.z + dz * d, room)) { allowed = Math.max(0.02, d - 0.1); break; }
     } else for (let d = 0.3; d <= dist; d += 0.25) {
       const x = tgt.x + dx * d, y = tgt.y + dy * d, z = tgt.z + dz * d;
-      if ((this.under ? y > this.under.top - 0.2 || y < this.under.floor(x, z) + 0.3 : y < 0.25) || this.collision.pointBlocked(x, y, z)) { allowed = Math.max(0.6, d - 0.35); break; }
+      if ((this.under ? y > this.under.top(x, z) - 0.2 || y < this.under.floor(x, z) + 0.3 : y < 0.25 && this.surface(x, z) === -Infinity) || this.collision.pointBlocked(x, y, z)) { allowed = Math.max(0.6, d - 0.35); break; }
     }
     // pull in instantly, ease back out
     this.cur = allowed < this.cur ? allowed : this.cur + (allowed - this.cur) * (1 - Math.exp(-4 * dt));
 
-    this.camera.position.set(tgt.x + dx * this.cur, this.under ? Math.min(this.under.top - 0.15, tgt.y + dy * this.cur) : Math.max(tgt.y + dy * this.cur, 0.3), tgt.z + dz * this.cur);
+    this.camera.position.set(tgt.x + dx * this.cur, 0, tgt.z + dz * this.cur);
+    const at = this.camera.position, over = this.surface(at.x, at.z), y0 = tgt.y + dy * this.cur;
+    at.y = this.under ? Math.min(this.under.top(at.x, at.z) - 0.15, y0) : Math.max(y0, over === -Infinity ? 0.3 : over + 0.4);
     // (looking along the line rather than at the point, which may be right in front of the lens)
     if (!room) this.camera.lookAt(tgt);
     else this.camera.lookAt(this.camera.position.x - dx, this.camera.position.y - dy, this.camera.position.z - dz);

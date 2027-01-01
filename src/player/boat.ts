@@ -3,6 +3,7 @@ import type { Input } from './input';
 import type { CityData } from '../types';
 import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
+import { OCEAN_WEST } from '../world/bigWaves';
 import type { Airframe } from './aircraftModels';
 import { cargoShip, fishingBoat, motorYacht, sailBoat, speedBoat } from './boatModels';
 
@@ -19,6 +20,8 @@ const SPEC: Record<BoatKind, Spec> = {
   ship: { label: 'cargo ship', make: cargoShip, half: 55, beam: 9, max: 12, back: 3, accel: 0.55, turn: 0.075, lean: 0.015, plane: 0, bob: 0.08, helm: [8.2, 16.95, -40.6], horn: 'ship', tone: 0.35 },
 };
 export const SEA = -0.4;
+/** how far past the map to the north and south there is still sea to sail */
+export const SEA_ROOM = 3500;
 
 /** patches of foam with holes in them, tiling both ways */
 function foamTexture() {
@@ -80,7 +83,7 @@ class Wake {
       const p = all[Math.min(i, all.length - 1)], w = p ? this.beam * (0.75 + p.t * 0.28) : 0, a = p && i < all.length - 1 ? p.k * Math.max(0, 1 - p.t / life) ** 1.6 : 0;
       for (let j = 0; j < 4; j++) {
         const u = [-1, -0.62, 0.62, 1][j] * w, o = (i * 4 + j) * 3, c = (i * 4 + j) * 4;
-        this.pos[o] = p ? p.x + Math.cos(p.h) * u : 0; this.pos[o + 1] = SEA + 0.05; this.pos[o + 2] = p ? p.z - Math.sin(p.h) * u : 0;
+        this.pos[o] = p ? p.x + Math.cos(p.h) * u : 0; this.pos[o + 2] = p ? p.z - Math.sin(p.h) * u : 0; this.pos[o + 1] = SEA + 0.05 + (a ? Boat.giant(this.pos[o], this.pos[o + 2]) : 0);
         const inner = j === 1 || j === 2, m = (i * 4 + j) * 2;
         this.uv[m] = u / 7; this.uv[m + 1] = p ? p.s / 9 : 0;
         this.col[c] = this.col[c + 1] = this.col[c + 2] = 0.12 + 0.78 * light; this.col[c + 3] = inner ? Math.min(1, a * 1.25) : 0;
@@ -94,6 +97,8 @@ class Wake {
 export class Boat {
   /** how far the water stands above SEA at a place */
   static lift: (x: number, z: number) => number = () => 0;
+  /** how high a giant wave stands at a place, over and above that */
+  static giant: (x: number, z: number) => number = () => 0;
   /** how deep the water is at a place */
   static deep: (x: number, z: number) => number = () => 9;
   /** somewhere to stand: dry land, or water no higher than the knees */
@@ -114,6 +119,9 @@ export class Boat {
   private trim = 0;
   private t = Math.random() * 100;
   private rise = 0;
+  /** how high a giant wave has lifted it, and how steeply it points uphill (radians) */
+  up = 0;
+  uphill = 0;
 
   constructor(readonly kind: BoatKind, x: number, z: number, heading: number, main: number, second: number) {
     this.spec = SPEC[kind];
@@ -135,7 +143,7 @@ export class Boat {
   }
   /** from a point on land to the side of the hull */
   distanceTo(p: THREE.Vector3) {
-    if (p.y > 1.5) return Infinity;
+    if (p.y - this.up > 1.5) return Infinity;
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading), dx = p.x - this.pos.x, dz = p.z - this.pos.z;
     const al = THREE.MathUtils.clamp(dx * hx + dz * hz, -this.spec.half * 0.9, this.spec.half * 0.9);
     return Math.max(0, Math.hypot(dx - hx * al, dz - hz * al) - this.spec.beam);
@@ -195,15 +203,18 @@ export class Boat {
   /** one step at the helm; returns how hard it hit something */
   sail(dt: number, input: Input, mask: LandMask, others: Boat[], limit: { minX: number; maxX: number; minZ: number; maxZ: number }): number {
     const S = this.spec, { f, r } = input.axis(), brake = input.isDown('Space');
-    const want = brake ? 0 : f > 0 ? S.max : f < 0 ? -S.back : 0;
-    const rate = brake || Math.sign(want) !== Math.sign(this.speed) && this.speed ? S.accel * 1.1 : want ? S.accel * Math.max(0.12, 1 - Math.abs(this.speed) / S.max) : S.accel * (0.08 + Math.abs(this.speed) / S.max * 0.4);
+    // flat out on the open sea, where there is nothing to hit
+    const top = S.max * (1 + 0.5 * THREE.MathUtils.smoothstep(Boat.deep(this.pos.x, this.pos.z), 40, 110));
+    const want = brake ? 0 : f > 0 ? top : f < 0 ? -S.back : 0;
+    const rate = brake || Math.sign(want) !== Math.sign(this.speed) && this.speed ? S.accel * 1.1 : want ? S.accel * Math.max(0.12, 1 - Math.abs(this.speed) / top) : S.accel * (0.08 + Math.abs(this.speed) / S.max * 0.4);
     this.speed += THREE.MathUtils.clamp(want - this.speed, -rate * dt * (f < 0 ? 1.5 : 1), rate * dt * 1.4);
     // the rudder needs water moving past it
     const grip = Math.min(1, Math.abs(this.speed) / (S.max * 0.3));
     this.yaw += (-r * S.turn * grip * Math.sign(this.speed || 1) - this.yaw) * (1 - Math.exp(-dt * (S.turn > 0.2 ? 2.4 : 0.7)));
     let h = this.heading + this.yaw * dt, hit = 0;
-    let x = this.pos.x + Math.sin(h) * this.speed * dt, z = this.pos.z + Math.cos(h) * this.speed * dt;
-    const M = 3500, cx = THREE.MathUtils.clamp(x, limit.minX - M, limit.maxX), cz = THREE.MathUtils.clamp(z, limit.minZ - M, limit.maxZ + M);
+    const way = this.speed * Math.cos(this.uphill) * dt; // (up a slope it is further)
+    let x = this.pos.x + Math.sin(h) * way, z = this.pos.z + Math.cos(h) * way;
+    const M = SEA_ROOM, cx = THREE.MathUtils.clamp(x, OCEAN_WEST, limit.maxX), cz = THREE.MathUtils.clamp(z, limit.minZ - M, limit.maxZ + M);
     this.atEdge = cx !== x || cz !== z;
     if (this.atEdge) { x = cx; z = cz; this.speed *= Math.exp(-2 * dt); }
     if (this.aground(x, z, h, mask, others) && !this.aground(this.pos.x, this.pos.z, this.heading, mask, others)) {
@@ -251,10 +262,14 @@ export class Boat {
   sync(dt: number) {
     this.t += dt;
     const g = this.group, S = this.spec, t = this.t, b = S.bob;
-    const up = Boat.lift(this.pos.x, this.pos.z);
+    const { x, z } = this.pos, up = Boat.lift(x, z), hx = Math.sin(this.heading), hz = Math.cos(this.heading), e = Math.max(4, S.half);
+    this.up = Boat.giant(x, z);
+    // on the side of a giant wave the whole hull lies along the slope
+    const on = this.up > 0, side = on ? Math.atan((Boat.giant(x + hz * e, z - hx * e) - Boat.giant(x - hz * e, z + hx * e)) / (2 * e)) : 0;
+    this.uphill = on ? Math.atan((Boat.giant(x + hx * e, z + hz * e) - Boat.giant(x - hx * e, z - hz * e)) / (2 * e)) : 0;
     this.rise = dt ? this.rise + (up - this.rise) * Math.min(1, dt * (S.half > 20 ? 1 : 4)) : up;
-    g.position.set(this.pos.x, SEA + this.rise + b * (0.07 * Math.sin(t * 1.15) + 0.045 * Math.sin(t * 1.9 + 1)) + Math.max(0, -this.trim) * S.half * 0.35, this.pos.z);
-    g.rotation.set(this.trim + b * 0.022 * Math.sin(t * 1.35 + 0.6), this.heading, this.lean + b * 0.035 * Math.sin(t * 0.95));
+    g.position.set(this.pos.x, SEA + this.up + this.rise + b * (0.07 * Math.sin(t * 1.15) + 0.045 * Math.sin(t * 1.9 + 1)) + Math.max(0, -this.trim) * S.half * 0.35, this.pos.z);
+    g.rotation.set(this.trim - this.uphill + b * 0.022 * Math.sin(t * 1.35 + 0.6), this.heading, this.lean + side + b * 0.035 * Math.sin(t * 0.95));
     g.updateMatrixWorld();
   }
 }
@@ -271,6 +286,8 @@ export class Fleet {
   boats: Boat[] = [];
   /** boats you can take */
   mine: Boat[] = [];
+  /** the one he sailed last, which waits where he left it */
+  last: Boat | null = null;
 
   constructor(private mask: LandMask, private collision: Collision) {
     this.group.name = 'boats';
@@ -322,7 +339,7 @@ export class Fleet {
 
   update(dt: number, sailing: Boat | null, cam: THREE.Vector3, night: number, all = false) {
     for (const b of this.boats) {
-      const d = Math.hypot(b.pos.x - cam.x, b.pos.z - cam.z), seen = all || d < (b.kind === 'ship' ? 6500 : 2200);
+      const d = Math.hypot(b.pos.x - cam.x, b.pos.z - cam.z), seen = all || d < (b.kind === 'ship' ? 6500 : b === this.last ? 4500 : 2200);
       if (b !== sailing) b.idle(dt, this.mask, this.boats);
       b.group.visible = seen;
       if (seen) b.foam(dt, 1 - night * 0.85);
