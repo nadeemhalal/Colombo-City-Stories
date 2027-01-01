@@ -3,6 +3,7 @@ import { RoadGraph } from './roadGraph';
 import { VEHICLE_TYPES, loadRare, rareShape, trafficShape, vehicleMaterial, type VehicleType } from './models';
 import { deckHeight } from '../world/decks';
 import type { Collision } from '../world/collision';
+import { depth, partFrom, wayOut } from './outline';
 import type { Sight } from '../world/sight';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 
@@ -54,7 +55,6 @@ export interface Agent {
   /** height of the road under it, and how much it rises per metre */
   y: number; slope: number;
   stopT: number;
-  ghostT: number;
   honkT: number;
   /** crash: shoved off its lane, sliding and spinning until it stops, then it rejoins traffic */
   crashT: number; cvx: number; cvz: number; spin: number; tilt: number;
@@ -205,7 +205,7 @@ export class Traffic {
         c.setHex(t.colors[Math.floor(rand() * t.colors.length)]);
         mesh.setColorAt(i, c); c.toArray(this.paint[ti], i * 3);
         const a: Agent = { hire: null, siren: false, type: ti, inst: i, edge: -1, s: 0, lane: 0, speed: 0, factor: 0.85 + rand() * 0.3,
-          x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, ghostT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
+          x: 0, z: 0, heading: 0, y: 0, slope: 0, stopT: 0, crashT: 0, cvx: 0, cvz: 0, spin: 0, tilt: 0, honkT: 0, dwell: 0, served: -1,
           path: [], d: 0, tail: -1, ends: false, jct: [], rx: 0, rz: 0, shift: 0, shiftTo: 0, bias: t.twoWheel ? 0.35 + rand() * 0.45 : 0, thinkT: rand(),
           ox: 0, oz: 0, lean: 0, braking: 0, signal: 0, shaken: false, rush: 0, roll: 0, wheel: 0 };
         if (!t.rare) this.spawn(a, start, 20, SPAWN_MAX);
@@ -241,7 +241,7 @@ export class Traffic {
     const cum = [0], g = this.graph;
     for (const id of edges) cum.push(cum[cum.length - 1] + g.edges[id].len);
     a.hire = { edges, cum, i: 0, t: 0, stop, there: false, x: 0, z: 0 };
-    a.stopT = a.ghostT = 0;
+    a.stopT = 0;
     this.stopAt(a, stop);
   }
   /** the next place to stop, in metres along its way */
@@ -265,7 +265,27 @@ export class Traffic {
   }
   private crowded(a: Agent) {
     const l = VEHICLE_TYPES[a.type].len;
-    return this.agents.some((o) => o !== a && o.edge >= 0 && Math.hypot(o.x - a.x, o.z - a.z) < 2 + (l + VEHICLE_TYPES[o.type].len) / 2);
+    return this.onSolid(a, 2) || this.agents.some((o) => o !== a && o.edge >= 0 && Math.hypot(o.x - a.x, o.z - a.z) < 2 + (l + VEHICLE_TYPES[o.type].len) / 2);
+  }
+  /** vehicles that are not part of the traffic: his own, parked ones, whoever is after him (set by main, every picture) */
+  solids: Box[] = [];
+  private onSolid(a: Agent, room: number) { const l = VEHICLE_TYPES[a.type].len / 2; return this.solids.some((b) => Math.abs((b.y ?? 0) - a.y) < STOREY && Math.hypot(b.x - a.x, b.z - a.z) < room + l + b.l); }
+  private outline(a: Agent, out: Box = { x: 0, z: 0, hx: 0, hz: 1, l: 1, w: 1 }): Box {
+    const t = VEHICLE_TYPES[a.type];
+    out.x = a.x; out.z = a.z; out.hx = Math.sin(a.heading); out.hz = Math.cos(a.heading); out.l = t.len / 2; out.w = t.width / 2; out.y = a.y; out.v = a.speed;
+    return out;
+  }
+  /** the outlines of all the vehicles within reach of a place */
+  around(x: number, z: number, r: number, but: Agent | null = null): Box[] {
+    const out = this.solids.filter((b) => Math.abs(b.x - x) < r && Math.abs(b.z - z) < r);
+    for (const a of this.agents) if (a !== but && a.edge >= 0 && Math.abs(a.x - x) < r && Math.abs(a.z - z) < r) out.push(this.outline(a));
+    return out;
+  }
+  /** one that is in the way of a jam goes, as long as nobody sees it go. True if it did */
+  private evict(a: Agent): boolean {
+    if (a.hire || a === this.ridden || a.edge < 0 || this.sight?.sees(a.x, a.z, VEHICLE_TYPES[a.type].len / 2, FAR) || Math.hypot(a.x - this.last.x, a.z - this.last.z) < 12) return false;
+    this.release(a); a.edge = -1;
+    return true;
   }
   /** straight on to a place further along its way */
   jump(a: Agent, at: number) {
@@ -322,12 +342,12 @@ export class Traffic {
       // don't drop on top of another vehicle
       const d = Math.hypot(a.x - around.x, a.z - around.z);
       if (d > minD - 20 && d < maxD + 20 && !(hide && this.sight?.sees(a.x, a.z, t.len / 2, FAR))
+        && !this.onSolid(a, 3)
         && !this.agents.some((o) => o !== a && o.edge >= 0 && Math.hypot(o.x - a.x, o.z - a.z) < 4 + (t.len + VEHICLE_TYPES[o.type].len) / 2)) break;
       if (tries === 7) { this.release(a); a.edge = -1; return; }
     }
     a.speed = Math.min(t.maxSpeed, this.graph.edges[a.edge].speed) * 0.6;
     a.stopT = 0;
-    a.ghostT = 0;
   }
 
   /** a rider is knocked off: velocity they fly off with, where the hit came from, and how hard it was */
@@ -749,7 +769,7 @@ export class Traffic {
 
   /** after a crash: slide with tyre friction, spin down, two-wheelers fall over, then rejoin the lane */
   private slide(a: Agent, dt: number) {
-    const t = VEHICLE_TYPES[a.type];
+    const t = VEHICLE_TYPES[a.type], by = this.around(a.x, a.z, 14, a), x0 = a.x, z0 = a.z, h0 = a.heading, into = depth(this.outline(a), by);
     a.x += a.cvx * dt; a.z += a.cvz * dt;
     // walls, trees and other vehicles stop it
     if (Math.abs(a.cvx) + Math.abs(a.cvz) > 0.2) {
@@ -767,6 +787,12 @@ export class Traffic {
     a.cvx *= f; a.cvz *= f;
     a.heading += a.spin * dt;
     a.spin *= Math.exp(-2.2 * dt);
+    // (the corners too: and if there is no room to slide or spin into, it stays)
+    const box = this.outline(a);
+    if (depth(box, by) > 0.01) {
+      if (partFrom(box, by, into, (p) => this.collision?.resolve(p, t.width / 2, a.y + 0.2))) { a.x = box.x; a.z = box.z; a.cvx *= 0.6; a.cvz *= 0.6; a.spin *= 0.6; }
+      else { a.x = x0; a.z = z0; a.heading = h0; a.cvx = a.cvz = a.spin = 0; }
+    }
     if (a.tilt) a.tilt = Math.min(Math.PI / 2 - 0.15, a.tilt + dt * 5);
     a.crashT -= dt;
     if (a.crashT <= 0) {
@@ -824,7 +850,7 @@ export class Traffic {
    * from the lane's middle: distance from the front bumper, its speed along our way and who it is
    * (vehicle index, -1 someone or something else, -2 the player).
    */
-  private scan(a: Agent, me: number, look: number, shiftTo: number, slack: number, ignoreCars: boolean) {
+  private scan(a: Agent, me: number, look: number, shiftTo: number, slack: number) {
     const t = VEHICLE_TYPES[a.type], p = { x: 0, z: 0, dx: 0, dz: 1 };
     const n = Math.min(63, Math.ceil(look / STEP)), d0 = a.d + (0.5 - AXLE) * t.len;
     let i = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -843,7 +869,7 @@ export class Traffic {
       for (let cz = Math.floor((z0 - 3) / 16); cz <= Math.floor((z1 + 3) / 16); cz++)
         for (let o = this.cells.get((cx + 2000) * 4000 + cz + 2000) ?? -1; o >= 0; o = this.oNext[o]) {
           const who = this.oWho[o];
-          if (who === me || (ignoreCars && who >= 0) || Math.abs(this.oY[o] - a.y) > STOREY) continue;
+          if (who === me || Math.abs(this.oY[o] - a.y) > STOREY) continue;
           const ox = this.oX[o], oz = this.oZ[o], r = this.oR[o];
           // things beside or behind our nose are not ahead of us
           if ((ox - this.pX[0]) * hx + (oz - this.pZ[0]) * hz < -0.2 * r) continue;
@@ -875,16 +901,25 @@ export class Traffic {
     const u = VEHICLE_TYPES[b.type], bl = u.len / 2, bw = u.width / 2, sa = Math.sin(ah), ca = Math.cos(ah), sb = Math.sin(b.heading), cb = Math.cos(b.heading), dx = b.x - ax, dz = b.z - az, k = Math.abs(sa * sb + ca * cb), q = Math.abs(sa * cb - ca * sb);
     return Math.min(al + bl * k + bw * q - Math.abs(dx * sa + dz * ca), aw + bl * q + bw * k - Math.abs(dx * ca - dz * sa), bl + al * k + aw * q - Math.abs(dx * sb + dz * cb), bw + al * q + aw * k - Math.abs(dx * cb - dz * sb));
   }
+  private box1: Box = { x: 0, z: 0, hx: 0, hz: 1, l: 1, w: 1 };
+  private box2: Box = { x: 0, z: 0, hx: 0, hz: 1, l: 1, w: 1 };
   /** has this move taken it (further) into another vehicle? */
-  private worse(a: Agent, me: number, was: { x: number; z: number; heading: number }): boolean {
-    const t = VEHICLE_TYPES[a.type], l = t.len / 2 - 0.05, w = t.width / 2 - 0.05;
+  private worse(a: Agent, me: number, was: { x: number; z: number; heading: number }): Agent | true | null {
+    const t = VEHICLE_TYPES[a.type], l = t.len / 2 + 0.03, w = t.width / 2 + 0.01;
     for (let i = 0; i < this.agents.length; i++) {
       const b = this.agents[i];
       if (i === me || b.edge < 0 || Math.abs(b.x - a.x) > 12 || Math.abs(b.z - a.z) > 12 || Math.abs(b.y - a.y) > STOREY) continue;
       const now = this.into(a.x, a.z, a.heading, l, w, b);
-      if (now > 0 && now > this.into(was.x, was.z, was.heading, l, w, b) + 1e-4) return true;
+      if (now > 0 && now > this.into(was.x, was.z, was.heading, l, w, b) + 1e-4) return b;
     }
-    return false;
+    for (const b of this.solids) {
+      if (Math.abs(b.x - a.x) > 14 || Math.abs(b.z - a.z) > 14 || Math.abs((b.y ?? 0) - a.y) > STOREY) continue;
+      const now = this.outline(a, this.box1), d = wayOut(now, b)?.d ?? 0;
+      if (d <= 0) continue;
+      const old = this.box2; old.l = now.l; old.w = now.w; old.x = was.x; old.z = was.z; old.hx = Math.sin(was.heading); old.hz = Math.cos(was.heading);
+      if (d > (wayOut(old, b)?.d ?? 0) + 1e-4) return true;
+    }
+    return null;
   }
   /** pairs of vehicles that are into each other, for testing */
   tangled(): [Agent, Agent, number][] {
@@ -1016,7 +1051,7 @@ export class Traffic {
       const slack = t.twoWheel ? 0.12 : 0.2;
       // (nobody watching: a police car or ambulance gets on with it)
       const alone = a.siren && !this.sight?.sees(a.x, a.z, t.len / 2, FAR);
-      const lead = alone ? { gap: Infinity, v: 0, who: -3 } : this.scan(a, me, look, a.shiftTo, slack, a.ghostT > 0);
+      const lead = alone ? { gap: Infinity, v: 0, who: -3 } : this.scan(a, me, look, a.shiftTo, slack);
       if (a.hire) {
         // there, or as near as whoever called it leaves room for
         a.hire.there = a.speed < 0.8 && (told < 2.5 || (told < 14 && lead.who === -2));
@@ -1035,7 +1070,7 @@ export class Traffic {
           const into = this.ringOf[j.from] < 0 ? this.ringOf[j.to] : -1;
           const full = into >= 0 && this.rings[into].load > this.rings[into].len * 0.4;
           const room = !full && (nose + lead.gap > j.dOut + t.len * 0.8 || lead.v > 2.5 || lead.who < -2);
-          if (d < -1 || a.ghostT > 0) this.request(a, ji);
+          if (d < -1) this.request(a, ji);
           else if (!(room || j.wait > 40) || !this.request(a, ji)) {
             if (d >= -1) {
               stop = Math.min(stop, d);
@@ -1058,14 +1093,14 @@ export class Traffic {
         const clearRoad = !red && (!j || j.dIn - nose > 28) && !(sl && sl.s - a.s < 45) && a.jct.every((q) => q.dOut < a.d || q.dIn - nose > 28);
         let to = keep;
         const slow = (l: { gap: number; v: number; who: number }) => l.gap < 14 && l.v < Math.min(t.maxSpeed, e.speed) * 0.55 && l.who !== -3;
-        const own = a.shiftTo === keep ? lead : this.scan(a, me, 16, keep, slack, false);
+        const own = a.shiftTo === keep ? lead : this.scan(a, me, 16, keep, slack);
         if (clearRoad && slow(own) && (own.gap > 1.2 || a.shiftTo !== keep) && !(own.who >= 0 && this.agents[own.who].signal > 0)) {
           const wide = own.who >= 0 ? VEHICLE_TYPES[this.agents[own.who].type].width : own.who === -2 ? playerR * 2 : 0.7;
           const need = -(t.width / 2 + wide / 2 + 0.6);
           // stay on the tarmac
           const limit = -(e.w / 2 + g.laneOffset(a.edge, a.lane)) + t.width / 2 + 0.2;
           if (need > limit) {
-            const ahead = this.scan(a, me, 22 + a.speed * 4, need, 0.15, false);
+            const ahead = this.scan(a, me, 22 + a.speed * 4, need, 0.15);
             if (ahead.gap > 16 + a.speed * 3 || (ahead.v > 3 && ahead.gap > 10)) to = need;
           }
         }
@@ -1103,15 +1138,15 @@ export class Traffic {
       if (a.speed < 0.06 && acc < 0.3) a.speed = 0;
       a.braking = acc < -0.9 || (a.speed === 0 && was === 0) ? 0.25 : Math.max(0, a.braking - dt);
 
-      // truly stuck (not at a light, not because of the player): slip through, or start afresh if nobody is watching
-      a.ghostT -= dt;
+      // truly stuck (not at a light, not because of the player): start afresh if nobody is watching
       if (a.speed < (a.siren ? 4 : 0.2) && !waiting && !byPlayer) {
         a.stopT += dt;
         if (!a.hire && a.stopT > 12 && away > 40 && !this.sight?.sees(a.x, a.z, t.len / 2, FAR)) { this.release(a); a.edge = -1; continue; }
         // (never through another vehicle in front of somebody's eyes)
         if (a.stopT > (a.siren ? 1.6 : a.hire ? 9 : 14) && !this.sight?.sees(a.x, a.z, t.len / 2, FAR)) {
+          // whoever it is waiting for makes way, and if that can't be, it goes itself: they never drive through each other
           a.stopT = 0;
-          a.ghostT = a.siren ? 3.5 : 2.5;
+          if (!(lead.who >= 0 && this.evict(this.agents[lead.who]))) this.evict(a);
         }
       } else a.stopT = 0;
 
@@ -1149,7 +1184,8 @@ export class Traffic {
         a.roll = (a.roll + Math.min(0.45, move / ((this.meshes[a.type].geometry.userData.wheel as number) || 0.32))) % (Math.PI * 2);
         a.lean += (leanTo - a.lean) * Math.min(1, 5 * dt);
         // two vehicles never go into each other: whoever would make it worse stays where they are
-        if (!(a.ghostT > 0) && this.worse(a, me, wasAt)) { Object.assign(a, wasAt); a.speed = 0; }
+        const met = this.worse(a, me, wasAt);
+        if (met && !(alone && met !== true && this.evict(met))) { Object.assign(a, wasAt); a.speed = 0; }
       } else a.lean *= Math.exp(-5 * dt);
       const turn = a.jct.find((c) => c.dOut > a.d);
       a.signal = turn && turn.dIn - a.d < 30 && Math.abs(turn.turn) > 0.6 ? (turn.turn < 0 ? 1 : -1) : a.shiftTo < -0.8 ? -1 : 0;

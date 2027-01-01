@@ -248,6 +248,8 @@ export class Episode1 {
   }
   /** the police car, as something solid */
   circles(out: Circle[]) { if (this.car?.group.visible) this.car.circles(out); }
+  /** the car they come in, as an outline */
+  get carBox() { return this.car?.group.visible ? this.car.box : null; }
 
   private beaten() {
     this.busy = true;

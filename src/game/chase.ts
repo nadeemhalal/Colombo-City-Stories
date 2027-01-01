@@ -151,7 +151,7 @@ export class Chaser {
     const solid = mine;
     if (q.vehicle && Math.abs(q.y - p.y) < 2) q.vehicle.circles(solid);
     const near = q.vehicle && Math.hypot(q.x - p.x, q.z - p.z) < v.reach + q.vehicle.reach + 0.6;
-    const bang = v.drive(dt, this.hands, w.collision, w.mask, solid);
+    const bang = v.drive(dt, this.hands, w.collision, w.mask, solid, w.traffic.around(p.x, p.z, 16));
     if (near && bang > 1.5) this.hit = Math.max(0, bang);
     if (bang > 7 && !near) v.hurt(bang * 0.6, v.hit.x, v.hit.z);
     if (v.dead) this.done = true;

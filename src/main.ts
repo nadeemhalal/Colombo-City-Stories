@@ -1732,6 +1732,10 @@ async function main() {
     emergency.circles(others);
     peds.postCircles(others);
     const people = peds.circles();
+    // (the outlines follow the vehicles by themselves)
+    traffic.solids = parked.filter((v) => !v.fallen).map((v) => v.box).concat(emergency.boxes());
+    if (driving && !parked.includes(driving)) traffic.solids.push(driving.box);
+    if (story.carBox) traffic.solids.push(story.carBox);
     // whatever stands on the same storey as the player
     const level = (list: Circle[]) => list.filter((c) => Math.abs((c.y ?? 0) - player.pos.y) < STOREY);
     collision.indoors = !driving && !flying; // rooms count only for people on foot
@@ -1750,7 +1754,7 @@ async function main() {
         for (const a of fleet) a.circles(solid, driving.pos.y);
         flights.circles(solid, driving.pos.x, driving.pos.y, driving.pos.z);
         // in short steps at speed, so that nothing thin is jumped over
-        const parts = stepsFor(dt), steps = driving.steps = Math.min(9 * parts, Math.max(parts, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y);
+        const parts = stepsFor(dt), steps = driving.steps = Math.min(9 * parts, Math.max(parts, Math.ceil((Math.abs(sp) * dt) / 0.7))), h = dt / steps, round = traffic.circles(solid, driving.pos.y), shells = traffic.around(driving.pos.x, driving.pos.z, 20 + Math.abs(sp) * dt);
         let impact = 0, sideways = 0, along = 0;
         // waiting for the lights: no going anywhere, but the handlebars and wheels turn
         if (circuitRace.holding) { driving.speed = 0; driving.drive(dt, { isDown: () => false, axis: () => ({ f: 0, r: input.axis().r }) }, collision, mask, []); driving.speed = 0; }
@@ -1769,7 +1773,7 @@ async function main() {
           if (performance.now() - brokeIn > 9e4) offence('theft', true, 'showroom');
           brokeIn = performance.now();
         }
-        const bang = driving.drive(h, input, collision, mask, round);
+        const bang = driving.drive(h, input, collision, mask, round, shells);
         if (bang > impact) { impact = bang; sideways = driving.hit.x; along = driving.hit.z; }
         if (bang > 3 || hit > 3) break;
         }
@@ -1868,7 +1872,7 @@ async function main() {
     }
     if (!paused) {
       inSteps(dt, input, (h) => {
-        for (const tk of parked) if (tk !== driving && !tk.manned) tk.coast(h, collision, mask);
+        for (const tk of parked) if (tk !== driving && !tk.manned) tk.coast(h, collision, mask, tk.drift ? traffic.around(tk.pos.x, tk.pos.z, 16) : []);
         runaways(h);
         if (!bigmap.open) drivers(h, traffic.circles(others.slice(), player.pos.y));
       });

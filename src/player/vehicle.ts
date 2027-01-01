@@ -3,7 +3,8 @@ import type { Input } from './input';
 import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
 import { FORKS, VEHICLE_TYPES, drivenShape, helmet, loadRare, trafficShape, vehicleMaterial, whenDetailed, type VehicleType } from '../traffic/models';
-import type { Circle } from '../traffic/traffic';
+import type { Box, Circle } from '../traffic/traffic';
+import { depth, partFrom } from '../traffic/outline';
 import type { RidePose } from './riggedCharacter';
 
 const ROAD_Y = 0.07;
@@ -304,7 +305,7 @@ export class Vehicle {
   standUp() { this.fallen = false; this.roll = this.pitch = 0; this.sync(); }
 
   /** for vehicles nobody is driving */
-  coast(dt: number, collision: Collision, mask: LandMask) {
+  coast(dt: number, collision: Collision, mask: LandMask, others: Box[] = []) {
     const v = Math.hypot(this.slideX, this.slideZ), flat = 1.36;
     this.hurtT -= dt;
     // nobody on it: it stands straight
@@ -312,13 +313,14 @@ export class Vehicle {
     if (this.sliding && v < 0.05) this.sliding = this.rolling = false;
     if (!this.sliding && (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat))) return;
     if (this.fallen) this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
-    const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt;
+    const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt, was = { x: this.pos.x, z: this.pos.z, h: this.heading, into: others.length && !this.fallen ? depth(this.outline(), others) : 0 };
     if (isLand(mask, x, z) || this.pos.y > 1) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
     const p = { x: this.pos.x, z: this.pos.z };
     collision.resolve(p, this.h.r + 0.2, this.pos.y + 0.2);
     if (p.x !== this.pos.x || p.z !== this.pos.z) { if (this.rolling && v > 4) this.hurt(v, 0, 1); this.slideX *= 0.3; this.slideZ *= 0.3; this.pos.x = p.x; this.pos.z = p.z; }
     const f = Math.exp((this.rolling && v > 1 ? -0.4 : -2.6) * dt);
     this.slideX *= f; this.slideZ *= f; this.heading += this.spin * dt; this.spin *= f;
+    if (others.length && !this.fallen) { const px = this.pos.x, pz = this.pos.z, h = this.heading; this.apart(others, was, collision); if (px !== this.pos.x || pz !== this.pos.z || h !== this.heading) { this.slideX *= 0.5; this.slideZ *= 0.5; this.spin *= 0.5; } }
     this.climb(dt, collision);
     this.sync();
   }
@@ -342,6 +344,29 @@ export class Vehicle {
     return Math.max(0, Math.hypot(x - this.pos.x - hx * along, z - this.pos.z - hz * along) - this.h.r);
   }
 
+  /** its outline where it stands now: always the same object, kept up to date */
+  readonly box: Box = { x: 0, z: 0, hx: 0, hz: 1, l: 1, w: 1, y: 0, v: 0 };
+  /** after a move: out of any other vehicle it has gone into (circles leave the corners open), or back to where it was. How hard it ran into it */
+  private apart(others: Box[], was: { x: number; z: number; h: number; into: number }, collision: Collision): number {
+    const b = this.outline(), x = b.x, z = b.z;
+    if (depth(b, others) <= 0.01) return 0;
+    const ok = partFrom(b, others, was.into, (p) => collision.resolve(p, this.h.r, this.pos.y + 0.2));
+    const dx = b.x - x, dz = b.z - z, l = Math.hypot(dx, dz) || 1, hx = b.hx, hz = b.hz, s = Math.sign(this.speed || 1);
+    if (ok) { this.pos.x = b.x; this.pos.z = b.z; }
+    else { this.pos.x = was.x; this.pos.z = was.z; this.heading = was.h; }
+    this.outline();
+    // only the head-on part of it costs speed, as with a wall
+    const on = ok ? Math.max(0, -((dx * hx + dz * hz) / l) * s) : 1, hard = Math.abs(this.speed) * on;
+    this.hit = { x: -(dx * hz - dz * hx) / l, z: -(dx * hx + dz * hz) / l };
+    this.speed *= ok ? 1 - 0.7 * on : 0;
+    return hard;
+  }
+  private outline() {
+    const b = this.box;
+    b.x = this.pos.x; b.z = this.pos.z; b.y = this.pos.y; b.hx = Math.sin(this.heading); b.hz = Math.cos(this.heading); b.l = this.type.len / 2; b.w = this.type.width / 2; b.v = this.speed;
+    return b;
+  }
+
   circles(out: Circle[] = []): Circle[] {
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading), { half, r } = this.h;
     // enough circles to cover the length without gaps (three for a bus)
@@ -354,7 +379,7 @@ export class Vehicle {
   }
 
   /** returns impact strength (0 = none) for sound/feedback */
-  drive(dt: number, input: Pick<Input, 'isDown'> & { axis(): { f: number; r: number } }, collision: Collision, mask: LandMask, obstacles: Circle[]): number {
+  drive(dt: number, input: Pick<Input, 'isDown'> & { axis(): { f: number; r: number } }, collision: Collision, mask: LandMask, obstacles: Circle[], others: Box[] = []): number {
     const { wheelbase, maxFwd, maxRev, accel, brake, half: HALF, r: R } = this.h;
     // whoever drives it sees it from close by: its detailed model doesn't wait for the others
     if (this.plain && !this.asked) { this.asked = true; void loadRare(this.type.service ? VEHICLE_TYPES.find((t) => t.name === this.type.service)! : this.type); }
@@ -402,7 +427,7 @@ export class Vehicle {
       this.steer += (target - this.steer) * (1 - Math.exp(-(held ? 6 : 8) * dt));
       yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
     }
-    const wasX = Math.sin(this.heading), wasZ = Math.cos(this.heading);
+    const wasX = Math.sin(this.heading), wasZ = Math.cos(this.heading), was = { x: this.pos.x, z: this.pos.z, h: this.heading, into: others.length ? depth(this.outline(), others) : 0 };
     this.heading += yawRate * dt;
 
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading);
@@ -458,6 +483,7 @@ export class Vehicle {
       this.pos.z = (front.z + rear.z) / 2;
       this.heading = Math.atan2(front.x - rear.x, front.z - rear.z);
     }
+    if (others.length) impact = Math.max(impact, this.apart(others, was, collision));
 
     this.climb(dt, collision);
     const side = Math.abs(yawRate * this.speed), hold = this.h.grip ?? (moto ? 27 : 18);
@@ -515,6 +541,7 @@ export class Vehicle {
   private slope = 0;
 
   sync() {
+    this.outline();
     this.group.position.set(this.pos.x, this.pos.y + ROAD_Y + (this.fallen ? 0.2 * Math.min(1, Math.abs(this.roll)) : 0), this.pos.z);
     this.group.rotation.set(-Math.atan(this.slope), this.heading, 0, 'YXZ');
     this.body.rotation.set(this.pitch, 0, this.roll);
