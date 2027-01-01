@@ -2175,7 +2175,7 @@ async function main() {
       tuk: driving && driving.type.name === 'tuktuk' ? { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed } : null,
       px: player.pos.x, pz: player.pos.z,
     });
-    fareWay.update(dt, player.pos.x, player.pos.z, taxi.to);
+    fareWay.update(dt, player.pos.x, player.pos.z, taxi.to ?? coach.far);
     busJob.update(dt, driving, player.pos.x, player.pos.z);
     if (!paused) rides.update(dt);
     garage.update(paused || bigmap.open ? 0 : dt, driving);
@@ -2266,7 +2266,7 @@ async function main() {
       headV.applyMatrix4(camera.projectionMatrix);
       return Math.abs(headV.x) < 1 && Math.abs(headV.y) < 1 ? [{ x: headV.x / 2 + 0.5, y: 0.5 - headV.y / 2, hp: p.hp }] : [];
     }));
-    minimap.route = bigmap.route = busJob.route?.path ?? (taxi.to ? fareWay.path : goalWay);
+    minimap.route = bigmap.route = busJob.route?.path ?? (taxi.to ? fareWay.path : goalWay ?? (coach.far ? fareWay.path : null));
     bigmap.goal = busJob.active ? busJob.beacon : taxi.to ?? goal;
     if (bigmap.open) bigmap.follow(...whereabouts());
     const next = busJob.active ? [{ x: busJob.beacon.x, z: busJob.beacon.z, color: '#35c2ff' }] : goal && goal.label !== MARKER ? [{ x: goal.x, z: goal.z, color: '#ffc928' }] : [];

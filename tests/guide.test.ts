@@ -52,6 +52,12 @@ describe('the first money', () => {
     for (let i = 0; i < 300; i++) c.update(scene({ dt: 1 })); expect(c.step).toBe('done'); expect(c.marker).toEqual([]);
   });
 
+  it('shows the way home with light and a line from far off, and the small marker at the door', () => {
+    const c = paying(), small = () => c.group.children[0].visible, light = () => c.group.children[1].visible;
+    c.update(scene({ x: door.x + 900, z: door.z })); expect([small(), light()]).toEqual([false, true]); expect(c.far).toMatchObject({ x: door.x, z: door.z });
+    c.update(scene({ x: door.x + 12, z: door.z })); expect([small(), light()]).toEqual([true, false]); expect(c.far).toBeNull();
+    expect(c.group.children[0].position.y).toBeLessThan(2);
+  });
   it('keeps the marker for as long as he is on his way home, however slow', () => {
     const c = paying();
     for (let i = 0; i < 600; i++) c.update(scene({ dt: 1, x: 1800 - i * 2 }));

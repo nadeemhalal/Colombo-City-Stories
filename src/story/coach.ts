@@ -1,3 +1,4 @@
+import { Beacon } from '../game/wallet';
 import * as THREE from 'three';
 import { km, read, store } from '../game/wallet';
 import type { Line, Reply } from '../talk/talk';
@@ -65,8 +66,15 @@ const WORTH_KEY = 'seeColombo.worth';
 
 const $ = (id: string) => document.getElementById(id)!;
 
+/** closer than this (m) the small marker shows */
+const NEAR = 35;
+
 export class Coach {
   readonly group = new THREE.Group();
+  /** the small marker close by; from further off a column of light, like a fare's: a small one seen through the houses looks as if it hung on the nearest of them */
+  private mark = new THREE.Group();
+  private beam = new Beacon(0xffc928, 2.5);
+  private at: { x: number; z: number } | null = null;
   /** seconds since the first morning was over */
   free = 0;
   step: Step = 'done';
@@ -102,10 +110,11 @@ export class Coach {
       else if (fresh) this.start();
     } catch { if (fresh) this.start(); }
     const m = new THREE.MeshBasicMaterial({ color: 0xffc928, toneMapped: false, fog: false, depthTest: false, transparent: true });
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 14).rotateX(Math.PI), m), ball = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), m);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 14).rotateX(Math.PI), m), ball = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 10), m);
     ball.position.y = 0.22;
     cone.renderOrder = ball.renderOrder = 20;
-    this.group.add(cone, ball);
+    this.mark.add(cone, ball);
+    this.group.add(this.mark, this.beam.mesh);
     this.group.visible = false;
     this.show();
   }
@@ -172,17 +181,21 @@ export class Coach {
   }
 
   private pin(at: { x: number; y: number; z: number } | null, s: Scene, h: number) {
-    const g = this.group;
-    g.visible = !!at;
+    const g = this.mark, d = at ? Math.hypot(at.x - s.x, at.z - s.z) : 0;
+    this.group.visible = !!at; this.at = at;
     if (!at) return;
+    g.visible = s.home || d < NEAR;
+    if (g.visible) this.beam.hide(); else { this.beam.put(at.x, at.z); this.beam.update(s.x, s.z); }
     // the same size to the eye once it is some way off
-    const k = Math.max(1, Math.hypot(at.x - s.x, at.z - s.z) / 9);
+    const k = Math.max(1, d / 9);
     g.scale.setScalar(k);
     g.position.set(at.x, at.y + h + 0.2 * k + Math.sin(this.bob * 3) * 0.06 * k, at.z);
     g.rotation.y = this.bob * 1.5;
   }
   /** for the small map */
-  get marker() { return this.group.visible ? [{ x: this.group.position.x, z: this.group.position.z, color: '#ffc928' }] : []; }
+  get marker() { return this.group.visible && this.at ? [{ x: this.at.x, z: this.at.z, color: '#ffc928' }] : []; }
+  /** where the blue line on the maps leads, while it is too far to see the marker */
+  get far() { return this.group.visible && this.beam.mesh.visible ? this.at : null; }
 
   private hide() { this.up = null; this.group.visible = false; $('tip').classList.remove('show'); }
   private tip(t: Tip, s: Scene) {
@@ -262,8 +275,9 @@ export class Coach {
         // he may do something else with it: after four minutes without coming any nearer to home he is left alone
         if (s.home || far(s.door) < this.payD - 5) { this.payT = 0; this.payD = far(s.door); }
         if ((this.payT += s.dt) > 240) { this.to('done'); return null; }
-        this.pin(s.home ? s.amma : s.door, s, s.home ? 1.75 : 2.3);
-        return say('Your first money!', !s.home ? `Take some home to Amma. Follow the yellow marker · ${km(far(s.door))}` : far(s.amma) > 3 ? 'Give some to Amma, at the yellow marker' : s.touch ? 'Tap the yellow button to talk to Amma' : 'Press Enter to talk to Amma');
+        // (at the height of his chest, in the open doorway of the veranda and not on its roof)
+        this.pin(s.home ? s.amma : s.door, s, s.home ? 1.75 : 1.2);
+        return say('Your first money!', !s.home ? `Take some home to Amma. Follow the blue line on the map · ${km(far(s.door))}` : far(s.amma) > 3 ? 'Give some to Amma, at the yellow marker' : s.touch ? 'Tap the yellow button to talk to Amma' : 'Press Enter to talk to Amma');
     }
     return null;
   }

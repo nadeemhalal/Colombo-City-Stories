@@ -51,7 +51,7 @@ export class Taxi {
     this.pin = new THREE.Group();
     const pinMat = new THREE.MeshBasicMaterial({ color: 0xffc928, toneMapped: false, fog: false });
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.6, 14).rotateX(Math.PI), pinMat);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), pinMat);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), pinMat);
     ball.position.y = 0.45;
     this.pin.add(cone, ball);
     this.pin.visible = false;
