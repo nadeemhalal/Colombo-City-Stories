@@ -61,6 +61,6 @@ export class Talk {
     this.walkT = moving && !this.held ? this.walkT + dt : 0;
     if (this.walkT > 0.3) { this.close(); return; }
     for (let i = 0; i < this.replies.length; i++) if (pressed(`Digit${i + 1}`) || pressed(`Numpad${i + 1}`)) { this.answer(i); return; }
-    if (pressed('Enter') || pressed('NumpadEnter') || pressed('KeyE') || (click && this.replies.length === 1)) this.answer(0);
+    if (pressed('Enter') || pressed('NumpadEnter') || (click && this.replies.length === 1)) this.answer(0);
   }
 }

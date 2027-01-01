@@ -1591,7 +1591,7 @@ async function main() {
     if (outfitBannerT > 0 && (outfitBannerT -= dt) <= 0) $('banner').classList.remove('show');
     if (input.wasPressed('KeyY')) changeView();
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
-    if (input.wasPressed('KeyR') && !trouble.stays() && !story.stays()) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
+    if (input.wasPressed('GoHome') && !trouble.stays() && !story.stays()) { getOut(); rides.abandon(); character.seated = false; leaveTrain(); abandonBoat(); workout.stop(); if (flying) { flying.reset(); flying = null; character.root.visible = true; } tumble.active = false; fishing.stop(); menu.close(); talk.close(); spawnAt(); }
     if (input.wasPressed('KeyN')) sound.setMuted(!sound.muted);
     minutes = ((minutes + (clockHeld ? 0 : dt * timeRate)) % 1440 + 1440) % 1440;
     if (started) {
@@ -1644,7 +1644,7 @@ async function main() {
     const trainStopped = !!riding && Math.abs(riding.train.speed) < 0.3;
     const cue = nearTrain ? null : story.prompt() ?? more?.prompt() ?? homecoming.prompt() ?? (free && !coach.early && interiors.inside === HOME_NAME && !onStory() && Math.hypot(player.pos.x - HOME_BED.x, player.pos.z - HOME_BED.z) < 1.4 ? { text: 'Sleep until morning', go: sleep } : free && !onStory() ? doorCue() ?? estate.cue(player.pos.x, player.pos.z, interiors.inside, !!nearTuk) : null);
     if ((stopT -= dt) <= 0) { stopT = 0.4; atStop = free && rides.atStop(player.pos.x, player.pos.z); }
-    const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter') || input.wasPressed('KeyE');
+    const enterKey = input.wasPressed('Enter') || input.wasPressed('NumpadEnter');
     const canDrive = nearTrain?.car === 0;
     if (enterKey && !paused && !wasTalking) {
       if (workout.task) workout.quit(player);
