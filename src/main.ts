@@ -679,6 +679,8 @@ async function main() {
   };
   const boardTrain = (d: Door) => {
     riding = d;
+    // seen from outside, standing in the doorway
+    if (!follow.first) follow.yaw = d.train.pose[d.car].h + Math.PI - d.side * 0.62;
     trains.riding = d.train;
     player.vel.set(0, 0);
   };
@@ -1903,7 +1905,7 @@ async function main() {
     const fly = flying as Aircraft | null, boat = sailing as Boat | null;
     const drivingState = fly ? { heading: fly.heading, speed: fly.speed, size: fly.size, climb: -fly.pitch * 0.7, still: !fly.onGround, down: 0 } : driving ? { heading: driving.heading, speed: driving.speed, lean: driving.h.leans ? driving.leaning : undefined, size: Math.max(0, driving.h.half - 0.75), down: driving.h.leans ? 0.34 : 0 } : rides.on ? { heading: rides.on.heading, speed: rides.on.speed, size: VEHICLE_TYPES[rides.on.type].len > 6 ? 4.2 : 0.2 }
       : boat ? { heading: boat.heading, speed: boat.speed, size: boat.size }
-      : riding && ridePose ? { heading: ridePose.h, speed: riding.train.speed, size: trainJob.train ? 5 : 0, down: trainJob.train ? 0 : 0.06 } : undefined;
+      : riding && ridePose ? { heading: ridePose.h - (trainJob.train || follow.first ? 0 : riding.side * 0.62), speed: riding.train.speed, size: trainJob.train ? 5 : 0, down: trainJob.train ? 0 : 0.06 } : undefined;
     follow.under = player.swimming && free && player.depth > 0.35 ? { top: player.water(player.pos.x, player.pos.z), floor: (x, z) => under.floorY(x, z) } : null;
     follow.first = ownEyes && !player.swimming && !fishing.busy && !tumble.active && blackout <= 0 && !driving?.fallen;
     if (phone.app === 'camera' && input.wheel) { phone.wheel(input.wheel); input.wheel = 0; }
@@ -1997,7 +1999,7 @@ async function main() {
         eyes.see(follow, character.root.position, character.root.quaternion, long ? eyeV.set(0, 1.9, 2) : head(), rides.on.heading);
       } else if (boat) eyes.see(follow, character.root.position, character.root.quaternion, head(), boat.heading);
       else if (riding && ridePose) {
-        if (trainJob.train) eyes.see(follow, cabV.set(ridePose.x, 0, ridePose.z), null, eyeV.set(-0.55, 2.75, 9.05), ridePose.h, true);
+        if (trainJob.train) eyes.see(follow, cabV.set(ridePose.x, 0, ridePose.z), null, eyeV.set(-0.55, 2.75, 9.2), ridePose.h, true);
         else eyes.see(follow, character.root.position, null, eyeV.set(0, 1.62, 0), ridePose.h);
       } else {
         player.facing = follow.yaw + Math.PI;
@@ -2055,7 +2057,17 @@ async function main() {
     for (let i = trainCount; i < others.length; i++) if ((others[i].y ?? 0) < STOREY) onLine.push(others[i]);
     if (!paused) trainJob.update(dt, input);
     if (trainJob.train && input.wasPressed('KeyQ')) trains.horn(trainJob.train);
-    trains.update(dt, onLine);
+    const aboard = riding?.train.pose[riding.car], wasX = aboard?.x ?? 0, wasZ = aboard?.z ?? 0;
+    trains.update(dt, onLine, camera.position);
+    // he, and whoever looks at him, go along with the carriage in the same picture (they were placed before it moved)
+    const now = riding?.train.pose[riding.car];
+    if (aboard && now) {
+      const dx = now.x - wasX, dz = now.z - wasZ;
+      if (Math.hypot(dx, dz) < 8) for (const q of [camera.position, character.root.position, eyes.on ? eyes.pane : null]) if (q) { q.x += dx; q.z += dz; }
+      camera.updateMatrixWorld();
+    }
+    // wheels over the joints in the rails: two and two
+    for (const tr of trains.trains) if (!paused && tr.visible && tr.speed > 1.5) { const c = riding?.train === tr ? tr.pose[riding.car] : tr.pose.reduce((a, b) => (Math.hypot(a.x - player.pos.x, a.z - player.pos.z) < Math.hypot(b.x - player.pos.x, b.z - player.pos.z) ? a : b)), near = Math.max(0, 1 - Math.hypot(c.x - player.pos.x, c.z - player.pos.z) / 90); sound.joints(tr.s, tr.speed * dt, tr.speed, near * (trainJob.train === tr ? 0.7 : 1)); }
     // a train has just stopped: whoever waits on the platform gets on
     for (const tr of trains.trains) {
       const open = tr.state === 'dwell';
@@ -2329,8 +2341,8 @@ async function main() {
     fpsN++; fpsT += real;
     if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; 
       // far-off detail goes first, and only then the sharpness
-      if (!document.hidden && !paused && spare.feel(fpsN / fpsT, fpsT)) { crowdDetail(); applyQuality(quality, renderer, post, env.sun, spare.level); }
-      else if (spare.level === 2 || fpsN / fpsT > 36 || document.hidden) { if (easeDevice(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun, spare.level); }
+      if (!document.hidden && !paused && spare.feel(fpsN / fpsT, fpsT)) { crowdDetail(); applyQuality(quality, renderer, post, env.sun, spare.level); post.render(); }
+      else if (spare.level === 2 || fpsN / fpsT > 36 || document.hidden) { if (easeDevice(quality, fpsN / fpsT, fpsT)) { applyQuality(quality, renderer, post, env.sun, spare.level); post.render(); } } // (another size empties the canvas: without a picture at once it would flash)
       fpsN = 0; fpsT = 0; }
   });
 

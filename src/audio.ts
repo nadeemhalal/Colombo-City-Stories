@@ -222,6 +222,23 @@ export class Sound {
     }
   }
 
+  /** a train's wheels over the joints in the rails: it has just gone `by` metres to `s`; volume 0..1 */
+  joints(s: number, by: number, speed: number, volume: number) {
+    if (!this.ctx || !this.master || volume <= 0.02 || by <= 0 || by > 6) return;
+    // the axles of a bogie are two metres apart, and the next car's follow
+    for (const at of [0, 2, 6.4, 8.4]) {
+      const k = (s - at) % 13;
+      if (k < 0 || k >= by) continue;
+      const t = this.ctx.currentTime, hard = volume * volume * Math.min(1, 0.35 + speed / 18) * (at % 4 > 1 ? 0.8 : 1);
+      for (const [type, hz, to, vol, len] of [['triangle', 130, 48, 0.07, 0.09], ['square', 620, 300, 0.008, 0.03]] as const) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(hz, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+        g.gain.setValueAtTime(Math.max(0.0002, vol * hard), t); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.03);
+        o.connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.05);
+      }
+    }
+  }
+
   /** long, low two-tone train horn; volume 0..1 */
   trainHorn(volume = 1, long = false) {
     if (!this.ctx || !this.master || volume <= 0.01) return;

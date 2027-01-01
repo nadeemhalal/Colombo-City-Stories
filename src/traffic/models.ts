@@ -754,6 +754,7 @@ const TAKES = 'attribute vec3 aWheel; attribute float aFork; attribute vec2 iRol
 export const FORKS: Record<string, [number, number, number]> = { moto: [0.95, 0.42, 0.384], bicycle: [0.9, 0.375, 0.245], escooter: [1.07, 0.4, 0.016] };
 /** 0 day .. 1 night: head and tail lights glow */
 export const setVehicleNight = (v: number) => (uVehicleNight.value = v);
+export const vehicleNight = () => uVehicleNight.value;
 export const vehicleMaterial = (kind = '') => {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
   // how far its wheels have turned, how far the front ones are steered, and whether it is braking (0 to 1)
@@ -813,70 +814,19 @@ export const vehicleMaterial = (kind = '') => {
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( mix(vec3(1.0), diffuse, vTint), opacity );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
+        // inside a train with its lamps on
+        else if (vGlow > 2.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.82) * (0.1 + 0.75 * uNight);
         else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight + 1.5 * uBrake);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v7';
+  m.customProgramCacheKey = () => 'vehicle-glow-v8';
   addLampLight(m);
   return m;
 };
 
-const LIVERY = 0x8c2629; // Sri Lanka Railways maroon
-const CREAM = 0xe9dcb0;
-const ROOF = 0x8a8d90;
-const YELLOW = 0xe8b81e;
 export const TRAIN_CAR_LEN = 18;
 export const TRAIN_CAR_W = 2.9;
 /** door centres along the car (local z), on both sides */
 export const TRAIN_DOORS = [-5.2, 5.2];
 
-/** One diesel multiple unit carriage. `cab` adds a sloped driving cab at the +Z end. Floor at y = 1.05. */
-export function trainCar(cab: boolean): Part {
-  const L = TRAIN_CAR_LEN, W = TRAIN_CAR_W, hw = W / 2;
-  const nose = cab ? 1.3 : 0; // length taken by the cab nose
-  const bodyL = L - nose, bodyZ = -nose / 2;
-  const parts: Part[] = [
-    box(2.5, 0.55, L - 1, 0, 0.75, 0, DARK), // underframe
-    section([[-hw + 0.05, 1.05], [hw - 0.05, 1.05], [hw, 1.3], [hw, 3.3], [-hw, 3.3], [-hw, 1.3]], bodyL, LIVERY, bodyZ),
-    section([[-hw, 3.28], [hw, 3.28], [hw - 0.15, 3.62], [0.8, 3.86], [-0.8, 3.86], [-hw + 0.15, 3.62]], bodyL, ROOF, bodyZ),
-    box(W + 0.06, 0.2, bodyL - 0.1, 0, 1.62, bodyZ, CREAM), // waist stripe
-    box(W + 0.06, 0.08, bodyL - 0.1, 0, 3.22, bodyZ, CREAM),
-    box(2.6, 0.35, L - 3, 0, 0.98, 0, 0x3a3a3a), // skirt
-  ];
-  for (const z of [-L / 4, L / 4]) parts.push(box(0.8, 0.25, 0.8, 0, 3.95, z, ROOF)); // roof vents
-  for (const side of [1, -1]) {
-    const x = side * (hw + 0.01);
-    for (const z of [-7.6, -2.6, 0, 2.6, 7.6]) {
-      if (cab && z > 7) continue;
-      parts.push(box(0.04, 0.85, z === 0 ? 2.4 : 1.6, x, 2.7, z, GLASS)); // windows
-      parts.push(box(0.05, 0.06, z === 0 ? 2.5 : 1.7, x, 3.16, z, CREAM));
-    }
-    for (const z of TRAIN_DOORS) {
-      parts.push(box(0.05, 2.15, 1.2, x, 2.15, z, CANVAS)); // open doorways
-      parts.push(box(0.06, 0.06, 1.3, x, 1.1, z, CHROME)); // step
-    }
-  }
-  // bogies: frame, springs and two axles each
-  for (const z of [L / 2 - 3, -(L / 2 - 3)]) {
-    parts.push(box(2.3, 0.3, 2.8, 0, 0.55, z, DARK));
-    for (const x of [-1.2, 1.2]) parts.push(box(0.12, 0.45, 2.6, x, 0.5, z, 0x1e1e1e), box(0.18, 0.25, 0.25, x, 0.6, z, CHROME));
-    for (const x of [-0.75, 0.75]) for (const dz of [-0.9, 0.9]) parts.push(wheel(0.45, 0.12, x, z + dz).translate(0, 0.05, 0));
-  }
-  // gangway at the plain ends
-  const ends = cab ? [-1] : [1, -1];
-  for (const e of ends) parts.push(box(1.1, 2.2, 0.3, 0, 2.2, e * (L / 2 + 0.1), DARK));
-  if (cab) {
-    const z0 = L / 2 - nose;
-    const prof: P2[] = [[z0, 1.05], [L / 2 + 0.15, 1.05], [L / 2 + 0.2, 1.9], [L / 2 - 0.15, 3.3], [L / 2 - 0.7, 3.86], [z0, 3.86]];
-    parts.push(slab(prof, W, LIVERY, { bevel: 0.12 }));
-    parts.push(slab([[L / 2 + 0.14, 1.08], [L / 2 + 0.21, 1.08], [L / 2 + 0.26, 1.88], [L / 2 + 0.2, 1.88]], W - 0.2, YELLOW)); // warning-yellow nose
-    for (const x of [0.62, -0.62]) parts.push(slab(strip([L / 2 - 0.15, 3.3], [L / 2 + 0.2, 1.9], 0.08), 1.1, GLASS, { x }));
-    parts.push(disc(0.13, -0.85, 1.5, L / 2 + 0.23, HEAD), disc(0.13, 0.85, 1.5, L / 2 + 0.23, HEAD));
-    parts.push(box(0.9, 0.2, 0.04, 0, 3.45, L / 2 - 0.4, 0x111111)); // route board
-    for (const x of [-0.9, 0.9]) parts.push(limb([x, 1.25, L / 2 + 0.15], [x, 1.25, L / 2 + 0.45], 0.08, DARK)); // buffers
-    parts.push(box(0.3, 0.25, 0.5, 0, 1.15, L / 2 + 0.3, DARK)); // coupler
-  }
-  return merge(parts);
-}
-
 /** shape helpers for other static props (street furniture) */
-export const partKit = { box, limb, col, merge, slab, section, ball };
+export const partKit = { box, limb, col, merge, slab, section, ball, strip, disc, rider };

@@ -51,6 +51,9 @@ export class FirstPerson {
     scene.add(this.glass);
   }
 
+  /** where the edge of the glass is */
+  get pane() { return this.glass.position; }
+
   /** fit the edge of the glass to the screen */
   private shape(aspect: number) {
     if (Math.abs(aspect - this.shaped) < 0.005) return;

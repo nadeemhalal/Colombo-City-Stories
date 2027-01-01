@@ -3,6 +3,7 @@ import { addLampLight } from './lamplight';
 import { wet } from './weather';
 import type { CityData } from '../types';
 import { MeshBuilder, ribbon, flatPolygon } from './geom';
+import { bedMaterial, buildTracks } from './tracks';
 import { layStreets } from './carriageways';
 import type { Decks } from './decks';
 import { AROUND, type LandMask } from './landmask';
@@ -254,13 +255,7 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
   for (const r of city.roads) if (ROAD_TYPES[r.t] === 'footway' && !r.up) ribbon(foot, r.p, r.w, 0.045);
   layStreets(city, decks, { pave, asphalt, kerbs, marks });
 
-  const ballast = new MeshBuilder();
-  const steel = new MeshBuilder();
-  for (const rl of [...city.rails, ...(city.trains?.routes ?? [])]) {
-    ribbon(ballast, rl, 3.2, 0.06);
-    ribbon(steel, rl, 0.09, 0.2, false, 0.72);
-    ribbon(steel, rl, 0.09, 0.2, false, -0.72);
-  }
+  const tracks = buildTracks(city);
 
   const canals = new MeshBuilder();
   // (the map also runs a line down the middle of every river: only what is on dry land is a canal)
@@ -302,8 +297,9 @@ export function buildSurfaces(city: CityData, decks: Decks | null = null): THREE
   add(asphalt, surfaceMaterial('asphalt', { color: 0x545250, roughness: 0.88 }), 'roads');
   add(kerbs, surfaceMaterial('footway', { color: 0xaaa69b, roughness: 0.9 }), 'kerbs');
   add(marks, surfaceMaterial('paint', { color: 0xdcd9cc, roughness: 0.75 }), 'markings');
-  add(ballast, new THREE.MeshStandardMaterial({ color: 0x6d655b, roughness: 1 }), 'ballast');
-  add(steel, new THREE.MeshStandardMaterial({ color: 0x8c9198, roughness: 0.35, metalness: 0.7 }), 'rails');
+  add(tracks.bed, bedMaterial(), 'ballast');
+  add(tracks.top, new THREE.MeshStandardMaterial({ color: 0xa3a6a8, roughness: 0.34, metalness: 0.7 }), 'rails');
+  add(tracks.sides, new THREE.MeshStandardMaterial({ color: 0x4a2f20, roughness: 0.9 }), 'rails-sides');
   add(canals, new THREE.MeshStandardMaterial({ color: 0x35584f, roughness: 0.15 }), 'canals');
   add(piers, new THREE.MeshStandardMaterial({ color: 0xa6a298, roughness: 0.95 }), 'piers');
   return g;

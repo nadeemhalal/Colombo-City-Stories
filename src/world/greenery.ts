@@ -97,7 +97,7 @@ export class Grass {
 
   constructor(city: CityData, private growth: Growth, private tarmac: RoadIndex, private collision: Collision, private mask: LandMask, private indoors: (x: number, z: number) => boolean) {
     this.feet = new RoadIndex(city.roads, (r) => r.t === 7);
-    this.rails = new RoadIndex([...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ p, w: 3.2, t: 5 }) as unknown as Road));
+    this.rails = new RoadIndex([...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ p, w: 3.9, t: 5 }) as unknown as Road));
     for (const a of city.areas) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let i = 0; i < a.p.length; i += 2) { x0 = Math.min(x0, a.p[i]); x1 = Math.max(x1, a.p[i]); z0 = Math.min(z0, a.p[i + 1]); z1 = Math.max(z1, a.p[i + 1]); }

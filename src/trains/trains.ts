@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { CityData } from '../types';
 import type { Circle } from '../traffic/traffic';
 import { BUFFER, CARS, CLEAR, GAP, RailPath, TRAIN_LEN } from './line';
-import { TRAIN_CAR_LEN, TRAIN_CAR_W, TRAIN_DOORS, trainCar, vehicleMaterial } from '../traffic/models';
+import { TRAIN_CAR_LEN, TRAIN_CAR_W, TRAIN_DOORS, vehicleMaterial, vehicleNight } from '../traffic/models';
+import { carriage, headlight, lettering, shadeShape, WHEEL_R } from './carriage';
 
 const CRUISE = 13; // ~47 km/h through the city
 const ACC = 0.5;
@@ -19,6 +20,11 @@ export interface Door { train: Train; car: number; z: number; side: 1 | -1 }
 
 export class Train {
   cars: THREE.Mesh[] = [];
+  /** per car: what is inside, and who (left out from far away) */
+  inside: THREE.Mesh[][] = [];
+  /** turns the wheels: of the cars facing forward, and of the last one, which faces back */
+  mats: THREE.MeshStandardMaterial[] = [];
+  lamp: THREE.Mesh | null = null;
   route = 0;
   s = 0; // arc length of the front of the train
   speed = 0;
@@ -71,18 +77,22 @@ export class Trains {
       return out.sort((x, y) => x.s - y.s);
     });
 
-    const cab = trainCar(true), mid = trainCar(false);
-    const mat = vehicleMaterial();
+    const shapes = [carriage('front', 1), carriage('mid', 2), carriage('mid', 3), carriage('rear', 4)], words = lettering(), shade = [shadeShape(true), shadeShape(false)], unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     for (let k = 0; k < 2; k++) {
       const t = new Train();
+      t.mats = [vehicleMaterial(), vehicleMaterial()];
       for (let i = 0; i < CARS; i++) {
-        const m = new THREE.Mesh(i === 0 || i === CARS - 1 ? cab : mid, mat);
-        m.castShadow = true;
+        const q = shapes[i === 0 ? 0 : i === CARS - 1 ? 3 : 1 + (i % 2)], mat = t.mats[i === CARS - 1 ? 1 : 0], m = new THREE.Mesh(q.body, mat), inside = [new THREE.Mesh(q.inside, mat), new THREE.Mesh(q.people, mat), new THREE.Mesh(words.geo, words.mat)];
+        for (const o of inside) { o.receiveShadow = true; m.add(o); }
+        t.inside.push(inside);
+        const dark = new THREE.Mesh(shade[i === 0 || i === CARS - 1 ? 0 : 1], unseen);
+        dark.castShadow = true; m.add(dark);
         m.receiveShadow = true;
         m.visible = false;
         t.cars.push(m);
         this.group.add(m);
       }
+      t.cars[0].add((t.lamp = headlight()));
       this.trains.push(t);
     }
     // one train waiting at Maradana, the other already coming up from the south
@@ -180,7 +190,7 @@ export class Trains {
   }
 
   /** obstacles: things the train must not run into (player, cars). Train stops and sounds the horn. */
-  update(dt: number, obstacles: Circle[]) {
+  update(dt: number, obstacles: Circle[], eye?: { x: number; z: number }) {
     for (const t of this.trains) {
       if (!this.paths.length) break;
       const p = this.paths[t.route];
@@ -260,13 +270,20 @@ export class Trains {
 
       t.visible = t.state !== 'away';
       if (t.visible) this.pose(t);
+      // (a whole turn is every 2.9 m; kept small, or the turning gets jerky after a few kilometres)
+      const roll = (t.s / WHEEL_R) % (Math.PI * 2);
+      t.mats[0].userData.roll.value.x = roll; t.mats[1].userData.roll.value.x = -roll;
+      if (t.lamp) { (t.lamp.material as THREE.MeshBasicMaterial).opacity = vehicleNight() * 0.3; t.lamp.visible = vehicleNight() > 0.02; }
       for (let i = 0; i < CARS; i++) {
         const m = t.cars[i], c = t.pose[i];
         m.visible = t.visible;
         if (!t.visible) continue;
         m.position.set(c.x, RAIL_Y, c.z);
         // the last car is a cab facing backwards
-        m.rotation.set(0, c.h + (i === CARS - 1 ? Math.PI : 0), 0);
+        // (and they rock a little at speed)
+        m.rotation.set(0, c.h + (i === CARS - 1 ? Math.PI : 0), Math.sin(t.s * 0.21 + i * 1.9) * 0.0045 * Math.min(1, t.speed / CRUISE));
+        const d = eye ? Math.hypot(c.x - eye.x, c.z - eye.z) : 0;
+        t.inside[i][0].visible = d < 260; t.inside[i][1].visible = d < 90; t.inside[i][2].visible = d < 160;
       }
     }
   }

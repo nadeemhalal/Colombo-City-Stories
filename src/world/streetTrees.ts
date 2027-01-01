@@ -1,7 +1,7 @@
 import type { CityData } from '../types';
 import { ROAD_TYPES } from '../types';
 import type { Collision } from './collision';
-import type { RoadIndex } from './roads';
+import { RoadIndex } from './roads';
 import { approach } from './airportSite';
 import { pettahTrade } from './pettah';
 import { pavedFort } from './fortStreets';
@@ -57,5 +57,16 @@ export function plantStreets(city: CityData, collision: Collision, tarmac: RoadI
       }
     }
   }
+  clearTracks(city);
   return n;
+}
+
+/** no tree stands in the bed of a railway track, whether from the map or planted here */
+export function clearTracks(city: CityData) {
+  const tracks = new RoadIndex([...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ p, w: 4, t: 5 }) as never)), t = city.trees;
+  let n = 0;
+  for (let i = 0; i < t.length; i += 4) if (!tracks.on(t[i], t[i + 1], 0.4)) { for (let k = 0; k < 4; k++) t[n + k] = t[i + k]; n += 4; }
+  const gone = (t.length - n) / 4;
+  t.length = n;
+  return gone;
 }
